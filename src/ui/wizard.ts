@@ -13,14 +13,13 @@ interface WizardScope {
     MapLib?: {
         selectedCount(): number;
         list?(): Array<{ id: string; name: string }>;
-        show(opts?: { selectedId?: string; allowPick?: boolean; onPick?: (tpl: { id: string; name: string }) => void; onClose?: (info: { addedId: string | null; pickedId: string | null }) => void }): void;
+        closeModal?(): void;
         mountManager?(container: Element | null, opts?: {
-            mode?: 'upload' | 'manage';
+            mode?: 'upload';
             selectedId?: string;
             onSelect?: (tpl: { id: string; name: string } | null) => void;
             onUseProcedural?: (tpl: { id: string; name: string }) => void;
             onUseBlank?: (tpl: { id: string; name: string }) => void;
-            onPick?: (tpl: { id: string; name: string }) => void;
         }): () => void;
         openSaveFromImport?(terrainInput: unknown, worldName?: string, radius?: string): void;
         desk?: { setEnabled(id: string, on: boolean): string };
@@ -62,15 +61,15 @@ interface WizardScope {
         soloPlates?: unknown;
     }
     let blankState: any, blankPrior: WizardPriorGeo | null = null, priorGeography: WizardPriorGeo | null = null, geographyOnly = false;
-    let procFixedOpen = false, blankFixedOpen = false, lastProceduralTpl = '', lastBlankTpl = '';
+    let lastSelectedTpl = '';
     let uploadTab: 'single' | 'templates' = 'single';
     let uploadSelectedTpl: { id: string; name: string } | null = null;
     let unmountMapMgr: (() => void) | null = null;
     function clearMapMgr() {
         unmountMapMgr?.();
         unmountMapMgr = null;
+        G.MapLib?.closeModal?.();
     }
-    const TPL_KIND_NAME: Record<string, string> = { surveyed: '实测底图', heightmap: '图纸模板', procedural: '种子地形' };
     function pagesFor(st2: any): WizardStep[] {
         if (!G.Config.usesTemplate(st2))
             return PAGES;
@@ -130,12 +129,10 @@ interface WizardScope {
             delete st.rivers;
             delete st.mapTemplateMeta;
             G.Config.applyTemplate(st, next);
-            lastProceduralTpl = next;
-            procFixedOpen = true;
+            lastSelectedTpl = next;
         }
         else {
             G.Config.applyTemplate(st, null);
-            procFixedOpen = false;
             if (priorGeography) {
                 st.res = priorGeography.res;
                 st.tv = priorGeography.tv;
@@ -192,12 +189,10 @@ interface WizardScope {
             delete blankState.rivers;
             delete blankState.mapTemplateMeta;
             G.Config.applyTemplate(blankState, next);
-            lastBlankTpl = next;
-            blankFixedOpen = true;
+            lastSelectedTpl = next;
         }
         else {
             G.Config.applyTemplate(blankState, null);
-            blankFixedOpen = false;
             if (blankPrior) {
                 for (const k of [...G.Config.GEO_KEYS, 'newWorld']) {
                     if (k in blankPrior.a)
@@ -223,56 +218,19 @@ interface WizardScope {
             }
         }
     }
-    function pickDefaultTemplate(remembered: string): string {
-        const enabled: Array<{ id: string }> = G.Config.enabledTemplates();
-        if (!enabled.length) return '';
-        if (remembered && enabled.some(t => t.id === remembered)) return remembered;
-        return enabled[0].id;
-    }
-    function templateBlock(st2: any, isBlank: boolean) {
+    function templateReadonlyBlock(st2: any, isBlank: boolean) {
         const tpl = G.Config.templateOf(st2);
-        const cur = tpl ? tpl.id : '';
-        const fixedOn = isBlank ? blankFixedOpen || !!cur : procFixedOpen || !!cur;
-        const templates: Array<{ id: string; name: string; kind: string; res: number; desc?: string; thumb?: string; terrainSeed?: number; terrainInput?: { intervention?: number } }> = G.Config.enabledTemplates();
+        if (!tpl) return '';
         const grid = G.Config.gridOf(st2);
-        const lockedItems = tpl ? Q.filter((q: { id: string }) => Object.hasOwn(tpl.fixed, q.id)).map((q: { id: string; t: string }) => {
+        const lockedItems = Q.filter((q: { id: string }) => Object.hasOwn(tpl.fixed, q.id)).map((q: { id: string; t: string }) => {
             const o = summaryChoice(st2, q);
             return `<div class="tpl-lock-item"><span>${esc(q.t)}</span><b>${esc(o[1])}</b></div>`;
-        }).join('') : '';
-        const kindDesc = !tpl ? '' : tpl.kind === 'surveyed' ? '52 块实测板块与完整实测山河湖海' : tpl.kind === 'heightmap' ? `固定高度图底图（算法介入 ${Number(tpl.terrainInput?.intervention ?? 0)}/100）` : `固定程序地形（地形种子 ${Number(tpl.terrainSeed ?? 0)}）`;
-        const lockedSummary = !tpl ? '' : isBlank
+        }).join('');
+        const kindDesc = tpl.kind === 'surveyed' ? '52 块实测板块与完整实测山河湖海' : tpl.kind === 'heightmap' ? `固定高度图底图（算法介入 ${Number(tpl.terrainInput?.intervention ?? 0)}/100）` : `固定程序地形（地形种子 ${Number(tpl.terrainSeed ?? 0)}）`;
+        const body = isBlank
             ? `<div class="tpl-lock-note"><b>已按「${esc(tpl.name)}」模板锁定全部地理选项</b><span>星球半径 ${esc(st2.a.radius)} 公里 · 固定网格 ${grid.W} × ${grid.H}（赤道每格约 ${grid.km.toFixed(1)} 公里）· ${esc(kindDesc)}已固定。进入空世界后地理图层不可修改，文明、语言、宗教、国家、省份与城市可自由绘制或自动补全。</span></div>`
-            : `<details class="tpl-locked-details"><summary><span>已按「${esc(tpl.name)}」模板锁定 ${Object.keys(tpl.fixed).length} 项地理与自然参数（网格 ${grid.W} × ${grid.H} · 只读）</span><small>展开查看</small></summary><div class="tpl-lock-grid">${lockedItems}</div></details>`;
-        const drawer = !fixedOn ? '' : `<div class="tpl-drawer" role="region" aria-label="已导入的固定地图模板">
-      <div class="tpl-drawer-head">
-        <span>选择固定地图模板 <small>共 ${templates.length} 个可用</small></span>
-        <button type="button" class="btn ghost tpl-manage-btn" data-act="maplib">＋ 导入 / 管理地图模板</button>
-      </div>
-      ${templates.length ? `<div class="tpl-pick-grid">${templates.map(t => {
-            const on = cur === t.id;
-            return `<button type="button" class="tpl-pick-card${on ? ' on' : ''}" aria-pressed="${on}" data-map-template="${esc(t.id)}">
-          <div class="tpl-pick-media">${t.thumb ? `<img class="tpl-pick-thumb" src="${esc(t.thumb)}" alt="">` : `<div class="tpl-pick-ph">${esc(TPL_KIND_NAME[t.kind] || '固定地图')}</div>`}${on ? `<span class="tpl-pick-check">✓ 已选</span>` : ''}</div>
-          <div class="tpl-pick-info">
-            <div class="tpl-pick-title"><b>${esc(t.name)}</b><span class="tpl-pick-badge">${esc(TPL_KIND_NAME[t.kind] || '地图')} · ${t.res}×${t.res / 2}</span></div>
-            <small>${esc(t.desc || (t.kind === 'procedural' ? `锁定地形种子 ${t.terrainSeed}` : '锁定全部地理与自然选项'))}</small>
-          </div>
-        </button>`;
-        }).join('')}</div>` : `<div class="tpl-empty"><span>当前没有已启用的地图模板。</span><button type="button" class="btn ghost" data-act="maplib">打开地图模板库导入或启用</button></div>`}
-      ${lockedSummary}
-    </div>`;
-        return `<div class="q tpl-box"><h4><em>🗺</em>固定地图模板 <small class="trend-sub">选择固定模板后，地理相关选项按模板全部锁定，人文选项仍可正常编辑</small></h4>
-      <div class="opts tpl-opts" role="group" aria-label="是否使用固定地图模板">
-        <button type="button" class="opt tpl-mode${!fixedOn ? ' on' : ''}" aria-pressed="${!fixedOn}" data-tpl-mode="none">
-          <span class="k">A</span>
-          <b>不使用模板</b>
-          <small>${isBlank ? '从空白海洋开始，自由设定星球大小与绘图网格并亲手绘制大陆、山脉与水系。' : '开放全部星球、大陆、板块与气候参数，由程序按设定推演全新的星球地形。'}</small>
-        </button>
-        <button type="button" class="opt tpl-mode${fixedOn ? ' on' : ''}" aria-pressed="${fixedOn}" aria-expanded="${fixedOn}" data-tpl-mode="fixed">
-          <span class="k">B</span>
-          <b>固定模板${tpl ? ` · ${esc(tpl.name)}` : ''}<i class="tpl-mode-cnt">${templates.length} 个可选</i></b>
-          <small>点选后展开地球及已导入的全部固定地图模板，自由选择底图并锁定地理参数。</small>
-        </button>
-      </div>${drawer}</div>`;
+            : `<details class="tpl-locked-details"><summary><span>已按「${esc(tpl.name)}」模板锁定 ${Object.keys(tpl.fixed).length} 项地理与自然参数（网格 ${grid.W} × ${grid.H} · ${esc(kindDesc)} · 只读）</span><small>展开查看</small></summary><div class="tpl-lock-grid">${lockedItems}</div></details>`;
+        return `<div class="q tpl-box"><div class="tpl-ro-head"><h4><em>🗺</em>已选固定地图模板：${esc(tpl.name)} <small class="trend-sub">地理参数已按模板全部锁定，人文选项可自由编辑</small></h4><button type="button" class="btn ghost tpl-manage-btn" data-act="change-tpl">更换地图模板</button></div>${body}</div>`;
     }
     // 世界名字：三种起点的界面最上面都有一栏，可自己填，也可点骰子从文化库的地名里随机抽一个；留空则沿用推演自动起的名字
     const NAME_TRIM = /(地区|平原|高原|山地|盆地|河谷|谷地|草原|荒原|半岛|海岸|湿地|荒野|峡地|旷原|牧野|林原|戈壁|沙海|沙漠|荒漠|环礁|丘陵|台地|高地|低地|山脉|雨林|森林|冰原|峡湾|海峡|海湾|三角洲|绿洲|林地|冻原|苔原|火山|雪原|沼泽|群岛|列岛|诸岛|岛|湾|岬)$/;
@@ -337,9 +295,7 @@ interface WizardScope {
             delete st.templateId;
             G.Config.applyTemplate(st, st.mapTemplate);
         }
-        procFixedOpen = G.Config.usesTemplate(st);
-        blankFixedOpen = false;
-        if (procFixedOpen) lastProceduralTpl = st.mapTemplate;
+        if (G.Config.usesTemplate(st)) lastSelectedTpl = st.mapTemplate;
         onDone = done;
         page = resume ? 0 : -2;
         mapMode = !!st.terrainInput && !G.Config.usesTemplate(st);
@@ -687,6 +643,10 @@ interface WizardScope {
                 return;
             }
         }
+        G.MapImport.cancel(st);
+        delete st.terrainInput;
+        mapMode = false;
+        geographyOnly = false;
         if (target === 'blank') {
             if (!blankState) {
                 const candidate: unknown = G.Config.defaults();
@@ -699,9 +659,6 @@ interface WizardScope {
             $('wizBody').scrollTop = 0;
             return;
         }
-        G.MapImport.cancel(st);
-        delete st.terrainInput;
-        mapMode = false;
         setProceduralTemplate(tplId);
         page = 0;
         draw();
@@ -721,27 +678,27 @@ interface WizardScope {
         $('wizNext').hidden = page === -2;
         $('wizPrev').disabled = false;
         $('wizNext').disabled = false;
-        $('wizPrev').textContent = page <= 0 ? '返回选择' : '上一步';
+        $('wizPrev').textContent = page <= 0 ? ((page === 0 && tpl) || (page === BLANK_SIZE && blankState && G.Config.usesTemplate(blankState)) ? '返回模板库' : '返回选择') : '上一步';
         $('wizTitle').textContent = page === -2 ? '创建世界' : page === -1 ? '上传世界地图' : tpl ? `${tpl.name}模板 · 自定义人文世界` : '自定义你的世界';
         if (page === BLANK_SIZE) {
             hideTip();
             const radius = Q.find((q: any) => q.id === 'radius'), grid = G.Config.gridOf(blankState);
             const magicOpen = $('wizBody').querySelector('#blankMagic')?.open;
             const blankTpl = G.Config.templateOf(blankState);
-            $('wizTitle').textContent = blankTpl ? `空世界 · ${blankTpl.name}模板` : '创建空世界';
-            $('wizSub').textContent = blankTpl ? '地理与板块已按模板全部锁定，进入后直接绘制和编辑人文内容。' : '选择固定地图模板，或确定星球半径与网格后从空白海洋开始绘制。';
+            $('wizTitle').textContent = blankTpl ? `空世界 · ${blankTpl.name}模板` : '选择世界大小';
+            $('wizSub').textContent = blankTpl ? '地理与板块已按模板全部锁定，进入后直接绘制和编辑人文内容。' : '确定星球半径和网格后，从空白海洋开始绘制。';
             const sizeControls = blankTpl ? '' : `<div class="q"><h4 id="blankSizeLabel">星球大小</h4><div class="opts" role="group" aria-labelledby="blankSizeLabel">${radius.o.map(([value, name, detail]: string[]) => `<button type="button" class="opt${blankState.a.radius === value ? ' on' : ''}" data-q="radius" data-v="${value}" aria-pressed="${blankState.a.radius === value}"><b>${esc(name)}</b><small>${esc(detail)}</small></button>`).join('')}</div></div>
         <div class="q"><h4><label for="blankGrid">绘图网格</label></h4><div class="extra"><select id="blankGrid"><option value="">随星球大小</option>${G.Config.GRID_WIDTHS.map((w: number) => `<option value="${w}" ${blankState.res === w ? 'selected' : ''}>${w} × ${w / 2}</option>`).join('')}</select>
           <span class="gridinfo" aria-live="polite">${grid.W} × ${grid.H} 格 · 赤道每格约 ${grid.km.toFixed(1)} 公里</span></div></div>`;
-            $('wizBody').innerHTML = nameBlock() + templateBlock(blankState, true) + `<p data-map-message role="status" aria-live="polite"></p>` + sizeControls + `<details id="blankMagic" ${magicOpen ? 'open' : ''}><summary>魔法与奥秘 · ${blankState.magic ? (blankTpl ? '已开启（地形已锁定）' : '已开启') : '关闭'}</summary>${G.MagicSettings.html(blankState)}</details>`;
+            $('wizBody').innerHTML = nameBlock() + (blankTpl ? templateReadonlyBlock(blankState, true) + `<p data-map-message role="status" aria-live="polite"></p>` : sizeControls) + `<details id="blankMagic" ${magicOpen ? 'open' : ''}><summary>魔法与奥秘 · ${blankState.magic ? (blankTpl ? '已开启（地形已锁定）' : '已开启') : '关闭'}</summary>${G.MagicSettings.html(blankState)}</details>`;
             $('wizNext').textContent = blankTpl ? `进入空世界（${blankTpl.name}模板）` : '进入空世界';
             return;
         }
         if (sourceStep) {
             hideTip();
             if (page === -2) {
-                $('wizSub').textContent = '交给程序生成、选用固定地图模板、上传图纸，或者进入空世界亲手创作。';
-                $('wizBody').innerHTML = '<div class="world-source-options"><button class="opt src-card" data-world-source="procedural"><span class="src-art proc has-img"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22"/><path d="M14 26c8 4 14-6 22-2s10 10 16 8M12 40c10-3 14 4 24 1s12-8 18-6"/><circle cx="48" cy="14" r="4"/></svg></span><b>程序生成</b><small>随机生成星球或选用固定地图模板（如地球），自定义文明、军事、魔法，再推演历史与城市。</small><em>推荐 · 支持固定地图模板</em></button><button class="opt src-card" data-world-source="upload"><span class="src-art up has-img"><svg viewBox="0 0 64 64"><rect x="10" y="14" width="44" height="34" rx="4"/><path d="M10 40l12-12 10 9 8-6 14 11"/><path d="M32 6v14M26 12l6-6 6 6"/></svg></span><b>上传世界地图</b><small>单次上传地图图片或高度图，或导入与管理可复用的固定地图模板（图片 / 模板包 / 本机世界提取）。</small><em>单次底图 · 模板库管理</em></button><button class="opt src-card src-mini" data-world-source="blank"><span class="src-art2 blank"></span><b>空世界</b><small>从空白海洋画起，或直接选用地球等固定地图模板锁定山河，亲手绘制文明、国家与城市。</small><em>空白画布 · 支持固定地图模板</em></button></div>';
+                $('wizSub').textContent = '交给程序生成、用自己的图纸或固定地图模板，或者亲手创作。';
+                $('wizBody').innerHTML = '<div class="world-source-options"><button class="opt src-card" data-world-source="procedural"><span class="src-art proc has-img"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22"/><path d="M14 26c8 4 14-6 22-2s10 10 16 8M12 40c10-3 14 4 24 1s12-8 18-6"/><circle cx="48" cy="14" r="4"/></svg></span><b>程序生成</b><small>调整星球、大陆、气候与文明，也可以加入魔法元素，再推演地形、历史与城市。</small><em>推荐 · 从零开始</em></button><button class="opt src-card" data-world-source="upload"><span class="src-art up has-img"><svg viewBox="0 0 64 64"><rect x="10" y="14" width="44" height="34" rx="4"/><path d="M10 40l12-12 10 9 8-6 14 11"/><path d="M32 6v14M26 12l6-6 6 6"/></svg></span><b>上传世界地图</b><small>单次上传地图图片或高度图，或导入与管理可复用的固定地图模板（图片 / 模板包 / 本机世界提取）。</small><em>单次底图 · 模板库管理</em></button><button class="opt src-card src-mini" data-world-source="blank"><span class="src-art2 blank"></span><b>空世界</b><small>一片汪洋。从画第一块大陆开始，所有内容都由你来画，没画的部分可以随时自动补全。</small><em>从空白画布开始</em></button></div>';
                 $('wizNext').textContent = '继续设置世界';
                 return;
             }
@@ -757,7 +714,7 @@ interface WizardScope {
                 if (G.MapLib?.mountManager) {
                     unmountMapMgr = G.MapLib.mountManager($('wizMapMgr'), {
                         mode: 'upload',
-                        selectedId: uploadSelectedTpl?.id || lastProceduralTpl || '',
+                        selectedId: uploadSelectedTpl?.id || lastSelectedTpl || '',
                         onSelect: tpl => {
                             uploadSelectedTpl = tpl ? { id: tpl.id, name: tpl.name } : null;
                             syncUploadTabMeta();
@@ -780,13 +737,13 @@ interface WizardScope {
             page = steps.length - 1;
         const P = steps[page];
         const lockedSet: Set<string> = G.Config.templateFields(st);
-        $('wizSteps').innerHTML = steps.map((p, i: number) => `<button data-p="${i}" class="${i === page ? 'on' : ''} ${i < page ? 'done' : ''}"><i>${i < page ? '✓' : i + 1}</i><span><b>${p.t}</b><small>${p.final ? '总览倾向 · 开始推演' : p.magic ? (st.magic ? (tpl ? '已开启 · 地形已锁定' : '已开启 · M1–M10') : '可选 · 已关闭') : p.q.map((qi: number) => qi + 1).join('、') + (p.military && G.MilitarySettings ? `、${G.MilitarySettings.first}–${G.MilitarySettings.first + G.MilitarySettings.count - 1}` : '') + ' 题'}</small></span></button>`).join('') + `<div class="wiz-steps-note">${tpl ? `已启用「${esc(tpl.name)}」固定地图模板：全部地理参数已锁定（网格 ${tpl.res}×${tpl.res / 2}），可在第 1 步更换模板。` : '新世界预选类地天文与海陆条件。在世界总结中可查看温度和水汽相对地球的偏移。'}</div>`;
-        let html = (page === 0 && !mapMode ? nameBlock() + templateBlock(st, false) : '') + questions(st, P);
+        $('wizSteps').innerHTML = steps.map((p, i: number) => `<button data-p="${i}" class="${i === page ? 'on' : ''} ${i < page ? 'done' : ''}"><i>${i < page ? '✓' : i + 1}</i><span><b>${p.t}</b><small>${p.final ? '总览倾向 · 开始推演' : p.magic ? (st.magic ? (tpl ? '已开启 · 地形已锁定' : '已开启 · M1–M10') : '可选 · 已关闭') : p.q.map((qi: number) => qi + 1).join('、') + (p.military && G.MilitarySettings ? `、${G.MilitarySettings.first}–${G.MilitarySettings.first + G.MilitarySettings.count - 1}` : '') + ' 题'}</small></span></button>`).join('') + `<div class="wiz-steps-note">${tpl ? `已启用「${esc(tpl.name)}」固定地图模板：全部地理参数已锁定（网格 ${tpl.res}×${tpl.res / 2}），可在上传世界地图的模板库中更换。` : '新世界预选类地天文与海陆条件。在世界总结中可查看温度和水汽相对地球的偏移。'}</div>`;
+        let html = (page === 0 && !mapMode ? nameBlock() + (tpl ? templateReadonlyBlock(st, false) : '') : '') + questions(st, P);
         if (P.final) {
             html += trends(st);
             html += tpl
-                ? `<div class="q"><h4><em>▧</em>地图来源</h4><p>固定地图模板：<b>${esc(tpl.label || tpl.name)}</b>（地理参数已全部锁定）</p><div class="extra" style="margin-top:6px"><button type="button" class="btn ghost" data-act="tpl-settings">更换地图模板</button><button type="button" class="btn ghost" data-act="map-source">改用上传地图</button></div><p data-map-message role="status"></p></div>`
-                : `<div class="q"><h4><em>▧</em>地图来源</h4><p>${st.terrainInput ? esc((st.terrainInput.source?.asset || st.terrainInput.asset).name) + ' · 介入 ' + Number(st.terrainInput.intervention) + ' / 100' : '按生成设置推演海陆与地形'}</p><div class="extra" style="margin-top:6px"><button type="button" class="btn ghost" data-act="tpl-settings">选用固定地图模板</button><button type="button" class="btn ghost" data-act="map-source">${st.terrainInput ? '修改上传图纸' : '改用上传地图'}</button></div><p data-map-message role="status"></p></div>`;
+                ? `<div class="q"><h4><em>▧</em>地图来源</h4><p>固定地图模板：<b>${esc(tpl.label || tpl.name)}</b>（地理参数已全部锁定）</p><div class="extra" style="margin-top:6px"><button type="button" class="btn ghost" data-act="change-tpl">更换地图模板</button><button type="button" class="btn ghost" data-act="map-source">改用上传地图</button></div><p data-map-message role="status"></p></div>`
+                : `<div class="q"><h4><em>▧</em>地图来源</h4><p>${st.terrainInput ? esc((st.terrainInput.source?.asset || st.terrainInput.asset).name) + ' · 介入 ' + Number(st.terrainInput.intervention) + ' / 100' : '按生成设置推演海陆与地形'}</p><div class="extra" style="margin-top:6px"><button type="button" class="btn ghost" data-act="map-source">${st.terrainInput ? '修改上传图纸' : '改用上传地图'}</button></div><p data-map-message role="status"></p></div>`;
             html += `<div class="q"><h4><em>⚙</em>推演参数</h4><div class="extra" style="margin-top:0">
         <label>种子 <input class="seedin" style="width:130px" data-f="seed" value="${st.seed}"></label>
         <button class="btn ghost" data-act="dice" style="height:32px;font-size:12px">换个种子</button>
@@ -858,53 +815,12 @@ interface WizardScope {
                     box.value = st.worldName;
                 return;
             }
-            const modeBtn = e.target.closest<HTMLElement>('[data-tpl-mode]');
-            if (modeBtn) {
-                const mode = modeBtn.dataset['tplMode'];
-                if (page === BLANK_SIZE) {
-                    if (mode === 'none') {
-                        blankFixedOpen = false;
-                        setBlankTemplate('');
-                    }
-                    else {
-                        blankFixedOpen = true;
-                        if (!G.Config.usesTemplate(blankState)) {
-                            const pick = pickDefaultTemplate(lastBlankTpl);
-                            if (pick) setBlankTemplate(pick);
-                        }
-                    }
-                }
-                else {
-                    if (mode === 'none') {
-                        procFixedOpen = false;
-                        setProceduralTemplate('');
-                    }
-                    else {
-                        procFixedOpen = true;
-                        if (!G.Config.usesTemplate(st)) {
-                            const pick = pickDefaultTemplate(lastProceduralTpl);
-                            if (pick) setProceduralTemplate(pick);
-                        }
-                    }
-                }
-                draw();
-                return;
-            }
-            const tplBtn = e.target.closest<HTMLElement>('[data-map-template]');
-            if (tplBtn) {
-                const tplId = tplBtn.dataset['mapTemplate'] || '';
-                if (page === BLANK_SIZE)
-                    setBlankTemplate(tplId);
-                else
-                    setProceduralTemplate(tplId);
-                draw();
-                return;
-            }
             const upTab = e.target.closest<HTMLElement>('[data-upload-tab]');
             if (upTab) {
                 const nextTab = upTab.dataset['uploadTab'] === 'templates' ? 'templates' : 'single';
                 if (nextTab !== uploadTab) {
                     if (uploadTab === 'single') G.MapImport.cancel(st);
+                    G.MapLib?.closeModal?.();
                     uploadTab = nextTab;
                     draw();
                     $('wizBody').scrollTop = 0;
@@ -916,46 +832,16 @@ interface WizardScope {
                 G.MapLib?.openSaveFromImport?.(st.terrainInput, chosenName(), st.a?.radius || '6400');
                 return;
             }
-            if (e.target.closest('[data-act="maplib"]')) {
-                let addedId: string | null = null;
-                let finished = false;
-                const onMapChange = (ev: Event) => {
-                    const detail = (ev as CustomEvent<{ addedId?: string }>).detail;
-                    if (detail?.addedId) addedId = detail.addedId;
-                };
-                const finish = (info?: { addedId?: string | null; pickedId?: string | null }) => {
-                    if (finished) return;
-                    finished = true;
-                    window.removeEventListener('maplib-change', onMapChange);
-                    window.removeEventListener('maplib-close', onMapClose);
-                    const targetId = info?.pickedId || info?.addedId || addedId;
-                    const enabled: Array<{ id: string }> = G.Config.enabledTemplates();
-                    if (page === BLANK_SIZE && blankState) {
-                        if (targetId && blankFixedOpen && enabled.some(t => t.id === targetId))
-                            setBlankTemplate(targetId);
-                        else if (blankState.mapTemplate && !enabled.some(t => t.id === blankState.mapTemplate))
-                            setBlankTemplate(blankFixedOpen ? pickDefaultTemplate('') : '');
-                        else if (blankState.mapTemplate && G.Config.getTemplate(blankState.mapTemplate))
-                            G.Config.applyTemplate(blankState, blankState.mapTemplate);
-                    }
-                    else if (st) {
-                        if (targetId && procFixedOpen && enabled.some(t => t.id === targetId))
-                            setProceduralTemplate(targetId);
-                        else if (st.mapTemplate && !enabled.some(t => t.id === st.mapTemplate))
-                            setProceduralTemplate(procFixedOpen ? pickDefaultTemplate('') : '');
-                        else if (st.mapTemplate && G.Config.getTemplate(st.mapTemplate))
-                            G.Config.applyTemplate(st, st.mapTemplate);
-                    }
-                    draw();
-                };
-                const onMapClose = (ev: Event) => {
-                    const detail = (ev as CustomEvent<{ addedId?: string | null; pickedId?: string | null }>).detail;
-                    finish(detail);
-                };
-                window.addEventListener('maplib-change', onMapChange);
-                window.addEventListener('maplib-close', onMapClose, { once: true });
-                const curId = page === BLANK_SIZE ? (blankState?.mapTemplate || '') : (st?.mapTemplate || '');
-                G.MapLib?.show({ selectedId: curId, allowPick: true, onClose: finish });
+            if (e.target.closest('[data-act="change-tpl"]')) {
+                const curTpl = page === BLANK_SIZE ? G.Config.templateOf(blankState) : G.Config.templateOf(st);
+                if (curTpl) {
+                    uploadSelectedTpl = { id: curTpl.id, name: curTpl.name };
+                    lastSelectedTpl = curTpl.id;
+                }
+                uploadTab = 'templates';
+                page = -1;
+                draw();
+                $('wizBody').scrollTop = 0;
                 return;
             }
             const source = e.target.closest<HTMLElement>('[data-world-source]');
@@ -966,6 +852,7 @@ interface WizardScope {
                         if (!applyModSelection(candidate)) return;
                         blankState = candidate;
                     }
+                    setBlankTemplate('');
                     page = BLANK_SIZE;
                     draw();
                     $('wizBody').scrollTop = 0;
@@ -978,9 +865,9 @@ interface WizardScope {
                 }
                 if (!applyModSelection(st)) return;
                 mapMode = source.dataset['worldSource'] === 'upload';
+                setProceduralTemplate('');
                 if (mapMode) {
                     uploadTab = 'single';
-                    setProceduralTemplate('');
                 }
                 else {
                     G.MapImport.cancel(st);
@@ -989,17 +876,6 @@ interface WizardScope {
                     delete st.creation;
                 }
                 page = mapMode ? -1 : 0;
-                draw();
-                $('wizBody').scrollTop = 0;
-                return;
-            }
-            if (e.target.closest('[data-act="tpl-settings"]')) {
-                if (mapMode) {
-                    G.MapImport.cancel(st);
-                    delete st.terrainInput;
-                    mapMode = false;
-                }
-                page = 0;
                 draw();
                 $('wizBody').scrollTop = 0;
                 return;
@@ -1043,7 +919,28 @@ interface WizardScope {
             draw();
             $('wizBody').scrollTop = 0;
         } });
-        $('wizPrev').addEventListener('click', () => { page = page > 0 ? page - 1 : page === 0 && mapMode ? -1 : -2; draw(); $('wizBody').scrollTop = 0; });
+        $('wizPrev').addEventListener('click', () => {
+            if (page > 0) {
+                page = page - 1;
+            } else if (page === 0 && mapMode) {
+                uploadTab = 'single';
+                page = -1;
+            } else if (page === 0 && G.Config.usesTemplate(st)) {
+                const curTpl = G.Config.templateOf(st);
+                if (curTpl) { uploadSelectedTpl = { id: curTpl.id, name: curTpl.name }; lastSelectedTpl = curTpl.id; }
+                uploadTab = 'templates';
+                page = -1;
+            } else if (page === BLANK_SIZE && G.Config.usesTemplate(blankState)) {
+                const curTpl = G.Config.templateOf(blankState);
+                if (curTpl) { uploadSelectedTpl = { id: curTpl.id, name: curTpl.name }; lastSelectedTpl = curTpl.id; }
+                uploadTab = 'templates';
+                page = -1;
+            } else {
+                page = -2;
+            }
+            draw();
+            $('wizBody').scrollTop = 0;
+        });
         $('wizNext').addEventListener('click', async () => {
             if (page === BLANK_SIZE) {
                 const name = chosenName(), settings = blankState;

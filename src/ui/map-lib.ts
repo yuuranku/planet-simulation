@@ -118,19 +118,11 @@ interface MapLibConfigApi {
 }
 
 interface MapLibManagerOptions {
-    mode?: 'upload' | 'manage';
+    mode?: 'upload';
     selectedId?: string;
     onSelect?: (tpl: MapLibTemplate | null) => void;
     onUseProcedural?: (tpl: MapLibTemplate) => void;
     onUseBlank?: (tpl: MapLibTemplate) => void;
-    onPick?: (tpl: MapLibTemplate) => void;
-}
-
-interface MapLibShowOptions {
-    selectedId?: string;
-    allowPick?: boolean;
-    onPick?: (tpl: MapLibTemplate) => void;
-    onClose?: (info: { addedId: string | null; pickedId: string | null }) => void;
 }
 
 interface MapLibScope {
@@ -1348,6 +1340,12 @@ interface MapLibScope {
         activeModalCancel = onCancel || null;
         return token;
     }
+    function closeModal(): void {
+        if (!modalOwned) return;
+        cancelModalSession();
+        const host = $('libModal');
+        if (host && !host.hidden) host.hidden = true;
+    }
     function isSessionAlive(token: number): boolean {
         const host = $('libModal');
         return token === modalSession && (!host || !host.hidden);
@@ -1390,6 +1388,8 @@ interface MapLibScope {
         };
         let curGray: Uint8Array | Uint16Array | null = opts.gray || null;
         let processing = false;
+        let prepFailed = false;
+        let prepError = '';
         let controller: AbortController | null = null;
         let opSeq = 0;
 
@@ -1414,6 +1414,31 @@ interface MapLibScope {
             if (cv2) paintHeightmapToCanvas(cv2, curGray, tpl.terrainInput, true);
         }
 
+        function syncPreparedControls(): void {
+            if (!formAlive()) return;
+            const isHm = tpl.kind === 'heightmap';
+            const m = tpl.terrainInput;
+            const saveBtn = $('mlSave') as HTMLButtonElement | null;
+            if (saveBtn) saveBtn.disabled = processing || prepFailed || (isHm && (!m || !curGray));
+            const resSel = $('mlRes') as HTMLSelectElement | null;
+            if (resSel && isHm) resSel.disabled = processing;
+            const methodSel = $('mlMethod') as HTMLSelectElement | null;
+            if (methodSel) methodSel.disabled = processing;
+            const drop = $('libModalBody')?.querySelector('.ml-drop');
+            if (drop) {
+                drop.classList.toggle('busy', processing);
+                const b = drop.querySelector('b');
+                if (b) b.textContent = processing ? '正在处理地图图片…' : m ? '更换地图图片' : '选择一张世界地图图片（PNG / JPG / WebP / BMP）';
+            }
+            const msg = $('mlImgMsg');
+            if (msg) {
+                if (prepFailed && prepError) msg.textContent = prepError;
+                else if (processing && m && !curGray) msg.textContent = `正在解码并校验底图：${(m.source?.asset || m.asset).name}（${m.width}×${m.height}）…`;
+                else if (m) msg.textContent = `当前底图：${(m.source?.asset || m.asset).name}（${m.width}×${m.height}）`;
+                else msg.textContent = '尚未选择图片';
+            }
+        }
+
         function renderForm(): void {
             if (formToken !== modalSession) return;
             const isHm = tpl.kind === 'heightmap';
@@ -1421,12 +1446,19 @@ interface MapLibScope {
             const isSurv = tpl.kind === 'surveyed';
             const m = tpl.terrainInput;
             const acceptImg = 'image/png,image/jpeg,image/webp,image/bmp,.png,.jpg,.jpeg,.webp,.bmp';
+            const imgStatusText = prepFailed && prepError
+                ? prepError
+                : processing && m && !curGray
+                    ? `正在解码并校验底图：${(m.source?.asset || m.asset).name}（${m.width}×${m.height}）…`
+                    : m
+                        ? `当前底图：${(m.source?.asset || m.asset).name}（${m.width}×${m.height}）`
+                        : '尚未选择图片';
             const hmSection = isHm ? `<div class="ml-hm-box">
                 <label class="ml-drop${processing ? ' busy' : ''}"><input type="file" id="mlImgPick" accept="${acceptImg}">
                     <b>${processing ? '正在处理地图图片…' : m ? '更换地图图片' : '选择一张世界地图图片（PNG / JPG / WebP / BMP）'}</b>
                     <small>支持彩色地图或 8/16 位灰度高度图 · 建议 2:1 宽幅世界图</small>
                 </label>
-                <p id="mlImgMsg" class="ml-msg" role="status">${m ? `当前底图：${esc((m.source?.asset || m.asset).name)}（${m.width}×${m.height}）` : '尚未选择图片'}</p>
+                <p id="mlImgMsg" class="ml-msg" role="status">${esc(imgStatusText)}</p>
                 ${m ? `<div class="ml-previews">
                     <figure><canvas id="mlPrevTerrain" width="320" height="160"></canvas><figcaption>地形预览</figcaption></figure>
                     <figure><canvas id="mlPrevGray" width="320" height="160"></canvas><figcaption>高度图预览</figcaption></figure>
@@ -1480,23 +1512,10 @@ interface MapLibScope {
                     </div>
                     ${geoDetails}
                 </div>`,
-                `<button type="button" class="btn ghost" id="mlCancel" data-lm-close>取消</button><button type="button" class="btn primary" id="mlSave" ${processing || (isHm && !tpl.terrainInput) ? 'disabled' : ''}>保存到模板库</button>`
+                `<button type="button" class="btn ghost" id="mlCancel" data-lm-close>取消</button><button type="button" class="btn primary" id="mlSave" ${processing || prepFailed || (isHm && (!tpl.terrainInput || !curGray)) ? 'disabled' : ''}>保存到模板库</button>`
             );
 
-            if (isHm && tpl.terrainInput && !curGray) {
-                const prepOp = opSeq;
-                G.MapImport.prepare(tpl.terrainInput).then(r => {
-                    if (!formAlive(prepOp)) return;
-                    curGray = r.gray;
-                    paintPreviews();
-                }).catch((err: unknown) => {
-                    if (!formAlive(prepOp)) return;
-                    const msg = $('mlImgMsg');
-                    if (msg) msg.textContent = '高度图载入失败：' + (err instanceof Error ? err.message : String(err));
-                });
-            } else {
-                paintPreviews();
-            }
+            paintPreviews();
 
             const nameIn = $('mlName') as HTMLInputElement | null;
             const descIn = $('mlDesc') as HTMLTextAreaElement | null;
@@ -1512,6 +1531,8 @@ interface MapLibScope {
                     cancelWork();
                     const myOp = opSeq;
                     processing = true;
+                    prepFailed = false;
+                    prepError = '';
                     if (!tpl.name) { tpl.name = stripExt(file.name); tpl.label = tpl.name; }
                     renderForm();
                     const msg = $('mlImgMsg');
@@ -1687,7 +1708,7 @@ interface MapLibScope {
             const saveBtn = $('mlSave') as HTMLButtonElement | null;
             if (saveBtn) {
                 saveBtn.onclick = async () => {
-                    if (processing || saveBtn.disabled) return;
+                    if (processing || prepFailed || saveBtn.disabled) return;
                     saveBtn.disabled = true;
                     try {
                         const nameVal = String(($('mlName') as HTMLInputElement | null)?.value || '').trim();
@@ -1697,14 +1718,13 @@ interface MapLibScope {
                         tpl.desc = String(($('mlDesc') as HTMLTextAreaElement | null)?.value || '').trim().slice(0, 300);
                         if (isHm) {
                             if (!tpl.terrainInput) throw new Error('请先上传一张世界地图图片');
+                            if (!curGray) throw new Error(prepFailed && prepError ? prepError : '高度图尚未解码完成，请稍候再保存');
                             if (tpl.terrainInput.width > tpl.res || tpl.terrainInput.height > tpl.res / 2)
                                 throw new Error('高度图尺寸超过所选绘图网格，请先调整网格');
-                            if (curGray) {
-                                const prev = paintHeightmapToCanvas(document.createElement('canvas'), curGray, tpl.terrainInput, false);
-                                if (prev.landFraction <= 0 || prev.landFraction >= 1)
-                                    throw new Error('当前海平面使地图全为海洋或全为陆地，请调整海平面后再保存');
-                                tpl.thumb = thumbFromHeightmap(curGray, tpl.terrainInput);
-                            }
+                            const prev = paintHeightmapToCanvas(document.createElement('canvas'), curGray, tpl.terrainInput, false);
+                            if (prev.landFraction <= 0 || prev.landFraction >= 1)
+                                throw new Error('当前海平面使地图全为海洋或全为陆地，请调整海平面后再保存');
+                            tpl.thumb = thumbFromHeightmap(curGray, tpl.terrainInput);
                         }
                         if (tpl.thumb) tpl.thumb = await shrinkThumb(tpl.thumb);
                         if (!formAlive()) return;
@@ -1713,17 +1733,40 @@ interface MapLibScope {
                         cancelModalSession();
                         const host = $('libModal');
                         if (host) host.hidden = true;
-                        toast(`已保存到固定地图模板库：「${saved.name}」，现在可在固定模板中选择`);
+                        toast(`已保存到固定地图模板库：「${saved.name}」，现在可在固定地图模板库中选用`);
                     } catch (err: unknown) {
                         if (!formAlive()) return;
-                        saveBtn.disabled = false;
+                        saveBtn.disabled = processing || prepFailed || (isHm && (!tpl.terrainInput || !curGray));
                         alert('保存失败：' + (err instanceof Error ? err.message : String(err)));
                     }
                 };
             }
         }
 
-        renderForm();
+        if (tpl.kind === 'heightmap' && tpl.terrainInput && !curGray) {
+            processing = true;
+            prepFailed = false;
+            prepError = '';
+            renderForm();
+            const prepOp = opSeq;
+            G.MapImport.prepare(tpl.terrainInput).then(r => {
+                if (!formAlive(prepOp)) return;
+                curGray = r.gray;
+                processing = false;
+                prepFailed = false;
+                prepError = '';
+                syncPreparedControls();
+                paintPreviews();
+            }).catch((err: unknown) => {
+                if (!formAlive(prepOp)) return;
+                processing = false;
+                prepFailed = true;
+                prepError = '高度图载入失败：' + (err instanceof Error ? err.message : String(err));
+                syncPreparedControls();
+            });
+        } else {
+            renderForm();
+        }
     }
 
     function openImportDialog(initialTab = 'image'): void {
@@ -1745,7 +1788,7 @@ interface MapLibScope {
                     <button type="button" role="tab" aria-selected="${tab === 'saved'}" data-ml-tab="saved">从本机世界提取 (${worlds.length})</button>
                 </div>
                 ${tab === 'image' ? `<div class="ml-tab-pane">
-                    <p class="ml-intro">上传任意彩色世界地图、手绘大陆图或灰度高度图（PNG / JPG / WebP / BMP）。系统会自动识别海陆并生成高度图，导入后即可在「程序生成」和「空世界」的固定模板中反复使用。</p>
+                    <p class="ml-intro">上传任意彩色世界地图、手绘大陆图或灰度高度图（PNG / JPG / WebP / BMP）。系统会自动识别海陆并生成高度图，导入后即可在「上传世界地图 → 固定地图模板库」中反复选用。</p>
                     <label class="ml-drop"><input type="file" id="mlQuickImg" accept="image/png,image/jpeg,image/webp,image/bmp,.png,.jpg,.jpeg,.webp,.bmp">
                         <b>选择地图图片文件</b>
                         <small>PNG、JPG、WebP、BMP · 建议 2:1 宽幅世界图 · 128 MB 以内</small>
@@ -1931,7 +1974,8 @@ interface MapLibScope {
 
     function openSaveFromImport(terrainInput: MapLibHeightmapInput, worldName = '', radius = '6400'): void {
         const cloned = G.TerrainImport.validateInput(clone(terrainInput));
-        const res = G.Config.GRID_WIDTHS.find(w => w >= cloned.width && w / 2 >= cloned.height) || 2176;
+        const maxGrid = G.Config.GRID_WIDTHS[G.Config.GRID_WIDTHS.length - 1] || 2720;
+        const res = G.Config.GRID_WIDTHS.find(w => w >= cloned.width && w / 2 >= cloned.height) || maxGrid;
         const baseName = String(worldName || '').trim().slice(0, 60) || stripExt((cloned.source?.asset || cloned.asset).name);
         const draft: Partial<MapLibTemplate> = {
             id: newId(),
@@ -1959,7 +2003,6 @@ interface MapLibScope {
 
     function mountManager(container: Element | null, options: MapLibManagerOptions = {}): () => void {
         if (!container) return () => {};
-        const mode = options.mode || 'manage';
         const filterKinds: Array<[string, string]> = [
             ['all', '全部'],
             ['surveyed', '实测底图'],
@@ -2019,16 +2062,10 @@ interface MapLibScope {
             const on = en.has(cur.id);
             const canEdit = !cur.builtin;
             const canDelete = !cur.builtin;
-            const useBar = mode === 'upload'
-                ? `<div class="ml-mgr-use">
-                    <button type="button" class="btn primary ml-mgr-sm" data-ml-op="use-proc">${on ? '用此模板程序生成' : '启用并用于程序生成'}</button>
-                    <button type="button" class="btn ghost ml-mgr-sm" data-ml-op="use-blank">${on ? '用此模板进入空世界' : '启用并进入空世界'}</button>
-                </div>`
-                : options.onPick
-                    ? `<div class="ml-mgr-use">
-                        <button type="button" class="btn primary ml-mgr-sm" data-ml-op="pick">${on ? '选用此模板' : '启用并选用此模板'}</button>
-                    </div>`
-                    : '';
+            const useBar = `<div class="ml-mgr-use">
+                <button type="button" class="btn primary ml-mgr-sm" data-ml-op="use-proc">${on ? '用此模板程序生成' : '启用并用于程序生成'}</button>
+                <button type="button" class="btn ghost ml-mgr-sm" data-ml-op="use-blank">${on ? '用此模板进入空世界' : '启用并进入空世界'}</button>
+            </div>`;
             detailEl.innerHTML = `<header class="ml-mgr-dhead">
                 <div class="ml-mgr-dtitle">
                     <h4>${esc(cur.name)}</h4>
@@ -2155,8 +2192,6 @@ interface MapLibScope {
                         if (ensureEnabledForUse(cur)) options.onUseProcedural?.(cur);
                     } else if (op === 'use-blank') {
                         if (ensureEnabledForUse(cur)) options.onUseBlank?.(cur);
-                    } else if (op === 'pick') {
-                        if (ensureEnabledForUse(cur)) options.onPick?.(cur);
                     }
                 }
                 return;
@@ -2219,6 +2254,7 @@ interface MapLibScope {
         function destroy(): void {
             if (!alive) return;
             alive = false;
+            closeModal();
             root?.removeEventListener('click', onClick);
             root?.removeEventListener('keydown', onKey);
             searchEl?.removeEventListener('input', onSearch);
@@ -2233,146 +2269,6 @@ interface MapLibScope {
         }).catch(() => {});
 
         return destroy;
-    }
-
-    let overlayEl: HTMLElement | null = null;
-    let overlayUnmount: (() => void) | null = null;
-    let overlayOptions: MapLibShowOptions | null = null;
-    let overlayAddedId: string | null = null;
-    let overlaySelectedTpl: MapLibTemplate | null = null;
-    let overlayOpener: HTMLElement | null = null;
-    let overlayOnChange: ((ev: Event) => void) | null = null;
-
-    function isOpen(): boolean {
-        return !!overlayEl && !overlayEl.hidden;
-    }
-
-    function syncOverlayPick(): void {
-        if (!overlayEl) return;
-        const pickBtn = overlayEl.querySelector('#mlOvPick') as HTMLButtonElement | null;
-        if (!pickBtn) return;
-        const canPick = Boolean(overlayOptions?.allowPick || overlayOptions?.onPick);
-        pickBtn.hidden = !canPick;
-        if (!canPick) return;
-        const tpl = overlaySelectedTpl;
-        pickBtn.disabled = !tpl;
-        if (tpl) {
-            const on = selection().includes(tpl.id);
-            pickBtn.textContent = on ? `选用「${tpl.name}」` : `启用并选用「${tpl.name}」`;
-        } else {
-            pickBtn.textContent = '选用此模板';
-        }
-    }
-
-    function pickAndClose(tpl: MapLibTemplate): void {
-        if (!ensureEnabledForUse(tpl)) return;
-        const onPick = overlayOptions?.onPick;
-        close(tpl.id);
-        onPick?.(tpl);
-    }
-
-    function ensureOverlay(): HTMLElement | null {
-        if (overlayEl && overlayEl.isConnected) return overlayEl;
-        if (typeof document === 'undefined' || !document.body) return null;
-        const ov = document.createElement('div');
-        ov.className = 'overlay ml-mgr-overlay';
-        ov.id = 'mapLibOverlay';
-        ov.hidden = true;
-        ov.innerHTML = `<div class="card wiz ml-mgr-card" role="dialog" aria-modal="true" aria-labelledby="mlOvTitle">
-            <header class="wiz-head ml-ov-head">
-                <div>
-                    <h2 id="mlOvTitle">固定地图模板库</h2>
-                    <p>浏览、启停、编辑、导入（图片 / 模板包 / 本机世界提取）或导出固定地图模板</p>
-                </div>
-                <button type="button" class="x" id="mlOvClose" aria-label="关闭">×</button>
-            </header>
-            <div class="wiz-body ml-ov-body" id="mlOvBody"></div>
-            <footer class="wiz-foot ml-ov-foot">
-                <button type="button" class="btn ghost" id="mlOvBack">← 返回</button>
-                <button type="button" class="btn primary" id="mlOvPick" hidden>选用此模板</button>
-            </footer>
-        </div>`;
-        document.body.appendChild(ov);
-        ov.addEventListener('click', (ev: Event) => {
-            if (ev.target === ov) close();
-        });
-        ov.querySelector('#mlOvClose')?.addEventListener('click', () => close());
-        ov.querySelector('#mlOvBack')?.addEventListener('click', () => close());
-        ov.querySelector('#mlOvPick')?.addEventListener('click', () => {
-            if (overlaySelectedTpl) pickAndClose(overlaySelectedTpl);
-        });
-        overlayEl = ov;
-        return ov;
-    }
-
-    function close(pickedId?: string | null): void {
-        if (!overlayEl || overlayEl.hidden) return;
-        const host = $('libModal');
-        if (host && !host.hidden && modalOwned) {
-            cancelModalSession();
-            host.hidden = true;
-        }
-        overlayUnmount?.();
-        overlayUnmount = null;
-        if (overlayOnChange && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
-            window.removeEventListener('maplib-change', overlayOnChange);
-        }
-        overlayOnChange = null;
-        const opts = overlayOptions;
-        const addedId = overlayAddedId;
-        const finalPicked = pickedId || null;
-        overlayOptions = null;
-        overlayAddedId = null;
-        overlaySelectedTpl = null;
-        overlayEl.hidden = true;
-        try {
-            window.dispatchEvent(new CustomEvent('maplib-close', { detail: { addedId, pickedId: finalPicked } }));
-        } catch {
-            /* ignore headless */
-        }
-        opts?.onClose?.({ addedId, pickedId: finalPicked });
-        try {
-            overlayOpener?.focus?.({ preventScroll: true });
-        } catch {
-            /* ignore */
-        }
-        overlayOpener = null;
-    }
-
-    function show(options: MapLibShowOptions = {}): void {
-        if (isOpen()) close(null);
-        const ov = ensureOverlay();
-        if (!ov) return;
-        overlayOpener = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        overlayOptions = options;
-        overlayAddedId = null;
-        overlaySelectedTpl = null;
-        overlayOnChange = (ev: Event) => {
-            const detail = (ev as CustomEvent<{ addedId?: string }>).detail;
-            if (detail?.addedId) overlayAddedId = detail.addedId;
-            syncOverlayPick();
-        };
-        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-            window.addEventListener('maplib-change', overlayOnChange);
-        }
-        const body = ov.querySelector('#mlOvBody');
-        const allowPick = Boolean(options.allowPick || options.onPick);
-        overlayUnmount = mountManager(body, {
-            mode: 'manage',
-            ...(options.selectedId ? { selectedId: options.selectedId } : {}),
-            onSelect: tpl => {
-                overlaySelectedTpl = tpl;
-                syncOverlayPick();
-            },
-            ...(allowPick ? { onPick: pickAndClose } : {})
-        });
-        ov.hidden = false;
-        syncOverlayPick();
-        try {
-            (ov.querySelector('#mlOvBack') as HTMLElement | null)?.focus?.({ preventScroll: true });
-        } catch {
-            /* ignore */
-        }
     }
 
     function detailHtml(l: MapLibTemplate): string {
@@ -2435,14 +2331,7 @@ interface MapLibScope {
                 if (modalHost && !modalHost.hidden && modalOwned) {
                     ev.preventDefault();
                     ev.stopPropagation();
-                    cancelModalSession();
-                    modalHost.hidden = true;
-                    return;
-                }
-                if (isOpen()) {
-                    ev.preventDefault();
-                    ev.stopPropagation();
-                    close();
+                    closeModal();
                 }
             }, true);
         }
@@ -2453,11 +2342,11 @@ interface MapLibScope {
         kind: 'map',
         title: '地图库',
         unit: '个地图模板',
-        cap: '已启用，可在创建世界「固定模板」中选择',
+        cap: '已启用，可在「上传世界地图 → 固定地图模板库」中选用',
         importLabel: '导入文件',
         exportLabel: '导出当前',
         createLabel: '＋ 导入地图模板',
-        note: '固定地图模板会在「程序生成」和「空世界」中锁定全部地理与自然参数，人文、军事、历史与魔法仍可自由编辑。支持导入地图图片（PNG/JPG/WebP/BMP）、.planet.zip 存档、实测底图档案或地图模板包。',
+        note: '固定地图模板会在选用后锁定全部地理与自然参数，人文、军事、历史与魔法仍可自由编辑。支持导入地图图片（PNG/JPG/WebP/BMP）、.planet.zip 存档、实测底图档案或地图模板包。',
         load: () => init(),
         list: () => list(),
         enabled: () => selection(),
@@ -2583,9 +2472,7 @@ interface MapLibScope {
         get,
         selectedCount,
         assetHashes,
-        show,
-        close,
-        isOpen,
+        closeModal,
         mountManager,
         openSaveFromImport,
         openImportDialog,

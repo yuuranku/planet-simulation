@@ -645,7 +645,7 @@
     }
     // ---------- 入口 ----------
     // 创作世界：板块推演 / 继续草稿；空世界：直接从一片汪洋开始。都在世界地图上编辑。
-    function startDialog(draftsOnly = false, restoreTpl?: { mode?: string; id?: string }) {
+    function startDialog(draftsOnly = false) {
         app.leaveGlobe?.();
         buildStudio();
         const drafts = listDrafts(), m = ui.modal;
@@ -653,113 +653,16 @@
         if ($('wizard'))
             $('wizard').hidden = true;
         m.hidden = false;
-        const tplList: Array<{ id: string; name: string; kind: string; res: number; thumb?: string }> = G.Config.enabledTemplates();
-        let stTplMode = restoreTpl?.mode === 'fixed' && tplList.length ? 'fixed' : 'none';
-        let stTplId = stTplMode === 'fixed' ? (restoreTpl?.id && tplList.some(t => t.id === restoreTpl.id) ? restoreTpl.id : tplList[0].id) : '';
-        let priorRadius = '6400';
-        let priorRes = '';
-        let startingTpl = false;
-        const tplKindName: Record<string, string> = { surveyed: '实测底图', heightmap: '图纸模板', procedural: '种子地形' };
-        const createOptions = `<h3>创作世界</h3><p>选择固定地图模板锁定地理直接编辑人文，或用板块推演生成大陆、从空白海洋自由画起，也可以继续之前的草稿。</p>
-      <div class="st-tpl-box">
-        <div class="st-tpl-modes">
-          <button type="button" class="st-tpl-mode on" data-st-tpl-mode="none"><b>A. 不使用模板</b><small>自由设定星球与地形</small></button>
-          <button type="button" class="st-tpl-mode" data-st-tpl-mode="fixed"><b>B. 固定模板（${tplList.length}）</b><small>点选展开所有可用地图模板</small></button>
-        </div>
-        <div class="st-tpl-drawer" id="stTplDrawer" hidden>
-          <div class="st-tpl-drawer-head"><span>选择固定地图模板</span><button type="button" class="btn ghost" id="stOpenMapLib">＋ 导入 / 管理地图模板</button></div>
-          <div class="st-tpl-list">${tplList.map(t => `<button type="button" class="st-tpl-item" data-st-tpl="${esc(t.id)}">${t.thumb ? `<img src="${esc(t.thumb)}" alt="">` : '<i></i>'}<span><b>${esc(t.name)}</b><small>${esc(tplKindName[t.kind] || '模板')} · ${t.res}×${t.res / 2}</small></span></button>`).join('')}</div>
-        </div>
-      </div>
+        const createOptions = `<h3>创作世界</h3><p>用板块推演先生成一版大陆，或从空白画起，也可以继续之前的草稿。之后在世界地图上用画笔修改地形、国家、文化与城市，每一步都能手绘、自动生成、生成后修改。</p>
       <div class="st-grid">
         <label class="st-num"><span>星球大小</span><select id="stRadius">${G.Config.Q.find((q: { id: string }) => q.id === 'radius').o.map(([value, name, detail]: string[]) => `<option value="${value}" ${value === '6400' ? 'selected' : ''}>${esc(name)} · ${esc(detail)}</option>`).join('')}</select></label>
         <label class="st-num"><span>绘图网格</span><select id="stRes"><option value="">随星球大小</option>${G.Config.GRID_WIDTHS.map((w: number) => `<option value="${w}">${w} × ${w / 2}</option>`).join('')}</select></label>
         <label class="st-num"><span>随机种子</span><input id="stSeed" type="number" value="${(Math.random() * 1e6) | 0}"></label></div>
-      <div class="st-starts st-starts2"><button class="st-card" id="stTectonicBtn" data-start="tectonic"><b>板块推演地形</b><small>用世界生成器的板块构造引擎生成</small></button><button class="st-card" id="stBlankBtn" data-start="blank"><b>空世界</b><small>一片汪洋，从画大陆开始</small></button></div>`;
+      <div class="st-starts st-starts2"><button class="st-card" data-start="tectonic"><b>板块推演地形</b><small>用世界生成器的板块构造引擎生成</small></button><button class="st-card" data-start="blank"><b>空世界</b><small>一片汪洋，从画大陆开始</small></button></div>`;
         m.innerHTML = `<div class="st-dlg st-start">${draftsOnly ? '<h3>继续编辑草稿</h3>' : createOptions}
       ${drafts.length ? `${draftsOnly ? '' : '<h4>继续编辑草稿</h4>'}<div class="st-drafts">${drafts.map((x: any) => `<div class="st-draft"><button class="st-open-draft" data-draft="${esc(x.id)}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : '<i></i>'}<span><b>${esc(x.name)}</b><small>${esc(x.summary || '')} · ${new Date(x.updated).toLocaleString('zh-CN', { hour12: false })}</small></span></button><button class="st-x" data-deldraft="${esc(x.id)}" aria-label="删除草稿 ${esc(x.name)}">×</button></div>`).join('')}</div>` : draftsOnly ? '<p>本机还没有草稿。</p>' : ''}
       <div class="st-row"><button class="btn ghost" data-start="cancel">${draftsOnly ? '返回首页' : '取消'}</button></div></div>`;
-        const syncStartTplUI = () => {
-            const drawer = $('stTplDrawer');
-            const rSel = $('stRadius'), resSel = $('stRes'), tecBtn = $('stTectonicBtn'), blkBtn = $('stBlankBtn');
-            if (!drawer) return;
-            for (const mb of m.querySelectorAll('[data-st-tpl-mode]'))
-                mb.classList.toggle('on', mb.dataset.stTplMode === stTplMode);
-            drawer.hidden = stTplMode !== 'fixed';
-            for (const ib of drawer.querySelectorAll('[data-st-tpl]'))
-                ib.classList.toggle('on', stTplMode === 'fixed' && ib.dataset.stTpl === stTplId);
-            const tpl = stTplMode === 'fixed' ? G.Config.getTemplate(stTplId) : null;
-            if (tpl) {
-                rSel.value = tpl.fixed.radius;
-                resSel.value = String(tpl.res);
-                rSel.disabled = resSel.disabled = tecBtn.disabled = true;
-                tecBtn.style.opacity = '0.45';
-                blkBtn.querySelector('b').textContent = `进入空世界（${tpl.name}模板）`;
-                blkBtn.querySelector('small').textContent = '地理已按模板锁定，直接编辑人文图层';
-            } else {
-                rSel.value = priorRadius;
-                resSel.value = priorRes;
-                rSel.disabled = resSel.disabled = tecBtn.disabled = false;
-                tecBtn.style.opacity = '';
-                blkBtn.querySelector('b').textContent = '空世界';
-                blkBtn.querySelector('small').textContent = '一片汪洋，从画大陆开始';
-            }
-        };
-        const rSelEl = $('stRadius'), resSelEl = $('stRes');
-        if (rSelEl) rSelEl.onchange = () => { if (stTplMode === 'none') priorRadius = rSelEl.value; };
-        if (resSelEl) resSelEl.onchange = () => { if (stTplMode === 'none') priorRes = resSelEl.value; };
-        if (stTplMode === 'fixed') syncStartTplUI();
-        const openMapLibBtn = $('stOpenMapLib');
-        if (openMapLibBtn) {
-            openMapLibBtn.onclick = () => {
-                let addedId: string | null = null;
-                let finished = false;
-                const onMapChange = (ev: Event) => {
-                    const detail = (ev as CustomEvent<{ addedId?: string }>).detail;
-                    if (detail?.addedId) addedId = detail.addedId;
-                };
-                const finish = (info?: { addedId?: string | null; pickedId?: string | null }) => {
-                    if (finished) return;
-                    finished = true;
-                    window.removeEventListener('maplib-change', onMapChange);
-                    window.removeEventListener('maplib-close', onMapClose);
-                    startDialog(false, { mode: 'fixed', id: info?.pickedId || info?.addedId || addedId || stTplId });
-                };
-                const onMapClose = (ev: Event) => {
-                    const detail = (ev as CustomEvent<{ addedId?: string | null; pickedId?: string | null }>).detail;
-                    finish(detail);
-                };
-                window.addEventListener('maplib-change', onMapChange);
-                window.addEventListener('maplib-close', onMapClose, { once: true });
-                m.hidden = true;
-                G.MapLib?.show({ selectedId: stTplId, allowPick: true, onClose: finish });
-            };
-        }
         m.onclick = async (e: any) => {
-            const mb = e.target.closest('[data-st-tpl-mode]');
-            if (mb) {
-                const nextMode = mb.dataset.stTplMode;
-                if (stTplMode === 'none' && nextMode === 'fixed' && rSelEl && resSelEl) {
-                    priorRadius = rSelEl.value;
-                    priorRes = resSelEl.value;
-                }
-                stTplMode = nextMode;
-                if (stTplMode === 'fixed' && !stTplId && tplList.length) stTplId = tplList[0].id;
-                if (stTplMode === 'none') stTplId = '';
-                syncStartTplUI();
-                return;
-            }
-            const tb = e.target.closest('[data-st-tpl]');
-            if (tb) {
-                if (stTplMode === 'none' && rSelEl && resSelEl) {
-                    priorRadius = rSelEl.value;
-                    priorRes = resSelEl.value;
-                }
-                stTplMode = 'fixed';
-                stTplId = tb.dataset.stTpl;
-                syncStartTplUI();
-                return;
-            }
             const b = e.target.closest('[data-start], [data-draft], [data-deldraft]');
             if (!b)
                 return;
@@ -800,33 +703,9 @@
                 return;
             }
             const settings = G.Config.defaults();
-            const chosenTpl = stTplMode === 'fixed' ? stTplId : '';
-            settings.seed = parseInt($('stSeed').value, 10) | 0;
-            if (chosenTpl) {
-                if (k === 'tectonic' || startingTpl)
-                    return;
-                const tpl = G.Config.getTemplate(chosenTpl);
-                if (!tpl) return;
-                startingTpl = true;
-                m.hidden = true;
-                try {
-                    G.Config.applyTemplate(settings, chosenTpl);
-                    busy('正在校验并载入地图模板底图…');
-                    const geo = await G.MapLib.loadBlankGeography(settings, (msg: string) => busy(msg));
-                    busy(null);
-                    await newWorld('blank', settings, `${tpl.name}空世界`, geo);
-                } catch (err: unknown) {
-                    busy(null);
-                    m.hidden = false;
-                    toast('模板载入失败：' + (err instanceof Error ? err.message : String(err)));
-                } finally {
-                    startingTpl = false;
-                    busy(null);
-                }
-                return;
-            }
             settings.a.radius = $('stRadius').value;
             settings.res = +$('stRes').value || null;
+            settings.seed = parseInt($('stSeed').value, 10) | 0;
             m.hidden = true;
             await newWorld(k, settings);
         };

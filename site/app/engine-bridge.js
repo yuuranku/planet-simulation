@@ -166,12 +166,12 @@
             } });
     }
     // 库页与对话框以整页方式在首页展开；全部收起时通知外壳
-    const sheetIds = ['libDesk', 'libPage', 'relPage', 'speciesPage', 'libModal', 'stModal', 'mapLibOverlay'];
+    const sheetIds = ['libDesk', 'libPage', 'relPage', 'speciesPage', 'libModal', 'stModal'];
     let sheetOpen = false;
     function sheetVisible() { return sheetIds.some(id => byId(id) && !byId(id).hidden); }
     let nestedLibrary=false;
     function watchSheet() {
-        const nested=!byId('wizard').hidden && (!!window.LibDesk?.isOpen() || !!window.MapLib?.isOpen?.() || !byId('libModal')?.hidden);
+        const nested=!byId('wizard').hidden && (!!window.LibDesk?.isOpen() || !byId('libModal')?.hidden);
         if (nested!==nestedLibrary) {
             nestedLibrary=nested;
             send('wizard-library',{open:nested});
@@ -567,7 +567,7 @@
         }
         catch (_) { }
         if(window.LibDesk?.isOpen()) window.LibDesk.close();
-        if(window.MapLib?.isOpen?.()) window.MapLib.close();
+        window.MapLib?.closeModal?.();
         const stModal = byId('stModal');
         if (stModal && !stModal.hidden) {
             const cancelBtn = stModal.querySelector('[data-r="0"], [data-close], .x');
@@ -696,11 +696,11 @@
             return;
         }
         if (action === 'cancel') {
-            if (!byId('libModal')?.hidden && (window.MapLib?.isOpen?.() || !byId('wizard').hidden)) {
+            if (!byId('libModal')?.hidden && !byId('wizard').hidden) {
+                window.MapLib?.closeModal?.();
                 byId('libModal').hidden = true;
                 return;
             }
-            if(window.MapLib?.isOpen?.()) return window.MapLib.close();
             if(window.LibDesk?.isOpen()) return window.LibDesk.close();
             if (importDialog?.open)
                 importDialog.close('cancel');

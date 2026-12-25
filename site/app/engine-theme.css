@@ -414,14 +414,7 @@ body .mi-drop svg { stroke: var(--build) !important; }
 body .mi-slider input { accent-color: var(--build); }
 body .wiz .q h4 { font-weight: 900; letter-spacing: .06em; }
 body .wiz .opt { border-radius: 0 !important; }
-body .wiz .tpl-drawer, body .wiz .tpl-locked-details, body .wiz .tpl-lock-note { border-radius: 0 !important; background: var(--coal); border-color: var(--rule); }
-body .wiz .tpl-pick-card { border-radius: 0 !important; background: var(--console); border-color: var(--soft-rule); }
-body .wiz .tpl-pick-card:hover { border-color: var(--build); }
-body .wiz .tpl-pick-card.on { background: var(--selected); border-color: var(--build); box-shadow: inset 0 0 0 1px var(--build); }
-body .wiz .tpl-pick-check { border-radius: 0; background: var(--build); color: var(--signal-dark); }
-body .wiz .tpl-mode-cnt { border-radius: 0; border-color: var(--rule); color: var(--secondary); font-family: var(--mono); }
-body .st-tpl-mode, body .st-tpl-drawer, body .st-tpl-item { border-radius: 0 !important; border-color: var(--soft-rule); background: var(--console); }
-body .st-tpl-mode.on, body .st-tpl-item.on { border-color: var(--build) !important; background: var(--selected) !important; }
+body .wiz .tpl-locked-details, body .wiz .tpl-lock-note { border-radius: 0 !important; background: var(--coal); border-color: var(--rule); }
 body .mu-tabs button { border-radius: 0 !important; background: var(--console); border-color: var(--soft-rule); color: var(--type); }
 body .mu-tabs button:hover { border-color: var(--build); }
 body .mu-tabs button[aria-selected="true"] { border-color: var(--build); background: var(--selected); box-shadow: inset 3px 0 var(--build); }
@@ -443,7 +436,6 @@ body .ml-mgr-dbody .ld-stats div { border-radius: 0; border: 0; border-right: 1p
 body .ml-mgr-dbody .ld-stats dd { font: 500 13px/1.25 var(--mono); color: var(--type); overflow-wrap: anywhere; }
 body .ml-mgr-dbody .dview li { border-bottom-color: var(--soft-rule); }
 body .ml-mgr-dbody .dview li b em { font-family: var(--mono); color: var(--muted); }
-body .ml-mgr-overlay .ml-mgr-card { border-top: 2px solid var(--chrono) !important; }
 body .wiz .wiz-foot .btn { min-height: 36px; }
 
 /* 推演进度卡（引擎内部偶尔出现时） */

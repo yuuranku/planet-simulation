@@ -755,6 +755,8 @@ test("H5: Native KV sync migrates map templates, isolates from localStorage, and
     const blobs = new Map([[tplBlobHash, new Uint8Array(64)], [orphanHash, new Uint8Array(32)]]);
     ctx.Response = Response;
     ctx.AbortController = AbortController;
+    ctx.addEventListener = () => {};
+    ctx.removeEventListener = () => {};
     ctx.setTimeout = setTimeout;
     ctx.clearTimeout = clearTimeout;
     ctx.fetch = async (url, init = {}) => {
@@ -858,7 +860,7 @@ test("H5: Native KV sync migrates map templates, isolates from localStorage, and
     assert.equal(blobs.has(orphanHash), false);
 });
 
-test("H1/L3/L5/M6: Wizard escapes template names in trends/summary, clears disabled template on open, and re-pins after mod selection", () => {
+test("H1/L3/L5/M6: Wizard escapes template names in trends/summary, clears disabled template on open, and re-pins after mod selection", async () => {
     const { ctx, withLibs } = loadConfigAndMapLib();
     const { Config, MapLib } = ctx;
     const baseFixed = Object.fromEntries(Config.GEO_KEYS.map(k => [k, Config.defaults().a[k]]));
@@ -930,14 +932,28 @@ test("H1/L3/L5/M6: Wizard escapes template names in trends/summary, clears disab
     assert.ok(html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"));
 
     // 2) M6: declarative mod preset mutating locked geo field (day='20') is re-pinned back to template's '24'
+    const origMount = MapLib.mountManager;
+    MapLib.mountManager = (_el, opts) => {
+        const picked = Config.getTemplate(opts.selectedId) || Config.enabledTemplates()[0] || null;
+        opts.onSelect?.(picked);
+        return () => {};
+    };
+    const fireWizClick = (dataset, matchSel) => {
+        const fakeBtn = Object.assign(new ctx.Element(), {
+            dataset,
+            closest(sel) { return sel === matchSel ? this : null; },
+        });
+        for (const fn of els.get("wizBody").listeners.get("click") || []) fn({ target: fakeBtn });
+    };
     const stMod = withLibs(Config.defaults());
     Config.applyTemplate(stMod, xssTpl.id);
     ctx.Wizard.open(stMod, () => {}, true, false, candidate => {
         candidate.a.day = "20";
         candidate.a.radius = "8000";
     });
-    const fakeBtn = Object.assign(new ctx.Element(), { dataset: { worldSource: "procedural" }, closest(sel) { return sel === "[data-world-source]" ? this : null; } });
-    for (const fn of els.get("wizBody").listeners.get("click") || []) fn({ target: fakeBtn });
+    fireWizClick({ worldSource: "upload" }, "[data-world-source]");
+    fireWizClick({ uploadTab: "templates" }, "[data-upload-tab]");
+    for (const fn of els.get("wizNext").listeners.get("click") || []) await fn();
     const step1Html = els.get("wizBody").innerHTML;
     assert.ok(step1Html.includes("24 小时"), "template locked day=24 must remain pinned after mod preset");
     assert.ok(!step1Html.includes("20 小时"));
@@ -949,7 +965,7 @@ test("H1/L3/L5/M6: Wizard escapes template names in trends/summary, clears disab
     ctx.Wizard.open(stDisabled, () => {}, true, true);
     assert.ok(!els.get("wizBody").innerHTML.includes("已按「"));
 
-    // 4) Low #1: clicking highlighted custom template card in Wizard refreshes stale mapTemplateMeta to latest live edit
+    // 4) Low #1: re-selecting custom template via change-tpl -> template library refreshes stale mapTemplateMeta to latest live edit
     assert.equal(MapLib.desk.setEnabled(xssTpl.id, true), "");
     const stStale = withLibs(Config.defaults());
     Config.applyTemplate(stStale, xssTpl.id);
@@ -968,12 +984,10 @@ test("H1/L3/L5/M6: Wizard escapes template names in trends/summary, clears disab
     });
     ctx.Wizard.open(stStale, () => {}, true, true);
     assert.ok(els.get("wizBody").innerHTML.includes("1632 × 816"), "resumed world starts with frozen snapshot res");
-    const tplCard = Object.assign(new ctx.Element(), {
-        dataset: { mapTemplate: xssTpl.id },
-        closest(sel) { return sel === "[data-map-template]" ? this : null; },
-    });
-    for (const fn of els.get("wizBody").listeners.get("click") || []) fn({ target: tplCard });
-    assert.ok(els.get("wizBody").innerHTML.includes("2176 × 1088"), "clicking highlighted card refreshes stale snapshot to live res");
+    fireWizClick({ act: "change-tpl" }, '[data-act="change-tpl"]');
+    for (const fn of els.get("wizNext").listeners.get("click") || []) await fn();
+    assert.ok(els.get("wizBody").innerHTML.includes("2176 × 1088"), "re-selecting template from library refreshes stale snapshot to live res");
+    MapLib.mountManager = origMount;
 });
 
 test("Round2 High #2 & Medium #5: MapLib verifies PNG pixels via PngDecoder.rgba (rejecting corrupt IDAT & RGB) and honors isAlive before put", async () => {
@@ -1105,6 +1119,8 @@ test("Round2 Medium #3, Medium #4 & Low #2: Native KV corrupt-guard, serialized 
     let writableFail = false;
     ctx.Response = Response;
     ctx.AbortController = AbortController;
+    ctx.addEventListener = () => {};
+    ctx.removeEventListener = () => {};
     ctx.setTimeout = setTimeout;
     ctx.clearTimeout = clearTimeout;
     ctx.fetch = async (url, init = {}) => {
@@ -1203,10 +1219,10 @@ test("Round2 Medium #3, Medium #4 & Low #2: Native KV corrupt-guard, serialized 
     writableFail = false;
 });
 
-test("Round2 High #1: Studio.startDialog(false) with S===null enters fixed template without TypeError, shows busy, and recovers modal on failure", async () => {
+test("Round2 High #1 & Round3 Entry Simplification: Studio.startDialog stays clean without template UI while Studio.blank preserves fixed template & null-safe busy", async () => {
     const { ctx } = loadConfigAndMapLib();
 
-    // Minimal DOM stub for creation-studio.js buildStudio() + startDialog()
+    // Minimal DOM stub for creation-studio.js buildStudio() + startDialog() + blank()
     const byId = new Map();
     const mkNode = (tag, id = "") => {
         const node = {
@@ -1250,14 +1266,9 @@ test("Round2 High #1: Studio.startDialog(false) with S===null enters fixed templ
     const stage = mkNode("div", "stage");
     const toastEl = mkNode("div", "toast");
     const stName = mkNode("input", "stName");
-    const stTplDrawer = mkNode("div", "stTplDrawer");
     const stRadius = mkNode("select", "stRadius"); stRadius.value = "6400";
     const stRes = mkNode("select", "stRes"); stRes.value = "";
     const stSeed = mkNode("input", "stSeed"); stSeed.value = "12345";
-    const stTectonicBtn = mkNode("button", "stTectonicBtn");
-    const stBlankBtn = mkNode("button", "stBlankBtn");
-    const stOpenMapLib = mkNode("button", "stOpenMapLib");
-    const winListeners = new Map();
 
     ctx.document = {
         baseURI: "http://127.0.0.1/engine/index.html",
@@ -1268,21 +1279,8 @@ test("Round2 High #1: Studio.startDialog(false) with S===null enters fixed templ
         querySelector: () => null,
         querySelectorAll: () => [],
     };
-    ctx.addEventListener = (type, fn, opts) => {
-        if (!winListeners.has(type)) winListeners.set(type, []);
-        winListeners.get(type).push({ fn, once: !!opts?.once });
-    };
-    ctx.removeEventListener = (type, fn) => {
-        const list = winListeners.get(type);
-        if (list) winListeners.set(type, list.filter(x => x.fn !== fn));
-    };
-    ctx.dispatchEvent = ev => {
-        const list = (winListeners.get(ev.type) || []).slice();
-        for (const item of list) {
-            if (item.once) ctx.removeEventListener(ev.type, item.fn);
-            item.fn(ev);
-        }
-    };
+    ctx.addEventListener = () => {};
+    ctx.removeEventListener = () => {};
     ctx.setTimeout = setTimeout;
     ctx.clearTimeout = clearTimeout;
     ctx.setInterval = () => 0;
@@ -1306,18 +1304,6 @@ test("Round2 High #1: Studio.startDialog(false) with S===null enters fixed templ
         assertWorld: async () => {},
     };
 
-    const busySeen = [];
-    let shouldFailLoad = true;
-    ctx.MapLib.loadBlankGeography = async (_settings, onStatus) => {
-        onStatus?.("正在校验并载入实测地图模板底图…");
-        busySeen.push(byId.get("stBusy").querySelector("span").textContent);
-        if (shouldFailLoad) throw new Error("模拟底图读取失败");
-        return { templateEarth: { width: 2176, height: 1088 } };
-    };
-    let mapLibShowOpts = null;
-    let mapLibShowCount = 0;
-    ctx.MapLib.show = opts => { mapLibShowCount++; mapLibShowOpts = opts || null; };
-
     const studioSrc = fs.readFileSync(path.join(ROOT, "site/engine/app/creation-studio.js"), "utf8");
     vm.runInContext(studioSrc, ctx, { filename: "site/engine/app/creation-studio.js" });
 
@@ -1327,62 +1313,33 @@ test("Round2 High #1: Studio.startDialog(false) with S===null enters fixed templ
     ctx.Studio.startDialog(false);
 
     const modal = byId.get("stModal");
-    const busyEl = byId.get("stBusy");
     assert.equal(modal.hidden, false);
+    assert.equal(modal.innerHTML.includes("data-st-tpl-mode"), false, "Studio startDialog must not render A/B template selector");
+    assert.equal(modal.innerHTML.includes("stOpenMapLib"), false, "Studio startDialog must not render template library jump button");
+    assert.equal(modal.innerHTML.includes("stTplDrawer"), false, "Studio startDialog must not render template drawer");
 
-    // 1) Click open MapLib -> modal hides immediately before MapLib.show({ allowPick: true, onClose })
-    stOpenMapLib.onclick();
-    assert.equal(modal.hidden, true);
-    assert.equal(mapLibShowCount, 1);
-    assert.equal(mapLibShowOpts?.allowPick, true);
-    ctx.dispatchEvent(new ctx.CustomEvent("maplib-close", { detail: { addedId: null, pickedId: "earth" } }));
-    assert.equal(modal.hidden, false);
-
-    // 2) Switch B -> A restores radius/res, then switch back to B (earth)
-    const clickTarget = dataset => ({
-        dataset,
-        closest(sel) {
-            if (sel.includes("data-st-tpl-mode") && "stTplMode" in dataset) return this;
-            if (sel.includes("data-start") && "start" in dataset) return this;
-            return null;
-        },
-    });
-    await modal.onclick({ target: clickTarget({ stTplMode: "none" }) });
-    stRadius.value = "8000"; stRadius.onchange();
-    stRes.value = "1632"; stRes.onchange();
-    await modal.onclick({ target: clickTarget({ stTplMode: "fixed" }) });
-    assert.equal(stRadius.value, "6371");
-    assert.equal(stRes.value, "2176");
-    await modal.onclick({ target: clickTarget({ stTplMode: "none" }) });
-    assert.equal(stRadius.value, "8000");
-    assert.equal(stRes.value, "1632");
-    await modal.onclick({ target: clickTarget({ stTplMode: "fixed" }) });
-
-    // 3) Click enter blank world with S === null while loadBlankGeography fails -> NO TypeError, modal & busy recover
-    await modal.onclick({ target: clickTarget({ start: "blank" }) });
-    assert.equal(modal.hidden, false, "modal must reopen on template load failure");
-    assert.equal(busyEl.hidden, true, "busy indicator must hide in finally");
-    assert.ok(busySeen.includes("正在校验并载入实测地图模板底图…"));
-    assert.ok(toasts.some(t => t.includes("模拟底图读取失败")));
-
-    // 4) Retry succeeds -> re-entrancy cleared, NativeMods mutation re-pinned to earth's day='24', zero TypeError
-    shouldFailLoad = false;
-    await modal.onclick({ target: clickTarget({ start: "blank" }) });
-    assert.equal(busyEl.hidden, true);
+    // Entering blank world with a fixed template from Upload -> Template Library still pins geography cleanly with S === null
+    const settings = ctx.Config.defaults();
+    ctx.Config.applyTemplate(settings, "earth");
+    await ctx.Studio.blank(settings, "地球空世界", { templateEarth: { width: 2176, height: 1088 } });
     assert.equal(capturedSettings?.a?.day, "24", "locked template geography must be re-pinned after NativeMods.selection");
     assert.equal(capturedSettings?.mapTemplate, "earth");
-    assert.ok(stage && stName && stTplDrawer && stTectonicBtn && stBlankBtn);
+    assert.ok(stage && toastEl && stName && stRadius && stRes && stSeed && Array.isArray(toasts));
 });
 
-test("12. Entry consolidation: no outer L4 map library, unified MapLib overlay + upload flow integration", () => {
-    // 1) Structural guard: outer standalone map library buttons/tabs are removed across shell, engine home, menu, LibraryDesk, and Wizard summary
+test("12. Entry simplification & Round3 fixes: templates live solely under Upload World Map, no overlay, async save race guarded, clean unmount & blank cleanup", async () => {
+    // 1) Structural guard: outer standalone entries, A/B selectors in procedural/blank/studio, and #mapLibOverlay are completely removed
     const siteHtml = fs.readFileSync(path.join(ROOT, "site/index.html"), "utf8");
     const engineHtml = fs.readFileSync(path.join(ROOT, "site/engine/index.html"), "utf8");
     const libDeskSrc = fs.readFileSync(path.join(ROOT, "src/ui/library-desk.ts"), "utf8");
     const homeSrc = fs.readFileSync(path.join(ROOT, "src/ui/home.ts"), "utf8");
     const wizardSrc = fs.readFileSync(path.join(ROOT, "src/ui/wizard.ts"), "utf8");
+    const studio06Src = fs.readFileSync(path.join(ROOT, "src/ui/parts/creation-studio/06-body.ts"), "utf8");
+    const mapLibTsSrc = fs.readFileSync(path.join(ROOT, "src/ui/map-lib.ts"), "utf8");
     const mainBodySrc = fs.readFileSync(path.join(ROOT, "src/ui/parts/main/03-body.ts"), "utf8");
     const bridgeSrc = fs.readFileSync(path.join(ROOT, "site/app/engine-bridge.js"), "utf8");
+    const styleCss = fs.readFileSync(path.join(ROOT, "site/engine/style.css"), "utf8");
+    const themeCss = fs.readFileSync(path.join(ROOT, "site/app/engine-theme.css"), "utf8");
 
     assert.equal(siteHtml.includes('data-sheet="maps"'), false, "shell bottom bar must not expose standalone maps sheet");
     assert.equal(engineHtml.includes('id="homeMaps"'), false, "engine home header must not expose standalone homeMaps button");
@@ -1391,12 +1348,22 @@ test("12. Entry consolidation: no outer L4 map library, unified MapLib overlay +
     assert.equal(homeSrc.includes("homeMaps"), false, "home.ts must not bind removed homeMaps controls");
     assert.equal(mainBodySrc.includes("act === 'maps'"), false, "main menu must not handle removed maps action");
     assert.equal(bridgeSrc.includes("target === 'maps'"), false, "engine-bridge must not expose standalone maps sheet");
-    assert.ok(bridgeSrc.includes("'mapLibOverlay'"), "engine-bridge sheetIds must track mapLibOverlay");
+    assert.equal(bridgeSrc.includes("mapLibOverlay"), false, "engine-bridge must not reference removed mapLibOverlay");
+    assert.equal(mapLibTsSrc.includes("mapLibOverlay"), false, "map-lib.ts must not create standalone #mapLibOverlay");
+    assert.equal(styleCss.includes(".ml-mgr-overlay"), false, "style.css must not keep dead overlay rules");
+    assert.equal(themeCss.includes(".ml-mgr-overlay"), false, "engine-theme.css must not keep dead overlay rules");
+    assert.equal(wizardSrc.includes("data-tpl-mode"), false, "wizard must not render A/B template mode selector in procedural or blank steps");
+    assert.equal(wizardSrc.includes("＋ 导入 / 管理地图模板"), false, "wizard must not render standalone template manager jump button");
+    assert.equal(wizardSrc.includes("选用固定地图模板"), false, "non-template summary & procedural card must not advertise fixed template selection");
+    assert.equal(wizardSrc.includes("支持固定地图模板"), false, "procedural and blank source cards must not mention fixed map templates");
+    assert.equal(studio06Src.includes("data-st-tpl-mode"), false, "studio startDialog must not render A/B template selector");
+    assert.equal(studio06Src.includes("stOpenMapLib"), false, "studio startDialog must not render template library jump button");
     assert.ok(wizardSrc.includes('data-upload-tab="templates"'), "upload world map step must integrate fixed map template library tab");
-    assert.ok(wizardSrc.includes('＋ 导入 / 管理地图模板'), "B. fixed template drawer must preserve direct jump to template manager");
+    assert.ok(wizardSrc.includes('data-act="change-tpl"'), "locked template steps must jump directly back to Upload -> Template Library tab");
     assert.equal(/<div class="wz-libs">[\s\S]*?data-act="maplib"[\s\S]*?<\/div>/.test(wizardSrc), false, "wizard summary .wz-libs must only contain human libraries");
 
-    // 2) Functional test of MapLib.show / close / isOpen / Escape handling + Wizard upload tab switching
+    // 2) Functional tests: async save race guard (Medium #2), unmount/closeModal cleanup (Low #1),
+    //    blank upload cleanup (Low #2), max GRID_WIDTHS fallback (Low #3), and Wizard upload-only flow
     const { ctx } = loadConfigAndMapLib();
     const { Config } = ctx;
     const byId = new Map();
@@ -1427,8 +1394,17 @@ test("12. Entry consolidation: no outer L4 map library, unified MapLib overlay +
             addEventListener(t, fn) { if (!listeners.has(t)) listeners.set(t, []); listeners.get(t).push(fn); },
             removeEventListener(t, fn) { if (listeners.has(t)) listeners.set(t, listeners.get(t).filter(x => x !== fn)); },
             dispatchEvent(ev) { for (const fn of (listeners.get(ev.type) || []).slice()) fn(ev); },
+            getContext() {
+                return {
+                    createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+                    putImageData() {},
+                };
+            },
+            toDataURL: () => "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
             querySelector(sel) {
                 if (sel.startsWith("#")) return byId.get(sel.slice(1)) || null;
+                if (sel === ".ml-drop") return this._drop || null;
+                if (sel === "b") return this._b || null;
                 if (sel === "[data-ml-mgr]") return this._mgr || null;
                 if (sel === "[data-ml-count]") return this._count || null;
                 if (sel === "[data-ml-op=\"all\"]") return this._allBtn || null;
@@ -1442,13 +1418,27 @@ test("12. Entry consolidation: no outer L4 map library, unified MapLib overlay +
             querySelectorAll() { return []; },
             set innerHTML(v) {
                 this._html = v;
-                if (v.includes('id="mlOvBody"')) {
-                    const ovBody = mkEl("div", "mlOvBody");
-                    const ovClose = mkEl("button", "mlOvClose");
-                    const ovBack = mkEl("button", "mlOvBack");
-                    const ovPick = mkEl("button", "mlOvPick");
-                    ovPick.hidden = true;
-                    children.push(ovBody, ovClose, ovBack, ovPick);
+                if (v.includes('id="mlSave"')) {
+                    const saveBtn = mkEl("button", "mlSave");
+                    const mSave = v.match(/id="mlSave"([^>]*)>/);
+                    saveBtn.disabled = !!(mSave && /\bdisabled\b/.test(mSave[1]));
+                    const nameIn = mkEl("input", "mlName");
+                    const mName = v.match(/id="mlName"[^>]*value="([^"]*)"/);
+                    nameIn.value = mName ? mName[1] : "";
+                    const descIn = mkEl("textarea", "mlDesc");
+                    const imgMsg = mkEl("p", "mlImgMsg");
+                    const mMsg = v.match(/id="mlImgMsg"[^>]*>([^<]*)</);
+                    imgMsg.textContent = mMsg ? mMsg[1] : "";
+                    const resSel = mkEl("select", "mlRes");
+                    const mRes = v.match(/<option value="(\d+)" selected/);
+                    resSel.value = mRes ? mRes[1] : "";
+                    const prev1 = mkEl("canvas", "mlPrevTerrain"); prev1.width = 4; prev1.height = 2;
+                    const prev2 = mkEl("canvas", "mlPrevGray"); prev2.width = 4; prev2.height = 2;
+                    mkEl("p", "mlPrevCov");
+                    mkEl("button", "mlCancel");
+                    this._drop = mkEl("label");
+                    this._drop._b = mkEl("b");
+                    children.push(saveBtn, nameIn, descIn, imgMsg, resSel);
                 }
                 if (v.includes("data-ml-mgr")) {
                     const mgr = mkEl("div");
@@ -1505,61 +1495,73 @@ test("12. Entry consolidation: no outer L4 map library, unified MapLib overlay +
         }
     };
 
-    // Re-run map-lib.js in this DOM-enabled context so bind() attaches keydown and overlay works cleanly
     const mapLibSrc = fs.readFileSync(path.join(ROOT, "site/engine/app/map-lib.js"), "utf8");
     vm.runInContext(mapLibSrc, ctx, { filename: "site/engine/app/map-lib.js" });
     const LiveMapLib = ctx.MapLib;
 
-    assert.equal(LiveMapLib.isOpen(), false);
-    let closeInfo = null;
-    LiveMapLib.show({ allowPick: true, selectedId: "earth", onClose: info => { closeInfo = info; } });
-    assert.equal(LiveMapLib.isOpen(), true);
-    const ovPick = byId.get("mlOvPick");
-    assert.equal(ovPick.hidden, false);
-    assert.ok(ovPick.textContent.includes("地球"), "overlay pick button should display selected template name");
+    assert.equal(LiveMapLib.show, undefined, "standalone MapLib.show overlay API must be removed");
+    assert.equal(LiveMapLib.isOpen, undefined, "standalone MapLib.isOpen overlay API must be removed");
+    assert.equal(typeof LiveMapLib.closeModal, "function", "MapLib.closeModal cleanup helper must be exposed");
 
-    // Clicking pick closes overlay and returns pickedId='earth'
-    ovPick.dispatchEvent(new ctx.Event("click"));
-    assert.equal(LiveMapLib.isOpen(), false);
-    assert.deepEqual({ ...closeInfo }, { addedId: null, pickedId: "earth" });
-
-    // Re-open overlay and press Escape -> closes overlay and prevents propagation
-    closeInfo = null;
-    LiveMapLib.show({ selectedId: "earth", onClose: info => { closeInfo = info; } });
-    assert.equal(LiveMapLib.isOpen(), true);
-    let prevented = false;
-    ctx.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() { prevented = true; }, stopPropagation() {} });
-    assert.equal(prevented, true);
-    assert.equal(LiveMapLib.isOpen(), false);
-    assert.deepEqual({ ...closeInfo }, { addedId: null, pickedId: null });
-
+    // Controllable deferred MapImport.prepare to test Medium #2 race condition deterministically
+    let resolvePrep = null;
+    let rejectPrep = null;
+    let cancelCalls = 0;
     ctx.MapImport = {
         html: () => '<div data-map-import></div>',
         bind() {},
-        cancel() {},
+        cancel() { cancelCalls++; },
         validateForGenerate: () => true,
         ensureGrid: async () => {},
-        prepare: async () => ({ gray: new Uint16Array(4) }),
+        prepare: () => new Promise((res, rej) => { resolvePrep = res; rejectPrep = rej; }),
     };
 
-    // Test openSaveFromImport opens #libModal with pre-filled heightmap template editor
-    const sampleHm = ctx.TerrainImport.validateInput({
+    // Medium #2 & Low #3: openSaveFromImport with oversized 4096x2048 heightmap falls back to max GRID_WIDTHS (2720)
+    // and disables #mlSave until async prepare finishes (or keeps disabled on failure)
+    const bigHm = ctx.TerrainImport.validateInput({
         version: 1, kind: "heightmap-png", bitDepth: 16,
-        asset: { hash: "a".repeat(64), name: "custom.png", mime: "image/png", byteLength: 128 },
-        width: 512, height: 256, projection: "equirectangular", seaGray: 32768,
+        asset: { hash: "a".repeat(64), name: "huge.png", mime: "image/png", byteLength: 128 },
+        width: 4096, height: 2048, projection: "equirectangular", seaGray: 32768,
         minElevation: -4000, maxElevation: 5000, invert: false, intervention: 15,
         protectCoast: true, protectIslands: true, protectLakes: true, regions: [],
     });
-    LiveMapLib.openSaveFromImport(sampleHm, "幻想大陆", "6400");
-    assert.equal(libModal.hidden, false, "openSaveFromImport must open template editor modal");
-    assert.ok(libModalBody.innerHTML.includes("幻想大陆"), "editor modal must pre-fill world name");
-    // Escape closes owned #libModal cleanly
-    let modalPrevented = false;
-    ctx.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() { modalPrevented = true; }, stopPropagation() {} });
-    assert.equal(modalPrevented, true);
-    assert.equal(libModal.hidden, true);
+    LiveMapLib.openSaveFromImport(bigHm, "超大世界", "6400");
+    assert.equal(libModal.hidden, false);
+    assert.equal(byId.get("mlRes").value, String(Config.GRID_WIDTHS[Config.GRID_WIDTHS.length - 1]), "Low #3: oversized map must fall back to max GRID_WIDTHS (2720)");
+    assert.equal(byId.get("mlSave").disabled, true, "Medium #2: #mlSave must stay disabled while prepare() is pending");
+    // Premature click while disabled must not save anything
+    const customCountBefore = LiveMapLib.customList().length;
+    await byId.get("mlSave").onclick();
+    assert.equal(LiveMapLib.customList().length, customCountBefore, "premature save click during pending prepare must be ignored");
 
-    // 3) Test Wizard page === -1 two-tab integration (single upload <-> template library -> procedural/blank)
+    // If prepare fails, #mlSave remains disabled and error message is shown
+    rejectPrep(new Error("解码损坏"));
+    await new Promise(r => setTimeout(r, 0));
+    assert.equal(byId.get("mlSave").disabled, true, "Medium #2: #mlSave must remain disabled when prepare() fails");
+    assert.ok(byId.get("mlImgMsg").textContent.includes("解码损坏"), "prepare error must surface in #mlImgMsg");
+
+    // Re-open with valid 4x2 heightmap: once prepare resolves, #mlSave enables cleanly
+    const smallHm = ctx.TerrainImport.validateInput({
+        version: 1, kind: "heightmap-png", bitDepth: 16,
+        asset: { hash: "b".repeat(64), name: "small.png", mime: "image/png", byteLength: 64 },
+        width: 4, height: 2, projection: "equirectangular", seaGray: 32768,
+        minElevation: -4000, maxElevation: 5000, invert: false, intervention: 10,
+        protectCoast: true, protectIslands: true, protectLakes: true, regions: [],
+    });
+    LiveMapLib.openSaveFromImport(smallHm, "幻想大陆", "6400");
+    assert.equal(byId.get("mlSave").disabled, true);
+    resolvePrep({ width: 4, height: 2, gray: new Uint16Array([10000, 10000, 50000, 50000, 10000, 50000, 50000, 10000]) });
+    await new Promise(r => setTimeout(r, 0));
+    assert.equal(byId.get("mlSave").disabled, false, "Medium #2: #mlSave must enable once prepare() succeeds");
+
+    // Low #1: mountManager unmount cleanup closes owned #libModal & cancels session
+    const mgrHost = mkEl("div", "tmpMgrHost");
+    const unmountTmp = LiveMapLib.mountManager(mgrHost, { mode: "upload" });
+    assert.equal(libModal.hidden, false);
+    unmountTmp();
+    assert.equal(libModal.hidden, true, "Low #1: mountManager cleanup must close owned #libModal");
+
+    // 3) Test Wizard pure paths + Upload -> Template Library -> Procedural / Blank / Change Template / Close cleanup
     ctx.NameGen = { libraries: () => [] };
     ctx.CULTURE_LIBRARIES = [];
     ctx.MagicSettings = { html: () => "", summary: () => [], click: () => false };
@@ -1571,39 +1573,81 @@ test("12. Entry consolidation: no outer L4 map library, unified MapLib overlay +
     const wizSrc = fs.readFileSync(path.join(ROOT, "site/engine/app/wizard.js"), "utf8");
     vm.runInContext(wizSrc, ctx, { filename: "site/engine/app/wizard.js" });
 
-    ctx.Wizard.open(Config.defaults(), () => {}, true, false);
+    const wizState = Config.defaults();
+    ctx.Wizard.open(wizState, () => {}, true, false);
     const wizBody = byId.get("wizBody");
     const wizTitle = byId.get("wizTitle");
     const wizNext = byId.get("wizNext");
 
-    // Helper to dispatch synthetic Element click to wizBody
     const clickWiz = (dataset) => {
         const el = new ctx.Element();
         el.dataset = dataset;
         el.closest = sel => {
             if (sel.includes("data-world-source") && "worldSource" in dataset) return el;
             if (sel.includes("data-upload-tab") && "uploadTab" in dataset) return el;
-            if (sel.includes('data-act="maplib"') && dataset.act === "maplib") return el;
+            if (sel.includes('data-act="change-tpl"') && dataset.act === "change-tpl") return el;
             return null;
         };
         wizBody.dispatchEvent({ type: "click", target: el });
     };
 
-    // Enter 'upload' -> defaults to single upload tab with two-tab bar
+    // Pure procedural path has no template selector
+    clickWiz({ worldSource: "procedural" });
+    assert.equal(wizBody.innerHTML.includes("data-tpl-mode"), false, "procedural step 1 must not show A/B template selector");
+    assert.equal(wizBody.innerHTML.includes("tpl-ro-head"), false, "pure procedural step 1 must not show locked template banner");
+
+    // Back to source selection -> Blank world path has no template selector and keeps radius + grid controls
+    byId.get("wizPrev").dispatchEvent(new ctx.Event("click"));
+    clickWiz({ worldSource: "blank" });
+    assert.equal(wizTitle.textContent, "选择世界大小");
+    assert.equal(wizBody.innerHTML.includes("data-tpl-mode"), false, "blank page must not show A/B template selector");
+    assert.ok(wizBody.innerHTML.includes('id="blankGrid"'), "pure blank page must show grid selector");
+
+    // Back to source selection -> Upload World Map -> Single upload with lingering terrainInput
+    byId.get("wizPrev").dispatchEvent(new ctx.Event("click"));
     clickWiz({ worldSource: "upload" });
     assert.equal(wizTitle.textContent, "上传世界地图");
     assert.ok(wizBody.innerHTML.includes('data-upload-tab="single"'));
     assert.ok(wizBody.innerHTML.includes('data-upload-tab="templates"'));
-    assert.ok(wizBody.innerHTML.includes("data-map-import"));
 
-    // Switch to 'templates' tab -> mounts MapLib manager and updates #wizNext to use Earth template
+    // Switch to Templates tab -> mounts MapLib manager
     clickWiz({ uploadTab: "templates" });
     assert.ok(wizBody.innerHTML.includes('id="wizMapMgr"'));
     assert.equal(wizNext.disabled, false);
-    assert.ok(wizNext.textContent.includes("地球"), "wizNext should offer continuing with selected template");
+    assert.ok(wizNext.textContent.includes("地球"));
 
-    // Clicking #wizNext enters procedural generation with Earth template locked!
+    // Low #1 via Wizard.close(): open #libModal then close wizard -> closes #libModal cleanly
+    LiveMapLib.openSaveFromImport(smallHm, "待取消模板", "6400");
+    assert.equal(libModal.hidden, false);
+    ctx.Wizard.close();
+    assert.equal(libModal.hidden, true, "Low #1: Wizard.close() must close owned #libModal and cancel pending session");
+
+    // Re-open with pre-populated single-upload terrainInput, then choose Earth -> Blank World (Low #2)
+    const stateWithUpload = Config.defaults();
+    stateWithUpload.terrainInput = smallHm;
+    ctx.Wizard.open(stateWithUpload, () => {}, true, false);
+    clickWiz({ worldSource: "upload" });
+    clickWiz({ uploadTab: "templates" });
+    cancelCalls = 0;
+    // Click "用此模板进入空世界" via the mounted manager's detail panel -> triggers useUploadTemplate(earth, 'blank')
+    const mgrRoot = byId.get("wizMapMgr")._mgr;
+    const useBlankEl = new ctx.Element();
+    useBlankEl.dataset = { mlOp: "use-blank" };
+    useBlankEl.closest = sel => sel.includes("data-ml-op") ? useBlankEl : null;
+    mgrRoot.dispatchEvent({ type: "click", target: useBlankEl });
+    assert.ok(cancelCalls >= 1, "Low #2: useUploadTemplate('blank') must cancel MapImport");
+    assert.ok(wizTitle.textContent.includes("地球模板"), "useUploadTemplate('blank') must enter locked blank template step");
+    assert.ok(wizBody.innerHTML.includes('data-act="change-tpl"'), "locked blank step must offer change-tpl back to template library");
+    assert.equal(wizBody.innerHTML.includes('id="blankGrid"'), false, "locked blank step must hide manual grid selector");
+
+    // Clicking change-tpl jumps directly back to Upload -> Template Library tab
+    clickWiz({ act: "change-tpl" });
+    assert.equal(wizTitle.textContent, "上传世界地图");
+    assert.ok(wizBody.innerHTML.includes('id="wizMapMgr"'), "change-tpl must return directly to embedded template library tab");
+
+    // Clicking #wizNext continues into procedural generation with Earth template locked + read-only banner
     wizNext.dispatchEvent(new ctx.Event("click"));
     assert.ok(wizTitle.textContent.includes("地球模板"), "continuing from template tab must apply template into procedural wizard");
-    assert.ok(wizBody.innerHTML.includes("＋ 导入 / 管理地图模板"));
+    assert.ok(wizBody.innerHTML.includes('data-act="change-tpl"'), "locked procedural step 1 must offer change-tpl back to template library");
+    assert.equal(wizBody.innerHTML.includes("data-tpl-mode"), false, "locked procedural step 1 must not show A/B mode buttons");
 });

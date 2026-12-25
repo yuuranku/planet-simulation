@@ -57,14 +57,15 @@
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
     function gzipDraft(doc: { [key: string]: unknown }): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> {
         return new Promise((resolve, reject) => {
-            const worker = new Worker('app/creation-save-worker.js?build=1711perf1');
+            const worker = new Worker('app/creation-save-worker.js?build=1711maptpl2');
             const done = <T>(fn: (v: T) => void, value: T) => { worker.terminate(); fn(value); };
             worker.onmessage = e => e.data?.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land });
             worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败'));
             worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效'));
             const snapshot: Record<string, unknown> = {};
+            const skipEarthElev = G.Config?.usesSurveyed?.(doc['baseState']);
             for (const k of Object.keys(doc))
-                if (k[0] !== '_' && k !== 'currentElevation' && k !== 'currentLakes')
+                if (k[0] !== '_' && k !== 'currentElevation' && k !== 'currentLakes' && !(skipEarthElev && (k === 'generatedElevation' || k === 'generatedLakes')))
                     snapshot[k] = doc[k];
             snapshot['_summaryLakes'] = S?.doc === doc ? analysisLakes(S) : doc['generatedLakes'] || doc['currentLakes'];
             try {
@@ -228,10 +229,11 @@
             S.syncing = false;
         }
     }
-    function onMapTopic(tab: any, topic: any) {
+    const geoLocked = (editor = S) => editor?.follow ? G.Config.isFixedGeo(app.state) : G.Config.isFixedGeo(editor?.doc?.baseState);
+    function onMapTopic(tab: string, topic: string) {
         if (!on || !S || S.syncing || !S.follow)
             return;
-        if (tab === 'geo' && (topic !== 'terrain' || S.follow && app.isBuiltinEarth())) {
+        if (tab === 'geo' && (topic !== 'terrain' || geoLocked())) {
             S.ro = (app.topicName && app.topicName(topic)) || '这张专题图';
             S.lasso = null;
             S.draft = null;
@@ -891,6 +893,10 @@
     }
     function chooseStep(id: string): Promise<void> | undefined {
         if (!on || S.busy || !ui.modal.hidden) return undefined;
+        if (geoLocked() && (id === 'magic' || GEO_STEPS.includes(id))) {
+            toast('当前地图模板已锁定地理与地貌');
+            return undefined;
+        }
         if (id === 'magic') return editMagic(doc());
         if (PEOPLE.includes(id)) requestStep('people', id);
         else requestStep(id);
@@ -898,15 +904,15 @@
     }
     function renderSteps() {
         const cur = stripOf();
-        ui.strip.innerHTML = STRIP.filter((it: any) => !(S.follow && app.isBuiltinEarth() && it.id === 'terrain')).map((it: any) => {
+        ui.strip.innerHTML = STRIP.filter((it: any) => !(geoLocked() && it.id === 'terrain')).map((it: any) => {
             if (it.sep)
                 return '<i class="ed-sep"></i>';
             const st = PEOPLE.includes(it.id) ? doc().modes[it.id] : stepState(it.id), ch = CHIP[st] || CHIP['empty'];
             return `<button class="ed-step${cur === it.id ? ' on' : ''}" data-strip="${it.id}" title="${it.t}：${it.d}（${ch[0]}）"><svg viewBox="0 0 24 24"><path d="${it.icon}"/></svg><span>${it.t}</span><i class="ed-dot ${ch[1]}"></i></button>`;
         }).join('');
     }
-    function setStep(id: any, fromMap?: any, labelTool = 'pick') {
-        if (S.follow && app.isBuiltinEarth() && GEO_STEPS.includes(id)) { toast('地球的实测地形和河湖已固定'); return; }
+    function setStep(id: string, fromMap?: boolean, labelTool = 'pick') {
+        if (geoLocked() && GEO_STEPS.includes(id)) { toast('当前地图模板的地形与河湖已锁定'); return; }
         if (!GEO_STEPS.includes(id)) {
             ensureAnalysis();
             updateHumanLand();
@@ -962,7 +968,7 @@
         if (id === 'water' && !natFresh(doc()) && doc().modes.terrain !== 'empty')
             hint(S.nat && S.natRev === doc().terrainRev ? '河流有改动：点右侧“预览水系与气候”，看新河道汇入哪里、两岸的土壤和农业怎样变化。' : '地形有改动：点右侧“预览水系与气候”，按当前地形推出河流、气温、降水与生态。');
     }
-    function showDrawingMap(showCities: any) {
+    function showDrawingMap(showCities?: boolean) {
         if (showCities)
             S.ov.cities = true;
         if (matchMedia('(max-width: 980px)').matches) {
@@ -977,7 +983,7 @@
     function renderTools() {
         const tl = toolsOf(S.step).filter((t: any) => t[0] !== 'pan' || matchMedia('(pointer: coarse)').matches), b = brush(), isBrush = BRUSH_TOOLS.includes(S.tool), terrainish = ['outline', 'terrain', 'water'].includes(S.step);
         if (S.ro) {
-            ui.bar.innerHTML = `<div class="ed-left"><div class="ed-note">「${esc(S.ro)}」是推演结果，不能直接画。切到可以改的图：</div><div class="ed-tools">${STRIP.filter((it: any) => !it.sep && !['check', 'history'].includes(it.id) && !(S.follow && app.isBuiltinEarth() && it.id === 'terrain')).map((it: any) => `<button class="st-tool" data-strip="${it.id}" title="${it.d}"><svg viewBox="0 0 24 24"><path d="${it.icon}"/></svg><span>${it.t}</span></button>`).join('')}</div></div><div class="ed-acts">${actButtons()}</div>`;
+            ui.bar.innerHTML = `<div class="ed-left"><div class="ed-note">「${esc(S.ro)}」是推演结果，不能直接画。切到可以改的图：</div><div class="ed-tools">${STRIP.filter((it: any) => !it.sep && !['check', 'history'].includes(it.id) && !(geoLocked() && it.id === 'terrain')).map((it: any) => `<button class="st-tool" data-strip="${it.id}" title="${it.d}"><svg viewBox="0 0 24 24"><path d="${it.icon}"/></svg><span>${it.t}</span></button>`).join('')}</div></div><div class="ed-acts">${actButtons()}</div>`;
             hint('');
             return;
         }
@@ -1044,7 +1050,7 @@
         return true;
     }
     async function editMagic(d: any) {
-        if (!on || S.busy || !ui.modal.hidden || S.follow && app.isBuiltinEarth()) return;
+        if (!on || S.busy || !ui.modal.hidden || geoLocked()) return;
         const editor=S, state=baseState(d), hm=publicationTerrain(d);
         const existing=S.follow && !magicChanged(d) ? S.full.magicSites || [] : [];
         const run=async (st: any)=>(await app.call('creationMagicPreview',{cfg:G.Config.toCfg(st),heightmap:hm})).data;
@@ -1068,7 +1074,7 @@
       <button class="btn ghost ed-done" data-act="exit" title="离开编辑；改动保留在草稿里">退出</button>`;
     }
     function eraserHelp() { return '把经过处的陆地擦回海洋。可撤销、重做。'; }
-    function hint(t: any) { if (!ui)
+    function hint(t: string) { if (!ui)
         return; ui.hint.textContent = t ? t + (matchMedia('(pointer: coarse)').matches ? '　·　双指拖动平移、捏合缩放' : '　·　右键或空格拖动平移，滚轮缩放') : ''; ui.hint.hidden = !t || !on; }
     // ---------- 视图：跟随世界地图的镜头；没有可跟随的世界时用自己的镜头 ----------
     const follow = () => S.follow && app.map && app.map.d && app.map.W === doc().W * 2;

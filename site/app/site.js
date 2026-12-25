@@ -120,7 +120,7 @@
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
             if (window.__modMount)
                 window.__modNavigate(window.__modMount, 'engine', engine, worldHash).catch(e => fail(e.message));
-            else engine.src = 'engine/index.html?v=1711perf1' + worldHash;
+            else engine.src = 'engine/index.html?v=1711maptpl2' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
@@ -497,7 +497,7 @@
             sph.append(cv);
             const acts = worldActions(r);
             const current = world ? world.key : latestRecord()?.key;
-            const card = el('div', { class: 'orb', style: '--i:' + i, role: 'listitem', 'aria-current': String(r.key === current), title: [r.name, r.mods?.join(' / '), r.recovery ? '布局待恢复' : '', r.seed != null ? '种子 ' + r.seed : '', date].filter(Boolean).join(' · ') }, sph, el('b', { text: r.name }), el('small', { text: r.seed != null ? String(r.seed) : '—' }), acts, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, 'aria-label': '打开「' + r.name + '」' }));
+            const card = el('div', { class: 'orb', style: '--i:' + i, role: 'listitem', 'aria-current': String(r.key === current), title: [r.name, r.mapTemplate ? '地图模板：' + (r.mapTemplateName || r.mapTemplate) : '', r.mods?.join(' / '), r.recovery ? '布局待恢复' : '', r.seed != null ? '种子 ' + r.seed : '', date].filter(Boolean).join(' · ') }, sph, el('b', { text: r.name }), el('small', { text: r.seed != null ? String(r.seed) : '—' }), acts, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, 'aria-label': '打开「' + r.name + '」' }));
             if (window.AtlasPlanet)
                 AtlasPlanet.mini(cv, r.thumb || '', { size: 64, host: card, rot: 120 + i * 47, onDemand: android });
             return card;
@@ -687,11 +687,11 @@
     function drawTools() {
         const on = controls?.tools || {};
         const tiles = mapTools.map(([k, label, ic]) => { const b = el('button', { type: 'button', class: 'd-tile', 'aria-pressed': String(!!on[k]), data: { tool: k } }, label); b.prepend(glyph(ic)); return b; });
-        const acts = worldActs.map(([k, label, ic]) => { const b = el('button', { type: 'button', class: 'd-tile act', data: { act: k } }, world?.usesEarthBase && k === 'reseed' ? '保留底图，重掷地球' : label); b.prepend(glyph(ic)); return b; });
+        const acts = worldActs.map(([k, label, ic]) => { const b = el('button', { type: 'button', class: 'd-tile act', data: { act: k } }, k === 'reseed' && world?.mapTemplate ? '保留模板底图，换种子' : world?.usesEarthBase && k === 'reseed' ? '保留底图，重掷地球' : label); b.prepend(glyph(ic)); return b; });
         if (world?.builtin) { const settings = el('button', { type: 'button', class: 'd-tile act', data: { op: 'settings', key: world.key } }, '编辑地球生成设置'); settings.prepend(icon('i-gear')); acts.unshift(settings); }
         return [
             sec('T1', '地图工具', el('div', { class: 'd-tiles' }, ...tiles), el('p', { class: 'd-note', text: '路线、测距、标记、嵌字在地图上点选；再次点击同一工具即可关闭。' })),
-            sec('T2', '当前世界', el('div', { class: 'd-tiles' }, ...acts), el('p', { class: 'd-note', text: world?.usesEarthBase ? '重掷会沿用实测底图和已编辑的人文图层。' : '「换一颗星球」沿用同样设定、换一个种子重新推演。' })),
+            sec('T2', '当前世界', el('div', { class: 'd-tiles' }, ...acts), el('p', { class: 'd-note', text: world?.mapTemplate ? '沿用固定地图模板的地形与板块，换种子推演并另存为新世界。' : world?.usesEarthBase ? '重掷会沿用实测底图和已编辑的人文图层。' : '「换一颗星球」沿用同样设定、换一个种子重新推演。' })),
         ];
     }
     function drawHistory() {
@@ -705,9 +705,11 @@
             el('p', { class: 'd-note', style: 'padding:0 12px', text: '播放与拖动年份在画布底部的时间轴上进行。' }),
         ];
     }
+    const lockedEditor = () => draft ? !!(draft.fixedGeo || draft.mapTemplate) : !!(world?.usesEarthBase || world?.mapTemplate);
+    const editorGroups = () => lockedEditor() ? editGroups.filter(([g]) => g !== '1') : editGroups;
     function drawSteps() {
         const dots = controls?.strips || {};
-        return editGroups.map(([g, title, list]) => sec('E' + g, title, el('div', { class: 'd-list' }, ...list.map(([k, label], i) => {
+        return editorGroups().map(([g, title, list]) => sec('E' + g, title, el('div', { class: 'd-list' }, ...list.map(([k, label], i) => {
             const dot = el('i', { class: 'dot ' + (dots[k]?.tone || ''), 'aria-hidden': 'true' });
             return rowBtn('E' + g + '.' + (i + 1), label, k === step, { step: k }, dot);
         }))));
@@ -717,13 +719,12 @@
     function renderStrip() {
         const box = $('stepStrip');
         const dots = controls?.strips || {};
-        const sig = JSON.stringify([step, dots, !!world?.usesEarthBase]);
+        const sig = JSON.stringify([step, dots, lockedEditor()]);
         if (sig === stripSig)
             return;
         stripSig = sig;
         const kids = [el('span', { class: 'ss-head', 'aria-hidden': 'true' }, el('b', { class: 'x-ext', text: 'E' }))];
-        for (const [g, title, list] of editGroups) {
-            if (world?.usesEarthBase && g === '1') continue;
+        for (const [g, title, list] of editorGroups()) {
             kids.push(el('span', { class: 'ss-group', title, 'aria-hidden': 'true', text: 'E' + g }));
             list.forEach(([k, label], i) => {
                 const state = dots[k];

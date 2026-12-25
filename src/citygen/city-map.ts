@@ -74,7 +74,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711perf1', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711maptpl2', document.baseURI));
                     worker.onmessage = event => {
                         if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;
@@ -260,7 +260,7 @@ interface CityMapCreateOptions {
                 (line as any).setAttribute('stroke-opacity', line.dataset['major'] === 'true' ? .18 + terrainDetail * .13 : .035 + terrainDetail * .115);
             for (const road of container.querySelectorAll<SVGElement>('.city-external-roads path'))
                 (road as any).setAttribute('stroke-width', Math.max(Number(road.dataset['width']), Number(road.dataset['minimumPixels']) / scale));
-            const diameter = recipe.urban.radiusKm * 2 * scale, occupied: any[] = [], names: Set<string | null> = new Set();
+            const diameter = recipe.urban.radiusKm * 2 * scale, occupied: Array<{ left: number; right: number; top: number; bottom: number }> = [], names: Set<string | null> = new Set();
             const labels = Array.from(container.querySelectorAll<SVGElement>('[data-city-screen-label]')).sort((a, b) => (Number(a.dataset['priority']) + (diameter > 640 && a.dataset['featureKind'] === 'square' ? 4 : 0))
                 - (Number(b.dataset['priority']) + (diameter > 640 && b.dataset['featureKind'] === 'square' ? 4 : 0)));
             for (const node of labels) {
@@ -271,7 +271,7 @@ interface CityMapCreateOptions {
                 node.setAttribute('stroke-width', String(3 / (scale * metric.row)));
                 node.setAttribute('transform', `translate(${column - recipe.location.column} ${row - recipe.location.row}) scale(${metric.row / metric.column} 1) rotate(${angle})`);
                 node.setAttribute('font-weight', road ? '400' : '500');
-                const textWidth = Array.from(node.textContent as any).reduce((sum: number, c: any) => sum + (c.charCodeAt(0) > 255 ? 1 : .58), 0) * font + 12;
+                const textWidth = Array.from(node.textContent || '').reduce((sum: number, c: string) => sum + (c.charCodeAt(0) > 255 ? 1 : .58), 0) * font + 12;
                 const radians = angle * Math.PI / 180, w = Math.abs(Math.cos(radians)) * textWidth + Math.abs(Math.sin(radians)) * font + 8, h = Math.abs(Math.sin(radians)) * textWidth + Math.abs(Math.cos(radians)) * font + 8;
                 const box = { left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 };
                 const visible = (natural || diameter >= [100, 250, 610][Number(node.dataset['detailLevel'])])

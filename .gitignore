@@ -173,6 +173,7 @@ site/engine/app/terrain-analysis.js
 site/engine/app/religion-card.js
 site/engine/app/pontiff-life.js
 site/engine/app/species-lib.js
+site/engine/app/map-lib.js
 site/engine/app/ruler-life.js
 site/engine/app/military-settings.js
 site/engine/app/mobile.js

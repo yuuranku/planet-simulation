@@ -28,6 +28,9 @@ interface WorldState {
     codeMount?: unknown;
     modSnapshot?: unknown[];
     earthReference?: boolean;
+    mapTemplate?: string;
+    templateId?: string;
+    mapTemplateMeta?: unknown;
     engine?: string;
     terrainInput?: { asset: Asset; source?: { asset: Asset } };
     creation?: { pack: Asset };
@@ -64,7 +67,7 @@ interface DecodeOptions {
     validateState(state: WorldState): unknown;
     validatePeople(people: unknown[], state: WorldState, upgradedFrom: string | null): void;
     assets: Assets;
-    validateEarth?(earth: unknown): Promise<void>;
+    validateEarth?(earth: unknown, state?: WorldState): Promise<void>;
     decodeEarth?(manifest: unknown, files: Unzipped): Promise<unknown>;
 }
 
@@ -96,6 +99,19 @@ function imageResources(state: WorldState, earthBase?: Asset) {
         if (!previous) byHash.set(meta.hash, { ...meta, path: `assets/${meta.hash}.${extensions[meta.mime]}` });
     }
     return byHash;
+}
+
+export { strToU8, strFromU8 };
+
+export async function packRaw(entries: Zippable): Promise<Blob> {
+    const bytes = await pack(entries);
+    if (bytes.byteLength > LIMIT) throw new Error("地图模板包超过 160 MB");
+    return new Blob([bytes as BlobPart], { type: "application/zip" });
+}
+
+export async function unpackRaw(file: Blob): Promise<Unzipped> {
+    if (!file || !file.size || file.size > LIMIT) throw new Error("文件过大或为空");
+    return unpack(new Uint8Array(await file.arrayBuffer()));
 }
 
 export function zipModFiles(files: Record<string, Uint8Array>): Uint8Array {
@@ -349,6 +365,9 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
     } catch {
         throw new Error("世界存档清单无法读取");
     }
+    if (world?.schema === "planet-forge-map-template") {
+        throw new Error("这是固定地图模板包，请前往首页下方的「地图库」导入");
+    }
     if (world?.schema === "planet-forge-earth" && options.decodeEarth) {
         const earthReference = await options.decodeEarth(world, files);
         if ("assets" in options) await options.validateEarth?.(earthReference);
@@ -374,7 +393,9 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
     validateLayers(world);
     const pictures = (world as Manifest & {evidencePhotos?: Record<string, unknown>}).evidencePhotos;
     validatePhotoRefs(world.evidence, new Set(Object.keys(pictures ?? {})));
-    if (Boolean(world.earthBase) !== (state.earthReference === true)) throw new Error("个人地球存档缺少实测底图或设置不匹配");
+    const cfgGlobal = (globalThis as { Config?: { usesSurveyed?: (s: WorldState) => boolean; usesEarth?: (s: WorldState) => boolean } }).Config;
+    const usesSurveyedPkg = cfgGlobal?.usesSurveyed ? cfgGlobal.usesSurveyed(state) : cfgGlobal?.usesEarth ? cfgGlobal.usesEarth(state) : state.earthReference === true;
+    if (Boolean(world.earthBase) !== usesSurveyedPkg) throw new Error("世界存档缺少实测底图或设置不匹配");
     const expected = imageResources(state, world.earthBase);
     if (world.resources.length !== expected.size) throw new Error("图纸资源数量不一致");
     const validated: [Blob, string][] = [];
@@ -400,7 +421,7 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
         const decoded = await decode(earthArchive, decodeEarth ? { decodeEarth } : {});
         if (!("earthReference" in decoded) || !decoded.earthReference) throw new Error("个人地球存档的实测底图无效");
         earthData = decoded.earthReference;
-        await options.validateEarth?.(earthData);
+        await options.validateEarth?.(earthData, state);
     }
     for (const [blob, hash] of validated) {
         if (hash !== world.earthBase?.hash) await assets.put(blob, hash);

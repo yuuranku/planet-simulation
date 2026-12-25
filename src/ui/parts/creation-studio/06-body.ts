@@ -645,7 +645,7 @@
     }
     // ---------- 入口 ----------
     // 创作世界：板块推演 / 继续草稿；空世界：直接从一片汪洋开始。都在世界地图上编辑。
-    function startDialog(draftsOnly: any = false) {
+    function startDialog(draftsOnly = false) {
         app.leaveGlobe?.();
         buildStudio();
         const drafts = listDrafts(), m = ui.modal;
@@ -655,8 +655,8 @@
         m.hidden = false;
         const createOptions = `<h3>创作世界</h3><p>用板块推演先生成一版大陆，或从空白画起，也可以继续之前的草稿。之后在世界地图上用画笔修改地形、国家、文化与城市，每一步都能手绘、自动生成、生成后修改。</p>
       <div class="st-grid">
-        <label class="st-num"><span>星球大小</span><select id="stRadius">${G.Config.Q.find((q: any) => q.id === 'radius').o.map(([value, name, detail]: any) => `<option value="${value}" ${value === '6400' ? 'selected' : ''}>${esc(name)} · ${esc(detail)}</option>`).join('')}</select></label>
-        <label class="st-num"><span>绘图网格</span><select id="stRes"><option value="">随星球大小</option>${G.Config.GRID_WIDTHS.map((w: any) => `<option value="${w}">${w} × ${w / 2}</option>`).join('')}</select></label>
+        <label class="st-num"><span>星球大小</span><select id="stRadius">${G.Config.Q.find((q: { id: string }) => q.id === 'radius').o.map(([value, name, detail]: string[]) => `<option value="${value}" ${value === '6400' ? 'selected' : ''}>${esc(name)} · ${esc(detail)}</option>`).join('')}</select></label>
+        <label class="st-num"><span>绘图网格</span><select id="stRes"><option value="">随星球大小</option>${G.Config.GRID_WIDTHS.map((w: number) => `<option value="${w}">${w} × ${w / 2}</option>`).join('')}</select></label>
         <label class="st-num"><span>随机种子</span><input id="stSeed" type="number" value="${(Math.random() * 1e6) | 0}"></label></div>
       <div class="st-starts st-starts2"><button class="st-card" data-start="tectonic"><b>板块推演地形</b><small>用世界生成器的板块构造引擎生成</small></button><button class="st-card" data-start="blank"><b>空世界</b><small>一片汪洋，从画大陆开始</small></button></div>`;
         m.innerHTML = `<div class="st-dlg st-start">${draftsOnly ? '<h3>继续编辑草稿</h3>' : createOptions}
@@ -710,26 +710,29 @@
             await newWorld(k, settings);
         };
     }
-    async function newWorld(kind: any, settings: any, name?: any, geography?: any) {
+    async function newWorld(kind: string, settings: any, name?: string, geography?: any) {
         if (settings)
             delete settings.worldName;
         try {
             await G.NativeMods?.ready;
             if (!settings.codeMount && G.NativeMods?.binding?.()) G.NativeMods.selection()(settings);
+            if (G.Config.usesTemplate(settings)) G.Config.pinTemplateGeography(settings);
             await assertDraftBinding({baseState: settings}, false);
         } catch (err) { toast(String(err)); return; }
         const cfg = G.Config.toCfg(settings);
-        const d = C.newDoc({ W: cfg.W / 2, H: cfg.H / 2, radius: cfg.radius, seed: cfg.seed, name: (name && String(name).trim().slice(0, 40)) || (kind === 'blank' ? '空白世界' : '新的世界') });
+        const tpl = G.Config.templateOf(settings);
+        const d = C.newDoc({ W: cfg.W / 2, H: cfg.H / 2, radius: cfg.radius, seed: cfg.seed, name: (name && String(name).trim().slice(0, 40)) || (tpl ? `${tpl.name}空世界` : kind === 'blank' ? '空白世界' : '新的世界') });
         d.baseState = settings;
         d.standalone = true;
-        if (geography) {
+        const tplEarth = geography?.templateEarth || null;
+        if (geography && !tplEarth && geography.full) {
             C.installGeneratedTerrain(d, geography.full, geography.lakes);
             d.modes.terrain = 'auto';
-            const land = Uint8Array.from(geography.full, (height: any, i: any) => +(height > 0 && !geography.lakes?.[i]));
+            const land = Uint8Array.from(geography.full, (height: number, i: number) => +(height > 0 && !geography.lakes?.[i]));
             C.ensureHuman(d, { W: geography.fullW, H: geography.fullH, land });
         }
         try {
-            if (!await open(d, geography ? { step: 'people' } : {}))
+            if (!await open(d, tplEarth ? { earth: tplEarth, active: geography.active, step: 'country' } : tpl && geography ? { active: geography.active, step: 'country' } : geography ? { step: 'people' } : {}))
                 return;
         }
         catch (error: any) {
@@ -742,9 +745,11 @@
             tectonic().then(() => { S.step = 'terrain'; S.tool = 'raise'; renderAll(); }).catch((err: any) => toast('生成失败：' + err.message));
         if (kind === 'blank' && !geography)
             hint('用画陆地笔在海上起稿，再用抬高、降低或山脉笔调整起伏。');
+        if (tpl && geography)
+            hint(`已载入「${tpl.name}」固定地图模板：地理已锁定，可直接绘制国家、省份、文明、城市与道路，或一键补全空白。`);
     }
     // 已有世界的草稿需要还原对应地图，才能在原世界应用修改。
-    async function openDraft(d: any, savedAt: any) {
+    async function openDraft(d: any, savedAt?: number) {
         const st = app.state, edit = st && (st.humanEdit || st.creation);
         const links = worldDrafts();
         const linked = Object.values(links).includes(d.id);
@@ -779,9 +784,43 @@
         if (sequence !== openSequence || (opt?.source && opt.source !== app.data))
             return false;
         opt = opt || {};
+        const earth = !opt.follow && G.Config.usesSurveyed(d.baseState) ? opt.earth || await G.MapLib.loadSurveyed(d.baseState) : null;
+        if (sequence !== openSequence || (opt.source && opt.source !== app.data) || (opt.active && !opt.active()))
+            return false;
+        if (!opt.follow && !earth && G.Config.usesTemplate(d.baseState) && !d.generatedElevation) {
+            const geo = await G.MapLib.loadBlankGeography(d.baseState);
+            if (sequence !== openSequence || (opt.source && opt.source !== app.data) || (opt.active && !opt.active()))
+                return false;
+            if (geo?.full) {
+                C.installGeneratedTerrain(d, geo.full, geo.lakes);
+                d.modes.terrain = 'auto';
+                const land = Uint8Array.from(geo.full, (z: number, i: number) => +(z > 0 && !geo.lakes?.[i]));
+                if (d.human) C.setHumanLand(d, land, geo.fullW, geo.fullH);
+                else C.ensureHuman(d, { W: geo.fullW, H: geo.fullH, land });
+            }
+        }
+        if (earth) {
+            if (d.W * 2 !== earth.width || d.H * 2 !== earth.height)
+                throw Error('草稿与地图模板网格不一致');
+            if (G.Config.usesTemplate(d.baseState))
+                G.Config.pinTemplateGeography(d.baseState);
+            C.installGeneratedTerrain(d, earth.elev, earth.outlineLakes);
+            d.modes.terrain = 'auto';
+            d.rivers = [];
+            const land = Uint8Array.from(earth.elev, (z: number, i: number) => +(z > 0 && !earth.outlineLakes[i]));
+            if (d.human)
+                C.setHumanLand(d, land, earth.width, earth.height);
+            else
+                C.ensureHuman(d, { W: earth.width, H: earth.height, land });
+        }
         C.ensureHuman(d);
         const st: any = freshState(d);
         st.follow = !!opt.follow;
+        if (earth) {
+            st.earthSurvey = earth;
+            st.terrainComputedRev = d.terrainRev;
+            st.terrainComputedRivers = riverKey(d);
+        }
         st.baseT = opt.baseT || null;
         st.baseL = opt.baseL || null; // 编辑态在细网格上绘制当前国界。
         st.baseDoc = opt.baseDoc || null;
@@ -806,7 +845,7 @@
         }
         else { // 跟随世界地图：当前看的是哪张图，就改哪张；人口、气候这类推演结果图换到最接近的可编辑图
             let r = st.follow && app ? (pendingTerrain || app.tab === 'geo' ? { step: 'terrain' } : stepForTopic(app.tab, app.topic())) : null;
-            if (st.follow && app.isBuiltinEarth() && (!r || GEO_STEPS.includes(r.step))) r = { step: 'country' };
+            if (geoLocked(st) && (!r || GEO_STEPS.includes(r.step))) r = { step: opt.step && !GEO_STEPS.includes(opt.step) ? opt.step : 'country' };
             if (!r && st.follow)
                 r = { step: app.tab === 'human' ? 'country' : 'terrain' };
             st.step = (r && r.step) || opt.step || 'terrain';
@@ -1159,7 +1198,7 @@
             if (sequence !== openSequence || source !== app.data) return;
             const opened = await open(d, { sequence, source, follow: true, baseT: fresh.terrain, baseL: fresh.layers, full, baseDoc: fresh, worldKey: key });
             if (opened)
-                toast(resumed && S.pending ? '接着上次的改动继续编辑：这些改动已保存在草稿里，还没应用到地图。' : state.earthReference ? '选择国家、省市、文明或道路，完成后点击应用。' : '可以直接在当前地图上画陆地、海洋或调整起伏，完成后点击应用。');
+                toast(resumed && S.pending ? '接着上次的改动继续编辑：这些改动已保存在草稿里，还没应用到地图。' : G.Config.isFixedGeo(state) ? '选择国家、省市、文明或道路，完成后点击应用。' : '可以直接在当前地图上画陆地、海洋或调整起伏，完成后点击应用。');
         }
         catch (e: any) {
             if (sequence === openSequence && source === app.data) toast('进入编辑失败：' + e.message);

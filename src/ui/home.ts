@@ -474,16 +474,20 @@ interface Window {
                 el.querySelector('b')!.textContent = n; });
         renderSavedFoot();
     }
-    function settingsHtml(st: { a: Record<string, string>; custom?: Record<string, { on?: boolean; v?: Record<string, unknown> }>; libs?: { ids: string[] | null; custom?: unknown[] }; rlibs?: { ids: string[] | null; custom?: unknown[] }; slibs?: { libraries?: unknown[] }; magic?: unknown; seed: number }) {
-        const Q: Array<{ id: string; t: string; o: string[][]; legacy?: string[][] }> = G.Config.Q, cu = st.custom || {};
+    function settingsHtml(st: { a: Record<string, string>; custom?: Record<string, { on?: boolean; v?: Record<string, unknown> }>; libs?: { ids: string[] | null; custom?: unknown[] }; rlibs?: { ids: string[] | null; custom?: unknown[] }; slibs?: { libraries?: unknown[] }; magic?: unknown; seed: number; earthReference?: boolean; mapTemplate?: string; mapTemplateMeta?: unknown }) {
+        const Q: Array<{ id: string; t: string; o: string[][]; legacy?: string[][] }> = G.Config.Q, cu = st.custom || {}, tpl = G.Config.templateOf?.(st), locked = G.Config.templateFields?.(st);
+        const tplKindMap: Record<string, string> = { surveyed: '实测底图', heightmap: '图纸模板', procedural: '种子地形' };
+        const tplKind = tpl ? (tplKindMap[tpl.kind] || '固定模板') : '';
+        const tplRow = tpl ? `<tr><td>🗺</td><td>固定地图模板</td><td><b>${esc(tpl.name)}</b>（${tplKind}）· 地理参数已按模板全部锁定</td></tr>` : '';
         const rows = Q.map((q, i: number) => {
-            const o = G.Config.optOf(q, st.a[q.id]) || q.o[0];
+            const o = G.Config.usesSurveyed?.(st) && q.id === 'plates' ? ['earth', '52 块实测板块', '含微板块，PB2002'] : G.Config.usesAmericas?.(st) && !st.earthReference && q.id === 'newWorld' ? ['', st.a['newWorld'] === 'random' ? '随机' : st.a['newWorld'] === 'yes' ? '美洲为新大陆' : '没有新大陆', '仅影响跨洋文明接触'] : G.Config.optOf(q, st.a[q.id]) || q.o[0];
             const c = cu[q.id] && cu[q.id].on ? ' · 自定义：' + Object.entries(cu[q.id].v || {}).map(([k, v]) => { const f = (G.Config.CUSTOM[q.id] || []).find((x: { key: string; label: string }) => x.key === k); return esc(f ? f.label : k) + ' ' + esc(v); }).join('，') : '';
-            return `<tr><td>${i + 1}</td><td>${q.t}</td><td><b>${'ABCDE'[Math.max(0, q.o.indexOf(o), (q.legacy || []).indexOf(o))]}</b> ${o[1]}${o[2] ? ' · ' + o[2] : ''}${c}</td></tr>`;
+            const lockBadge = locked?.has(q.id) ? ' · 模板锁定' : '';
+            return `<tr><td>${i + 1}</td><td>${q.t}</td><td><b>${o[0] ? 'ABCDE'[Math.max(0, q.o.indexOf(o), (q.legacy || []).indexOf(o))] : '·'}</b> ${o[1]}${o[2] ? ' · ' + o[2] : ''}${c}${lockBadge}</td></tr>`;
         }).join('');
         const libs = st.libs ? (st.libs.ids === null ? '全部内置文化库' : `${(st.libs.ids || []).length + (st.libs.custom || []).length} 个库`) : '全部内置文化库';
         const magic = st.magic ? G.MagicSettings.summary(st).map((r: { n: string; t: string; b: string; s: string }) => `<tr><td>${r.n}</td><td>${esc(r.t)}</td><td>${esc(r.b)} · ${esc(r.s)}</td></tr>`).join('') : '';
-        return `<table class="settings">${rows}${magic}<tr><td>⚙</td><td>种子 / 网格</td><td>${st.seed} · ${((g: { W: number; H: number }) => g.W + '×' + g.H)(G.Config.gridOf(st))}（由星球大小决定）</td></tr><tr><td>📚</td><td>文化库</td><td>${libs}</td></tr><tr><td>✦</td><td>宗教库</td><td>${st.rlibs ? (st.rlibs.ids === null ? '全部内置宗教库' : `${(st.rlibs.ids || []).length + (st.rlibs.custom || []).length} 个库`) : '全部内置宗教库'}</td></tr><tr><td>◉</td><td>种族库</td><td>${st.slibs ? (st.slibs.libraries || []).length + ' 个种族' : '默认种族'}</td></tr></table>`;
+        return `<table class="settings">${tplRow}${rows}${magic}<tr><td>⚙</td><td>种子 / 网格</td><td>${st.seed} · ${((g: { W: number; H: number }) => g.W + '×' + g.H)(G.Config.gridOf(st))}（${tpl ? '由地图模板锁定' : '由星球大小决定'}）</td></tr><tr><td>📚</td><td>文化库</td><td>${libs}</td></tr><tr><td>✦</td><td>宗教库</td><td>${st.rlibs ? (st.rlibs.ids === null ? '全部内置宗教库' : `${(st.rlibs.ids || []).length + (st.rlibs.custom || []).length} 个库`) : '全部内置宗教库'}</td></tr><tr><td>◉</td><td>种族库</td><td>${st.slibs ? (st.slibs.libraries || []).length + ' 个种族' : '默认种族'}</td></tr></table>`;
     }
     function modal(title: string, body: string, foot = '') { $('libModalBody').innerHTML = `<header class="lm-head"><h3>${title}</h3><button class="x" data-lm-close><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header><div class="lm-body">${body}</div>${foot ? `<footer class="lm-foot">${foot}</footer>` : ''}`; $('libModal').hidden = false; }
     function closeModal() { $('libModal').hidden = true; }
@@ -643,7 +647,7 @@ interface Window {
                     $('earthReseed').onclick = () => apply(true);
                     $('earthApplySettings').onclick = () => apply(false);
                 } else {
-                modal('生成设置 · ' + esc(w.name), settingsHtml(w.state), `<button class="btn ghost" data-lm-close>关闭</button><button class="btn primary" data-recreate="${i}">${w.builtin ? '保留地球底图，换种子推演' : '用此设置换种子再推演'}</button>`);
+                modal('生成设置 · ' + esc(w.name), settingsHtml(w.state), `<button class="btn ghost" data-lm-close>关闭</button><button class="btn primary" data-recreate="${i}">${w.builtin || G.Config.usesTemplate?.(w.state) ? '保留模板底图，换种子推演' : '用此设置换种子再推演'}</button>`);
                 }
             }
             if (b.dataset.export !== undefined)
@@ -658,12 +662,12 @@ interface Window {
             await hooks.renameWorld(w, n.trim());
             renderHome();
         } });
-        $('homeJobs').addEventListener('click', (e: any) => { if (e.target.closest('[data-home=current]'))
+        $('homeJobs').addEventListener('click', (e: MouseEvent) => { if (e.target instanceof Element && e.target.closest('[data-home=current]'))
             hide(); });
         $('libBack').onclick = () => { libNav(null); if (!$('home').hidden)
             renderHome(); };
-        $('libTabs').addEventListener('click', (e: any) => { const b = e.target.closest('[data-cat]'); if (b) {
-            libCat = b.dataset.cat;
+        $('libTabs').addEventListener('click', (e: MouseEvent) => { const b = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-cat]') : null; if (b && b.dataset['cat']) {
+            libCat = b.dataset['cat'];
             renderLibrary();
         } });
         $('libGrid').addEventListener('change', (e: any) => { const c = e.target.closest('[data-sel]'); if (!c)

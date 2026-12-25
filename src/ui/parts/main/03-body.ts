@@ -783,14 +783,15 @@ interface Window {
         if (w.key !== G.Config.encode(st) || !!w.builtin !== G.Config.isPersonalEarthSlot(st)) throw Error('世界记录与本机存档键不符');
         return st;
     };
-    const freshRules = (st: any) => { delete st.humanEdit; if (st.creation && !st.terrainInput)
+    const freshRules = (st: any) => { delete st.humanEdit; if (st.creation && !st.terrainInput && !G.Config.usesTemplate(st))
         delete st.creation; if (!st.creation)
-        delete st.rivers; st.tv = G.Config.TERRAIN_V; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; return st; }; // 新推演的世界用最新地形、土壤与气候规则；手绘河流只跟着编辑过的地形走
+        delete st.rivers; st.tv = G.Config.TERRAIN_V; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; if (G.Config.usesTemplate(st)) G.Config.pinTemplateGeography(st); return st; }; // 新推演的世界用最新地形、土壤与气候规则；手绘河流只跟着编辑过的地形走
     // 创建向导从当前世界的设置起步：编辑器做出来的世界（带创作底稿与它的地形图）不把底稿和编辑地形带进新世界，新世界照常按设置推演
     const wizardState = () => { if (!appMain.state || appMain.isBuiltinEarth())
         return G.Config.defaults(); const st = JSON.parse(JSON.stringify(appMain.state)); delete st.humanEdit; delete st.rivers; delete st.slibs; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; if (st.creation) {
         delete st.creation;
-        delete st.terrainInput;
+        if (!G.Config.usesTemplate(st))
+            delete st.terrainInput;
     } return st; };
     const checkWorld = (w: any) => { try {
         stateOf(w);
@@ -1056,18 +1057,18 @@ interface Window {
             throw err;
         }
     }
-    async function worldFile(rec: any, extra: any) {
+    async function worldFile(rec: any, extra?: Record<string, unknown>) {
         if (rec.builtin && !rec.updated && G.Config.isPersonalEarthSlot(rec.state)) return { blob: await G.BuiltinEarth.archive(), markers: [], names: {} };
         // 备份只复制存档和已引用资产，不要求旧引擎或代码组合处于运行中。
         if (!rec.state || typeof rec.state !== 'object') throw Error('此存档缺少可备份的世界设定');
         const markers = rec.markers || [], customLabels = rec.customLabels || [], names = rec.names || {};
         const file = Object.assign({ engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion, name: rec.name, note: RESTORE_NOTE, state: rec.state, people: rec.people || [], markers, customLabels, names, evidence: rec.evidence || null, evidencePhotos: G.Evidence ? await G.Evidence.photosFor(rec.evidence) : {}, summary: rec.summary, created: rec.created, exported: Date.now(), ms: rec.ms || null,
             engine: `星球推演 ${APP_VER} · 规则移植自世界生成器 1.4.0.dev164` }, extra || {}, { engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion });
-        return { blob: await G.WorldPackage.encode(file, G.WorldAssets, rec.state.earthReference ? await G.BuiltinEarth.archive() : null), markers, names };
+        return { blob: await G.WorldPackage.encode(file, G.WorldAssets, G.Config.usesSurveyed(rec.state) ? await G.MapLib.archiveSurveyed(rec.state) : null), markers, names };
     }
     const secs = (ms: number): number => Math.max(1, Math.round(ms / 1000));
     // mode：undefined = 有关联文件就直接更新，否则选位置；'saveAs' = 总是重新选位置
-    async function exportWorld(rec: any, mode?: any, extra?: any) {
+    async function exportWorld(rec: any, mode?: string, extra?: Record<string, unknown>) {
         let data: any;
         try {
             data = await worldFile(rec, extra);
@@ -1078,7 +1079,7 @@ interface Window {
         }
         const { blob, markers, names } = data;
         const what = ['生成设置与种子', rec.state?.terrainInput ? '原始地图' : '', rec.people?.length ? `${rec.people.length} 位人物` : '', Object.keys(names).length ? '改名' : '', markers.length ? `${markers.length} 个标记` : ''].filter(Boolean).join('、');
-        const tail = (rec.state?.earthReference ? '已包含实测底图。' : '') + (!currentRecord(rec) ? '旧版存档备份，请使用原版本打开。' :
+        const tail = ((G.Config?.usesSurveyed?.(rec.state) || rec.state?.earthReference) ? '已包含实测底图。' : '') + (!currentRecord(rec) ? '旧版存档备份，请使用原版本打开。' :
             rec.state?.codeMount ? '需另行备份相同版本的代码组合，存档未包含代码包。' : '记录了' + what + '，打开时需重新推演。');
         const linked = mode === 'saveAs' || !currentRecord(rec) ? null : await files.get(rec);
         if (linked) {
@@ -1216,6 +1217,8 @@ interface Window {
         if (cr && typeof cr === 'object') pushRef(cr['pack']);
         const he = st['humanEdit'] as Record<string, unknown> | undefined;
         if (he && typeof he === 'object') pushRef(he['pack']);
+        const tplMeta = st['mapTemplateMeta'] as Record<string, unknown> | undefined;
+        if (tplMeta && typeof tplMeta === 'object') pushRef(tplMeta['surveyedAsset']);
         const byHash = new Map<string, { hash: string; mime: string }>();
         for (const r of refs) if (!byHash.has(r.hash)) byHash.set(r.hash, r);
         return [...byHash.values()];
@@ -1233,7 +1236,7 @@ interface Window {
         return out;
     }
     function snapshotSignatureFor(st: Record<string, unknown>, cfg: Record<string, unknown>): string | undefined {
-        if (st['earthReference'] || st['creation'] || st['humanEdit'] || st['terrainInput']) return undefined;
+        if (st['earthReference'] || st['creation'] || st['humanEdit'] || st['terrainInput'] || G.Config.usesTemplate(st)) return undefined;
         return [G.Config.encode(st), VER, G.HumanRules.VERSION].join('\0') + '|'
             + [cfg['terrainV'], cfg['soilV'], cfg['climateV'], cfg['histV'], JSON.stringify(cfg['rolls'] || {})].join('|');
     }
@@ -1373,7 +1376,7 @@ interface Window {
             created: typeof savedRec?.['created'] === 'number' ? savedRec['created'] : Date.now(),
             ms: appMain.data.info?.ms ?? null,
             builtin: G.Config.isPersonalEarthSlot(st),
-            earthIdentity: st['earthReference'] ? appMain.earthGeography?.identity : undefined,
+            earthIdentity: G.Config.usesSurveyed(st) ? appMain.earthGeography?.identity : undefined,
             worldKey: key,
         };
         const overlays = {
@@ -1448,8 +1451,8 @@ interface Window {
         }
         mainDollar('importFile').click();
     }
-    function bindPersonToWorld(person: any, key: any) {
-        return G.Life.validateRecord({ ...person, worldKey: key, request: person.request ? { ...person.request, worldKey: key } : person.request }, key);
+    function bindPersonToWorld(person: Record<string, unknown>, key: string) {
+        return G.Life.validateRecord({ ...person, worldKey: key, request: person['request'] ? { ...(person['request'] as Record<string, unknown>), worldKey: key } : person['request'] }, key);
     }
     async function importWorldPack(fileObj: File, preview: string): Promise<void> {
         if (pendingGeneration) {
@@ -1526,10 +1529,25 @@ interface Window {
             G.Config.validateState(st);
             if (preview !== await importIdentity(st)) throw Error('世界代码组合与预判不符');
             const key = String(G.Config.encode(st));
-            const earthReference = st['earthReference'] ? await G.BuiltinEarth.load() : undefined;
-            if (st['earthReference'] && !decoded.record?.earthIdentity)
-                throw Error('旧数据包未记录地球底图标识。请在原版本导出普通地球存档，使用相同底图导入。');
-            if (st['earthReference'] && earthReference.identity !== decoded.record?.earthIdentity)
+            const usesSurveyed = G.Config.usesSurveyed(st);
+            let earthReference: { identity?: string } | undefined;
+            if (st['earthReference']) {
+                earthReference = await G.BuiltinEarth.load(false);
+            } else if (usesSurveyed && st['mapTemplate'] === 'earth') {
+                earthReference = await G.BuiltinEarth.load(true);
+            } else if (usesSurveyed) {
+                const expectedHash = G.Config.templateOf(st)?.surveyedAsset?.hash;
+                const packedAsset = expectedHash ? (decoded.assets || []).find(a => a && a.hash === expectedHash && a.blob instanceof Blob) : undefined;
+                if (packedAsset) {
+                    const decEarth = await G.WorldPackage.decode(packedAsset.blob, { decodeEarth: G.BuiltinEarth.decode });
+                    earthReference = decEarth.earthReference;
+                } else {
+                    earthReference = await G.MapLib.loadSurveyed(st);
+                }
+            }
+            if (usesSurveyed && !decoded.record?.earthIdentity)
+                throw Error('旧数据包未记录实测底图标识。请在原版本导出普通存档，使用相同底图导入。');
+            if (usesSurveyed && (!earthReference || earthReference.identity !== decoded.record?.earthIdentity))
                 throw Error('本机底图与完整包不符，导入不能替换默认底图');
             const cfg = G.Config.toCfg(st) as Record<string, unknown>;
             const snapshotSignature = snapshotSignatureFor(st, cfg);
@@ -1653,6 +1671,9 @@ interface Window {
         importStatus('正在检查世界文件');
         try {
             const info = await G.WorldPackage.inspectWorldFile(fileObj);
+            if (info?.schema === 'planet-forge-map-template') {
+                throw Error('这是固定地图模板包（.planet-template.zip），请在「上传世界地图」→「固定地图模板库」中导入');
+            }
             const target = info?.state ?? {};
             const pending = reselectWorld();
             if (pending && pending.expires > Date.now() && pending.digest !== await G.WorldAssets.digest(fileObj) &&
@@ -1700,8 +1721,13 @@ interface Window {
                         await G.WorldRepository.assertWritable();
                         return G.WorldAssets.put(blob,hash);
                     }}, decodeEarth: G.BuiltinEarth.decode,
-                    validateEarth: async (earth: {identity?:string}) => {
-                        if (!earth.identity || earth.identity !== (await G.BuiltinEarth.load()).identity) throw Error('实测底图不一致，已保留个人地球');
+                    validateEarth: async (earth: { identity?: string }, state?: Record<string, unknown>) => {
+                        if (!earth.identity) throw Error('实测底图缺少标识');
+                        const isPersonalOrBuiltinEarth = !state || state['earthReference'] === true || state['mapTemplate'] === 'earth';
+                        if (isPersonalOrBuiltinEarth) {
+                            const bundled = !!state && state['mapTemplate'] === 'earth' && !state['earthReference'];
+                            if (earth.identity !== (await G.BuiltinEarth.load(bundled)).identity) throw Error('实测底图不一致，已保留个人地球');
+                        }
                     } });
                 if (pendingGeneration) return toastMain('当前世界仍在推演，请等待完成');
                 if (f.earthReference) {
@@ -1724,7 +1750,16 @@ interface Window {
                 const importedRecord = { key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], customLabels: G.Inscribe ? G.Inscribe.normalizeList(f.customLabels) : (f.customLabels || []), evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion };
                 // 推演未成功前，保留同键旧世界和原来的文件关联；失败重试复用此次导入参数。
                 const options = { importedRecord, importHandle: f.upgradedFrom || st.codeMount ? null : handle };
-                if (st.earthReference) Object.assign(options, { earthReference: f.earthData });
+                if (G.Config.usesSurveyed(st)) {
+                    if (!st.earthReference && st.mapTemplate && st.mapTemplate !== 'earth' && f.earthArchive) {
+                        const expectedHash = G.Config.templateOf(st)?.surveyedAsset?.hash;
+                        if (expectedHash) {
+                            await G.WorldRepository.assertWritable();
+                            await G.WorldAssets.put(new File([f.earthArchive], 'surveyed.planet.zip', { type: 'application/octet-stream' }), expectedHash);
+                        }
+                    }
+                    Object.assign(options, { earthReference: f.earthData, earthArchive: f.earthArchive });
+                }
                 mainDollar('savedPanel').hidden = true;
                 G.Wizard.close();
                 await awaitImportedSave(importedRecord, () => generate(st, { name, ms: f.ms, upgradedFrom: f.upgradedFrom }, terrainRaster, options));
@@ -2138,7 +2173,13 @@ interface Window {
     function toastMain(s: string, ms?: number): void { const t = mainDollar('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms || 3200); }
     // ---------- 启动 ----------
     async function boot() {
-        await Promise.all([G.WorldStore.init(), G.Home.loadBuiltin(), G.RelLib.load()]);
+        await Promise.all([
+            G.WorldStore.init().then(() => G.MapLib?.init?.().catch((err: unknown) => {
+                worldNotice('地图库初始化异常，已暂停写入以保护原数据：' + (err instanceof Error ? err.message : String(err)));
+            })),
+            G.Home.loadBuiltin(),
+            G.RelLib.load()
+        ]);
         if (G.WorldRepository) {
             try { await withWorldLocks(() => G.WorldRepository.resumePackImports()); }
             catch (error) {

@@ -180,7 +180,7 @@ interface MagicSettingsScope {
         m.storms = Math.round(Math.random() * 100) / 100;
         st.magic = m;
     }
-    function hintOf(key: any, i: any) {
+    function hintOf(key: string, i: number) {
         if (key === 'landform') return [[G.DataNaturals.ancientNames[i], '·', landforms[i][1]]];
         const [, title, options] = questions.find(([k]: any) => k === key);
         return [[title.slice(0, 2), '·', options[i][3]]];
@@ -251,6 +251,11 @@ interface MagicSettingsScope {
     }
     function html(st: any) {
         const m = st.magic;
+        const lockedGeo = Boolean(G['Config']?.isFixedGeo?.(st));
+        if (m && lockedGeo) {
+            m.terrain = false;
+            delete m.places;
+        }
         const header = `<div class="q magic-intro"><h4>是否加入魔法元素</h4>
             <div class="opts">${['关闭', '开启'].map((title, i) => `<button type="button" data-magic-on="${i}" class="opt${i === +!!m ? ' on' : ''}" aria-pressed="${i === +!!m}">
                 <b>${title}</b><small>${i ? '推演魔法之风、灵脉与城镇' : '沿用自然与文明设定'}</small></button>`).join('')}</div>
@@ -274,6 +279,9 @@ interface MagicSettingsScope {
           '<div class="extra"><small>编辑种族可勾选地表、地下和海底。各层只允许适合该空间的种族定居，地下和海底还需开启对应的独立地图。</small></div></div>';
         return header + groups + questions.map(([key, title, opts]: any, n: any) => {
             if (key === 'ancient' && !m.terrain) return '';
+            if (key === 'terrain' && lockedGeo) {
+                return `<div class="q magic-question"><h4><em>M${n + 1}</em>${title} <small>（固定地图模板已锁定）</small></h4><p>当前使用固定地图模板，为保持预设地形与水系不变，魔法特殊地貌已锁定关闭；魔法之风、体系、城镇、地下与海底文明仍可正常配置。</p></div>`;
+            }
             if (key === 'ancient' && m.places) return '<div class="q magic-question"><h4><em>M9</em>手动放置 · '+m.places.length+' 处</h4><p>按创作台「魔法地貌」中指定的位置生成。要更改位置或恢复自动选址，请回到创作台。</p></div>';
             const buttons = opts.map(([v, name, note]: any, i: any) => `<button type="button" class="opt has-hint${m[key] === v ? ' on' : ''}" aria-pressed="${m[key] === v}" data-magic-key="${key}" data-magic-opt="${i}">
                 <span class="k">${String.fromCharCode(65+i)}</span><b>${name}</b><small>${note}</small>
@@ -287,6 +295,10 @@ interface MagicSettingsScope {
         if (toggle) {
             if (toggle.dataset.magicOn === '1') {
                 st.magic ||= saved.get(st) || defaults();
+                if (G['Config']?.isFixedGeo?.(st)) {
+                    st.magic.terrain = false;
+                    delete st.magic.places;
+                }
             } else if (st.magic) {
                 saved.set(st, st.magic);
                 delete st.magic;
@@ -317,6 +329,7 @@ interface MagicSettingsScope {
         const b = target.closest('[data-magic-key]');
         if (!b) return false;
         const key = b.dataset.magicKey, m = st.magic;
+        if (key === 'terrain' && G['Config']?.isFixedGeo?.(st)) return true;
         const value = questions.find(([k]: any) => k === key)[2][b.dataset.magicOpt][0];
         if (key === 'ancient' && value !== m.ancient) {
             delete m.ancientCount;

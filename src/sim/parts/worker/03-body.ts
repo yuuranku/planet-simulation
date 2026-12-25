@@ -104,7 +104,7 @@
         };
         // 专题图单独重摇：各推演阶段可用独立的种子偏移（rolls），上游阶段不变，下游随之重算
         const cfgAt = (k: string) => stageConfig(cfg, k);
-        const authored = !earthReference && creation?.buildMode === 'authored';
+        const authored = creation?.buildMode === 'authored';
         const vacant=!authored&&!GWor.HumanRules.species(cfg).length;
         if(vacant)checkpoint=null;
         if (authored || vacant)
@@ -136,7 +136,7 @@
             return;
         }
         let terrainBase: any = null;
-        if (authored) {
+        if (authored && !earthReference && !cfg.fixedTemplate) {
             const mask = creationFull?.human?.land, lakes = P.terrainImport?.lakes;
             if (!lakes || mask?.length !== P.elev.length)
                 throw Error('按当前编辑生成需要完整的地形和水陆底稿');
@@ -145,8 +145,8 @@
                 if (P.elev[i] > 0 && !mask[i])
                     lakes[i] = 1;
         }
-        // 地球实测底图和只读导入图保留海岸。空白创作与世界编辑采用同一套塑形。
-        const sculptable = !earthReference && (!terrainRaster || cfg.creationTerrain);
+        // 地球实测底图、固定地图模板和只读导入图保留海岸。空白创作与世界编辑采用同一套塑形。
+        const sculptable = !earthReference && !cfg.fixedTemplate && (!terrainRaster || cfg.creationTerrain);
         if (sculptable) prepareMagicTerrain(P,cfg);
         if (creation) {
             // 预览只取已完成的地形，不携带上一版的河流、人文或标注。
@@ -184,7 +184,7 @@
         }
         let { fields: nextWorld, riverNames } = naturalWorld(P,cfg,progress,earthReference,sculptable);
         // 编辑稿只覆盖物理高程，纯人文草稿不影响原生地形。
-        if (!earthReference && !authored && creation?.overlayTerrain && creationFull?.currentElevation) {
+        if (!earthReference && !cfg.fixedTemplate && !authored && creation?.overlayTerrain && creationFull?.currentElevation) {
             progress('地形 · 载入编辑后的地势', 0.9);
             terrainBase = { P, K: nextWorld.K, Hy: nextWorld.Hy, M: nextWorld.M };
             nextWorld = editorNatureFields({ cfg, physicalElev: creationFull.currentElevation, outlineLakes: creationFull.outlineLakes,
@@ -199,7 +199,7 @@
         if (authored || vacant) {
             progress(vacant?'地图 · 记录无人地表':'地图 · 载入当前编辑', 0.976);
             const geography = GWor.Society.run(P, Cl, Hy, cfgAt('s'), progress, { M: nextWorld.M, geographyOnly: true, authored: true });
-            if (authored && P.magicBase) {
+            if (authored && (earthReference || cfg.fixedTemplate || P.magicBase)) {
                 const {land,layers}=creationFull.human;
                 for(let i=0;i<land.length;i++) {
                     land[i]=+(P.elev[i]>0 && !Hy.lake[i]);
@@ -207,7 +207,7 @@
                 }
             }
             nextWorld = GWor.CreationCurrent.fromDraft(nextWorld, vacant?emptySurface(P,Hy,cfg):creationFull, geography);
-            if (vacant && earthReference)Object.assign(nextWorld.Cv,{plates:fixedPlates,labels:labelEarthTerrain(P,earthReference.geo),riverNames});
+            if (earthReference) Object.assign(nextWorld.Cv,{plates:fixedPlates,labels:labelEarthTerrain(P,earthReference.geo),riverNames});
             refreshAuthored(nextWorld);
         }
         else {
@@ -275,7 +275,7 @@
             h = Math.imul(h ^ topic.charCodeAt(i), 0x27d4eb2d) | 0;
         return (h ^ (h >>> 15)) | 0;
     }
-    function soloFields(w: any, topic: string) {
+    function soloFields(w: any, topic: string): Array<[Record<string, unknown>, string[]]> {
         const { P, K, Cl, Cv } = w;
         switch (topic) {
             case 'plates': return [[P, ['plate', 'crust', 'plates', 'bSegs', 'bMarks']], [Cv, ['plates']]];
@@ -304,15 +304,15 @@
     function saveSoloBackup(w: any, topic: string) {
         const backup = w._soloBackup || (w._soloBackup = {});
         if (!backup[topic])
-            backup[topic] = soloFields(w, topic).map(([o, keys]: any) => keys.map((k: any) => o[k]));
+            backup[topic] = soloFields(w, topic).map(([o, keys]: [Record<string, unknown>, string[]]) => keys.map((k: string) => o[k]));
     }
     function restoreSoloBackup(w: any, topic: string) {
         const b = w._soloBackup && w._soloBackup[topic];
         if (b)
-            soloFields(w, topic).forEach(([o, keys]: any, i: number) => keys.forEach((k: any, j: number) => { o[k] = b[i][j]; }));
+            soloFields(w, topic).forEach(([o, keys]: [Record<string, unknown>, string[]], i: number) => keys.forEach((k: string, j: number) => { o[k] = b[i][j]; }));
     }
-    function applySoloTopic(w: any, topic: string, count: number, progress: any) {
-        if (w.cfg.earthReference && topic === 'plates') throw Error('地球板块来自固定的实测底图');
+    function applySoloTopic(w: any, topic: string, count: number, progress?: ((stage: string, fraction: number) => void) | null) {
+        if ((w.cfg.earthReference || w.cfg.fixedTemplate) && topic === 'plates') throw Error('固定地图模板的板块不可单独重摇');
         saveSoloBackup(w, topic);
         restoreSoloBackup(w, topic);
         // 回到初始版本同样换了一批事件。下次打开时与当前地图一起重新整理编年。

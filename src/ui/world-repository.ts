@@ -168,6 +168,7 @@ interface WorldRepositoryScope {
     AndroidWorldData?: unknown;
     WorldStore?: { isNative?():boolean; openDb(name: string, version: number, store: string): Promise<IDBDatabase> };
     WorldAssets?: { get(hash: string): Promise<Blob> };
+    MapLib?: { assetHashes?(): string[] };
     WorldRepository?: WorldRepositoryApi;
 }
 
@@ -299,6 +300,9 @@ interface WorldRepositoryScope {
         for (const rec of otherRecords) {
             for (const h of collectAssetHashes(rec)) assetUse.set(h, (assetUse.get(h) ?? 0) + 1);
             for (const id of collectPhotoIds(rec)) photoUse.set(id, (photoUse.get(id) ?? 0) + 1);
+        }
+        if (G.MapLib && typeof G.MapLib.assetHashes === 'function') {
+            for (const h of G.MapLib.assetHashes()) assetUse.set(h, (assetUse.get(h) ?? 0) + 1);
         }
         const assets = new Set<string>();
         const photos = new Set<string>();
@@ -760,11 +764,47 @@ interface WorldRepositoryScope {
         return rows;
     }
 
+    function collectMapTemplateHashesFromRaw(raw: string | null): string[] {
+        if (raw === null) return [];
+        let parsed: unknown;
+        try { parsed = JSON.parse(raw); } catch { throw Error('地图模板清单损坏，已停止清理'); }
+        if (!Array.isArray(parsed)) throw Error('地图模板清单损坏，已停止清理');
+        const out: string[] = [];
+        for (const item of parsed) {
+            if (!isRecord(item)) continue;
+            const surveyed = isRecord(item['surveyedAsset']) ? item['surveyedAsset']['hash'] : null;
+            if (typeof surveyed === 'string' && HASH_RE.test(surveyed)) out.push(surveyed);
+            const ti = isRecord(item['terrainInput']) ? item['terrainInput'] : null;
+            if (ti) {
+                const ah = isRecord(ti['asset']) ? ti['asset']['hash'] : null;
+                if (typeof ah === 'string' && HASH_RE.test(ah)) out.push(ah);
+                const src = isRecord(ti['source']) && isRecord(ti['source']['asset']) ? ti['source']['asset']['hash'] : null;
+                if (typeof src === 'string' && HASH_RE.test(src)) out.push(src);
+            }
+        }
+        return out;
+    }
+
+    async function optionalNativeKV(store: string, key: string): Promise<string | null> {
+        const text = await nativeGetKV(store, key);
+        if (text === '!kv-read-error') throw Error('原生记录读取失败：' + key);
+        if (text === null && await detectBackend() === 'android' && (await strictNativeKeys(store)).includes(key))
+            throw Error('原生记录读取失败：' + key);
+        return text;
+    }
+
     async function collectNativeProtectedBlobs(excludeSnapKeys?: Set<string>, excludeDraftIds?: Set<string>): Promise<Set<string>> {
         const keep = new Set<string>();
         const earthRef = await strictNativeKV('world-store', 'earth-reference-hash');
         if (earthRef !== null && !HASH_RE.test(earthRef)) throw Error('地球档案引用无效，已停止清理');
         if (earthRef) keep.add(earthRef);
+        if (G.MapLib && typeof G.MapLib.assetHashes === 'function') {
+            for (const hash of G.MapLib.assetHashes()) {
+                if (typeof hash === 'string' && HASH_RE.test(hash)) keep.add(hash);
+            }
+        }
+        const nativeMapTpls = await optionalNativeKV('world-store', 'map-templates');
+        for (const hash of collectMapTemplateHashesFromRaw(nativeMapTpls)) keep.add(hash);
         const snapItems = await referenceRows('snapshots');
         for (const item of snapItems) {
             if (excludeSnapKeys && excludeSnapKeys.has(item.key)) continue;
@@ -950,6 +990,15 @@ interface WorldRepositoryScope {
         if (!pending.size) return 0;
         const worlds = new Set(records.map(worldIdFor));
         const assets = new Set(records.flatMap(collectAssetHashes));
+        if (G.MapLib && typeof G.MapLib.assetHashes === 'function') {
+            for (const h of G.MapLib.assetHashes()) {
+                if (typeof h === 'string' && HASH_RE.test(h)) assets.add(h);
+            }
+        }
+        if (native) {
+            const nativeMapTpls = await optionalNativeKV('world-store', 'map-templates');
+            for (const h of collectMapTemplateHashesFromRaw(nativeMapTpls)) assets.add(h);
+        }
         const photos = new Set(records.flatMap(collectPhotoIds));
         const drafts = new Set(records.flatMap(rec=>collectDraftIds(rec,links)));
         let count = 0;
@@ -978,6 +1027,9 @@ interface WorldRepositoryScope {
             for (const id of collectPhotoIds(rec)) usedPhotos.add(id);
             for (const id of collectDraftIds(rec, draftLinks)) usedDrafts.add(id);
         }
+        if (G.MapLib && typeof G.MapLib.assetHashes === 'function') {
+            for (const h of G.MapLib.assetHashes()) usedAssets.add(h);
+        }
         const contentSet = new Set<string>();
         const photoSet = new Set<string>();
         const draftSet = new Set<string>();
@@ -986,6 +1038,8 @@ interface WorldRepositoryScope {
             const earthRef = await strictNativeKV('world-store', 'earth-reference-hash');
             if (earthRef !== null && !HASH_RE.test(earthRef)) throw Error('地球档案引用无效，已停止清理');
             if (earthRef) usedAssets.add(earthRef);
+            const nativeMapTpls = await optionalNativeKV('world-store', 'map-templates');
+            for (const h of collectMapTemplateHashesFromRaw(nativeMapTpls)) usedAssets.add(h);
             const snapItems = await referenceRows('snapshots');
             for (const item of snapItems) {
                 for (const hash of collectSnapshotBlobHashes(item.value)) usedAssets.add(hash);
@@ -1501,6 +1555,8 @@ interface WorldRepositoryScope {
                 const existingNativeEarth = await strictNativeKV('world-store', 'earth-world');
                 const existingNativeSeed = await strictNativeKV('world-store', 'earth-seed');
                 const existingNativeEarthRef = await strictNativeKV('world-store', 'earth-reference-hash');
+                const existingNativeMapTpls = await optionalNativeKV('world-store', 'map-templates');
+                const existingNativeMapSel = await optionalNativeKV('world-store', 'map-templates-selection');
                 const existingBlobs = new Set(await nativeListBlobs());
                 const existingEntities = new Set(await strictNativeKeys('entities'));
                 const existingVersions = new Set(await strictNativeKeys('versions'));
@@ -1575,6 +1631,41 @@ interface WorldRepositoryScope {
                     }
                     if (!await recordKV('world-store', 'earth-reference-hash', refHash)) {
                         return { active: false, migrated: false, verified: false, counts, error: '写入原生地球档案索引失败' };
+                    }
+                }
+
+                // 搬运浏览器 localStorage 中的自定义地图模板清单（增量合并，不以空列表覆盖原生已有模板）
+                let browserMapTpls: Record<string, unknown>[] = [];
+                let browserMapSel: string[] | null = null;
+                try {
+                    const rawT = G.localStorage?.getItem('planet-map-templates-custom-v1');
+                    if (rawT) {
+                        const p: unknown = JSON.parse(rawT);
+                        if (Array.isArray(p)) browserMapTpls = p.filter((x): x is Record<string, unknown> => isRecord(x) && typeof x['id'] === 'string');
+                    }
+                    const rawS = G.localStorage?.getItem('planet-map-templates-selection-v1');
+                    if (rawS) {
+                        const s: unknown = JSON.parse(rawS);
+                        if (Array.isArray(s)) browserMapSel = s.filter((x): x is string => typeof x === 'string');
+                    }
+                } catch { /* 忽略浏览器地图库读取异常 */ }
+                const nativeMapTpls = parseJsonArray<Record<string, unknown>>(existingNativeMapTpls).filter(x => isRecord(x) && typeof x['id'] === 'string');
+                const nativeTplIds = new Set(nativeMapTpls.map(x => String(x['id'])));
+                const missingMapTpls = browserMapTpls.filter(x => !nativeTplIds.has(String(x['id'])));
+                if (missingMapTpls.length > 0 || (!existingMarker && existingNativeMapTpls === null && browserMapTpls.length > 0)) {
+                    const mergedTpls = [...nativeMapTpls, ...missingMapTpls];
+                    if (!await recordKV('world-store', 'map-templates', JSON.stringify(mergedTpls))) {
+                        return { active: false, migrated: false, verified: false, counts, error: '写入原生地图模板清单失败' };
+                    }
+                }
+                if (browserMapSel && browserMapSel.length > 0 && (existingNativeMapSel === null || missingMapTpls.length > 0)) {
+                    const existingSel = parseJsonArray<string>(existingNativeMapSel).filter(x => typeof x === 'string');
+                    const migratedIds = new Set(missingMapTpls.map(x => String(x['id'])));
+                    const mergedSel = existingNativeMapSel === null
+                        ? [...new Set([...nativeMapTpls.map(x => String(x['id'])), ...browserMapSel])]
+                        : [...new Set([...existingSel, ...browserMapSel.filter(id => migratedIds.has(id))])];
+                    if (!await recordKV('world-store', 'map-templates-selection', JSON.stringify(mergedSel))) {
+                        return { active: false, migrated: false, verified: false, counts, error: '写入原生地图模板启用列表失败' };
                     }
                 }
 

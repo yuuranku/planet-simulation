@@ -39,7 +39,7 @@
             // 缓存四邻高差。沿谷底和缓坡的代价低于横切山脊，沿大河走岸边比反复过河便宜。
             const roadFactor = (j: any) => siting.roads[(Math.floor(j / FW) >> 1) * WSoc + ((j % FW) >> 1)];
             const groundCost = new Float32Array(FN);
-            function ffr(j: any) {
+            function ffr(j: number) {
                 if (groundCost[j]) return groundCost[j];
                 const h = fe[j];
                 if (h <= 0 || Hy.lake[j] || cWet(j)) return groundCost[j] = Infinity;
@@ -138,6 +138,9 @@
             const refineStats: any = { fine: 0, wide: 0, unreachable: 0, merged: 0, ms: 0 }, tRoad0 = Date.now();
             // Re-run at full resolution in progressively wider corridors without changing transport mode.
             // toNet：支路——碰到已修好的道路即止（真正接在路上，不靠事后找最近点）
+            // 搜索串行执行。Heap 只读取 n 以内的元素，pop 会重写 top。
+            const hp: { n: number; top: number; push(key: number, value: number): void; pop(): number } =
+                Reflect.construct(Heap, [4096]);
             function refine(cells: any, pa: any, pb: any, imp: any, water: any, toNet?: any) {
                 if (!cells.length)
                     return null;
@@ -224,7 +227,8 @@
                     const nC = corridor(pts, rad);
                     stamp[start] = routeId;
                     stamp[goal] = routeId;
-                    const hp = new (Heap as any)(4096), cap = Math.max(60000, nC * 10);
+                    hp.n = 0;
+                    const cap = Math.max(60000, nC * 10);
                     dstamp[start] = routeId;
                     fdist[start] = 0;
                     fpred[start] = -1;

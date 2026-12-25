@@ -50,7 +50,10 @@
                             const xx = ((x0 + dx) % FW + FW) % FW, j = yy * FW + xx;
                             if (PEe[j] <= 0 || HLk[j] || CS[j] === 2)
                                 continue;
-                            let tx: any = null, ty: any = null;
+                            const delta=(dx-.5)**2+(dy-.5)**2;
+                            const preferred = straitPorts.get(st.cell) === j;
+                            if (!preferred && delta >= bd) continue;
+                            let tx: number | null = null, ty: number | null = null;
                             if (want === 'river') {
                                 if (HQq[j] < qth)
                                     continue;
@@ -80,11 +83,10 @@
                                         break;
                                     }
                                 }
-                            if (tx === null || !settlementClimateAt(settlementTerrain, tx, ty))
+                            if (tx === null || ty === null || !settlementClimateAt(settlementTerrain, tx, ty))
                                 continue;
-                            const delta=(dx-.5)**2+(dy-.5)**2;
-                            const d = straitPorts.get(st.cell) === j ? -1 : delta +
-                                (want!=='river' && st.role!=='island' && delta<bd ? shorePenalty(j) : 0);
+                            const d = preferred ? -1 : delta +
+                                (want!=='river' && st.role!=='island' ? shorePenalty(j) : 0);
                             if (d < bd) {
                                 bd = d;
                                 best = [tx, ty, j];

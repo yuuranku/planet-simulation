@@ -498,7 +498,7 @@
         const owner: any[] = [];
         for (const group of pending)
             for (const i of group) owner[i]=group;
-        const dist = new Float64Array(W*H), pred = new Int32Array(W*H), visited: any[] = [];
+        const dist = new Float64Array(W*H), pred = new Int32Array(W*H), visited: number[] = [];
         const queue = new (Heap as any)(256), links: any[] = [];
         function relax(j: number, cost: number, from: number) {
             if (!dist[j]) visited.push(j);
@@ -506,6 +506,8 @@
             pred[j]=from;
             queue.push(j,cost);
         }
+        // 各连通组的搜索共用同一地表。按有向边缓存，保留跨经线的采样方向。
+        const checked = new Uint8Array(W*H), openEdge = new Uint8Array(W*H);
         function closest(group: any) {
             for (const j of visited) dist[j]=0;
             visited.length=queue.n=0;
@@ -530,7 +532,12 @@
                     const step=DL[d]*(1+Math.max(0,elev[b]-2200)/750) + Math.abs(elev[b]-elev[a])/86
                         + (flow>1 ? .6+Math.min(5,Math.log2(flow)*.85) : 0);
                     if (dist[b] && cost+step>=dist[b]) continue;
-                    if (clear(x+.5,y+.5,x+DX[d]+.5,yy+.5)) relax(b,cost+step,a);
+                    const bit = 1 << d;
+                    if (!(checked[a] & bit)) {
+                        checked[a] |= bit;
+                        if (clear(x+.5,y+.5,x+DX[d]+.5,yy+.5)) openEdge[a] |= bit;
+                    }
+                    if (openEdge[a] & bit) relax(b,cost+step,a);
                 }
             }
             return null;

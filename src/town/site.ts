@@ -315,7 +315,7 @@
         const L = Math.hypot(sx, sy) || 1;
         out.push({ t, x: ax + rx * t, y: ay + ry * t, tx: sx / L, ty: sy / L, w: S[o + 4] + (S[o + 5] - S[o + 4]) * u });
       }
-      out.sort((a, b: any) => a.t - b.t);
+      out.sort((a, b: { t: number }) => a.t - b.t);
       return out;
     }
   };
@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711overlay10', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711perf1', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;

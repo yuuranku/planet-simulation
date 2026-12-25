@@ -28,7 +28,7 @@
         const warKey = (a: number, b: number) => a < b ? a * 65536 + b : b * 65536 + a;
         const allianceOf = (p: any) => alliances[allyOf.get(p)];
         const allied = (a: any, b: any) => allyOf.has(a) && allyOf.get(a) === allyOf.get(b);
-        function closeMember(A: any, p: any, y: any) {
+        function closeMember(A: any, p: any, y: number) {
             for (const m of A.members)
                 if (m !== p)
                     pactEnd.set(warKey(m, p), y);
@@ -204,7 +204,9 @@
         }
         let setbacks = new Map();
         const reportEvery = TICK * Math.max(1, Math.ceil((E - ys) / (60 * TICK)));
+        let bestPriority = new Float64Array(), bestA = new Int32Array(), bestB = new Int32Array();
         for (let y = ys; y <= E; y += TICK) {
+            currentPolities = currentPolities.filter(q => q.died === null);
             if (opt.progress && (y - ys) % reportEvery === 0) {
                 opt.progress(`历史 · 列国演变（第 ${y} / ${E} 年）`, 0.968 + 0.003 * (y - ys) / Math.max(1, E - ys));
             }
@@ -213,7 +215,7 @@
             const startOwner = owner.slice();
             {
                 let n = 0;
-                for (const q of PPol)
+                for (const q of currentPolities)
                     if (q.died === null && q.n > 0 && faded(q) && inQuota(q))
                         n++;
                 fadedLive = n;
@@ -262,7 +264,7 @@
             // 古文明衰亡：其政权凝聚力崩溃，随后由继承文明的王朝取代
             D.ancient.forEach((a: any, ai: any) => { if (y >= a.fall && !ancientFallen.has(ai)) {
                 ancientFallen.add(ai);
-                for (const q of PPol)
+                for (const q of currentPolities)
                     if (q.died === null && q.civ === -2 - ai)
                         q.coh = 0.05;
             } });
@@ -361,7 +363,7 @@
             looseRise(y);
             // 2. 国力
             const alivePs = [];
-            for (const q of PPol)
+            for (const q of currentPolities)
                 if (q.died === null && q.n > 0)
                     alivePs.push(q.id);
             const pw = new Float64Array(PPol.length), cs = new Int8Array(PPol.length), reach = new Float64Array(PPol.length), cap = new Float64Array(PPol.length), ptype = [];
@@ -571,7 +573,14 @@
             setbacks = new Map();
             const estimate = (r: any) => strength[r] >= 0 ? strength[r] : (strength[r] = military.frontierStrength(r));
             const localOdds = (a: any, b: any, guards: any, days: any) => (estimate(a) + 1) / (estimate(b) + guards + 1) / (1 + days / 30);
-            const KB = 8, nP = PPol.length, pw7 = new Float64Array(nP), bestB = new Int32Array(nP * KB), bestPriority = new Float64Array(nP * KB), bestA = new Int32Array(nP * KB), bestN = new Uint8Array(nP);
+            // 每轮 bestN 从零开始，仅其标记的前缀有效。
+            const KB = 8, nP = PPol.length, slots = nP * KB;
+            const pw7 = new Float64Array(nP), bestN = new Uint8Array(nP);
+            if (bestPriority.length < slots) {
+                bestPriority = new Float64Array(slots * 2);
+                bestA = new Int32Array(slots * 2);
+                bestB = new Int32Array(slots * 2);
+            }
             const attackFactor = new Float64Array(nR + 1), defenseFactor = new Float64Array(nR + 1);
             for (let r = 1; r <= nR; r++) {
                 const factors = G.HolyWar.combatFactors(regionEffects(r));
@@ -815,7 +824,7 @@
                     if (campaign.status !== 'won')
                         continue;
                     if (q >= 0 && !PPol[q].rebel && !q0.rebel && ptype[p] !== 'pastoral' && !modP[p] && ptype[q] === 'pastoral' && PPol[q].horde === undefined && q0.liege < 0 && PPol[q].liege < 0 && rndPol() < 0.75) { // 前近代：击败游牧政权多半只令其称臣纳贡，册封为藩，不能直辖
-                        if (!holy && !PPol.some(X => X.died === null && X.liege === q)) {
+                        if (!holy && !currentPolities.some(X => X.died === null && X.liege === q)) {
                             flipped[b] = 1;
                             setLiege(q, p, y, 'tributary');
                             military.setControl(campaign, q, 'tributary');
@@ -823,7 +832,7 @@
                         }
                     }
                     if (q >= 0 && !PPol[q].rebel && !q0.rebel && feudal(cs[p], y) && q0.liege < 0 && PPol[q].liege < 0 && !PPol[q].vasOf && PPol[q].n <= Math.max(4, 0.5 * q0.n) && rndPol() < 0.6 * (({ feudal: 1.3, bureaucratic: 0.6 } as any)[polStyle(q0)] || 1) * (1 + 2 * (rug[b] - 0.5))) { // 山地诸侯据险，多半收为附庸 // 封建时代：不吞并，收为附庸
-                        if (!holy && !PPol.some(X => X.died === null && X.liege === q)) {
+                        if (!holy && !currentPolities.some(X => X.died === null && X.liege === q)) {
                             flipped[b] = 1;
                             setLiege(q, p, y, 'submit');
                             military.setControl(campaign, q, 'vassal');
@@ -903,7 +912,7 @@
                                     }
                                 } /* 入主并定都旧都：改行定居王朝 */
                             }
-                            else if (imperial.has(p) && consolidate() && (PPol[p].admFill || 0) < 0.9 && !Q.rebel && Q.liege < 0 && Q.n > 0 && Q.n <= Math.max(6, 0.3 * PPol[p].n) && !PPol.some(X => X.died === null && X.liege === q)) { // 帝国攻破一国都城：举国并入版图，设为行省
+                            else if (imperial.has(p) && consolidate() && (PPol[p].admFill || 0) < 0.9 && !Q.rebel && Q.liege < 0 && Q.n > 0 && Q.n <= Math.max(6, 0.3 * PPol[p].n) && !currentPolities.some(X => X.died === null && X.liege === q)) { // 帝国攻破一国都城：举国并入版图，设为行省
                                 const taken = [];
                                 for (let r = 1; r <= nR; r++)
                                     if (owner[r] === q)
@@ -1078,7 +1087,7 @@
                 const roll = rndPol();
                 if (roll < pAnnex) {
                     inheritOwned(v, L, y);
-                    for (const X of PPol)
+                    for (const X of currentPolities)
                         if (X.died === null && X.liege === v)
                             setLiege(X.id, L, y, 'dynasty', true);
                     setLiege(v, -1, y, 'annexV');
@@ -1092,7 +1101,7 @@
                 const V = PPol[v];
                 if (V.died !== null || V.rebel || V.liege >= 0 || V.n === 0 || V.n > 6 || cs[v] < 3 || rndPol() > 0.05 * (1 + 1.5 * ((V.rugNow === undefined ? 0.5 : V.rugNow) - 0.5)))
                     continue;
-                if (PPol.some(X => X.died === null && X.liege === v))
+                if (currentPolities.some(X => X.died === null && X.liege === v))
                     continue;
                 let best = -1, bp = 0;
                 for (let r = 1; r <= nR; r++) {
@@ -1117,7 +1126,7 @@
                 const V = PPol[v], nat = cs[v] >= 7 && consolidate();
                 if (V.died !== null || V.rebel || V.n === 0 || V.n > (full || nat ? 4 : 2) || V.liege >= 0 || cs[v] < 4 || y - V.born < 40 || rndPol() > (full ? 0.1 : nat ? 0.07 : 0.04))
                     continue; /* 前近代：同族小邦渐次并入近代国家 */
-                if (PPol.some(X => X.died === null && X.liege === v))
+                if (currentPolities.some(X => X.died === null && X.liege === v))
                     continue;
                 let best = -1, bp = 0;
                 for (let r = 1; r <= nR; r++) {
@@ -1310,7 +1319,7 @@
             }
             // 7. 规模采样（单国视角用）
             if ((y / TICK) % 5 === 0)
-                for (const q of PPol)
+                for (const q of currentPolities)
                     if (q.died === null && q.n > 0)
                         q.ext.push(y, q.n);
             (enforceProvinces as any)(y);
@@ -1362,13 +1371,13 @@
                             if (owner[r] === p)
                                 regs.push(r);
                         releaseTribes(p, regs, y);
-                        for (const X of PPol)
+                        for (const X of currentPolities)
                             if (X.died === null && X.liege === p)
                                 setLiege(X.id, -1, y, 'free', true);
                     }
             }
             // 失去最后一块疆土的政权就此覆亡（割让、分裂、割据、殖民地独立等途径也可能让一国失尽疆土）
-            for (const q of PPol)
+            for (const q of currentPolities)
                 if (q.died === null && q.n === 0 && !q.rebel && q.born < y)
                     (kill as any)(q.id, y, -1);
             // 战争或割据可能改变同年归属；日志取本轮结束后的属主，不再建新堡。

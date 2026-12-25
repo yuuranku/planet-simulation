@@ -68,7 +68,7 @@ declare const opt: any;
         // 中位约 165 年，十之八九在 80–300 年之间，极少超过四百年（秦 15 年、隋 37 年，唐 289 年、明 276 年；卡佩 341 年、瓦卢瓦 261 年）。
         const rndMandate = mulberry32Pol((h.seed | 0) + 60607), rndX = mulberry32Pol((h.seed | 0) + 70717); // rndX：飞地与小岛
         const drawMandate = () => { const u = Math.max(1e-9, rndMandate()), v = rndMandate(), g = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); return clampPol(165 * Math.exp(0.42 * g), 45, 430); };
-        const dynWear = (q: any, age: number) => { const M = q.mandate || 165, x = (age - 0.5 * M) / (0.5 * M); return x > 0 ? 0.2 * x : 0; }; // 过了天命的一半，每十年的损耗线性增大；到天命之年约每十年 -0.2
+        const dynWear = (q: { mandate?: number }, age: number) => { const M = q.mandate || 165, x = (age - 0.5 * M) / (0.5 * M); return x > 0 ? 0.2 * x : 0; }; // 过了天命的一半，每十年的损耗线性增大；到天命之年约每十年 -0.2
         const economyPrior = 0.65 + 1.4 * nomadShare;
         const forestCommunity = (r: number) => RPol.woodland[r] * (1 - 0.3 * Math.min(1, RPol.riverCells[r] * 4));
         // A herding confederation depends on both people and the land they range over.
@@ -125,6 +125,8 @@ declare const opt: any;
                 b = i;
             }
         } return b; };
+        // 保留完整档案和 ID 顺序。轮内新建政权立即加入，死亡仍由各处原有条件判断。
+        let currentPolities: typeof PPol = [];
         const PPol: any[] = []; // 政权（前置声明供重大工程因果核绑定）
         const worksSim = G.HistoryWorksSim ? G.HistoryWorksSim.create({ h, R: RPol, D, C: CPol, P: PPol, opt }) : null;
         const administration = G.HistoryAdministration.create({ h, R: RPol, D, C: CPol, admin: Object.assign({}, opt.admin, { response: opt.admin.response * geographicScale }), workEdgeSpeed: worksSim && worksSim.enabled ? worksSim.edgeSpeed : null });

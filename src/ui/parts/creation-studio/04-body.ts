@@ -202,7 +202,7 @@
         }
     }
     // 收集上次自然预览后受影响的区域；海岸采样最多影响笔迹外 12 格。
-    function growLiveBox(x: any, y: any, last: any) {
+    function growLiveBox(x: number, y: number, last: any) {
         const d = doc(), r = brush().size * (S.tool === 'mountain' ? 5 : 1.9) + 14, y0 = Math.max(0, Math.min(y, last ? last[1] : y) - r), y1 = Math.min(d.H, Math.max(y, last ? last[1] : y) + r), lat = Math.min(y0, d.H - y1), cl = Math.max(0.05, Math.sin(Math.PI * Math.max(0, lat) / d.H)), rx = Math.min(d.W / 2, r / cl), lx = last ? last[0] : x;
         let x0 = Math.min(x, lx) - rx, x1 = Math.max(x, lx) + rx;
         if (x0 < 0 || x1 >= d.W || x1 - x0 >= d.W) {
@@ -1420,7 +1420,7 @@
     }
     function buildCoast(box?: number[] | null) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711overlay10');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711perf1');
         worker.onmessage = (e: MessageEvent) => {
             worker.terminate();
             if (st.coastWorker === worker)

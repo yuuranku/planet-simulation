@@ -119,7 +119,7 @@
             this.writer.abort(new DOMException('导出已停止', 'AbortError')).catch(() => { });
         }
     }
-    function zipStore(files: any[]): Blob {
+    function zipStore(files: { name: string; size: number; crc: number; blob: Blob }[]): Blob {
         const parts: any[] = [], central: any[] = [], now = new Date();
         const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1), date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
         let offset = 0;
@@ -927,7 +927,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1711maptpl1');
+        const worker = new Worker('app/export-worker.js?build=1711maptpl2');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {

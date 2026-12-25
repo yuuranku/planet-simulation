@@ -74,7 +74,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711maptpl1', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711maptpl2', document.baseURI));
                     worker.onmessage = event => {
                         if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;

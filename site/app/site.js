@@ -120,7 +120,7 @@
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
             if (window.__modMount)
                 window.__modNavigate(window.__modMount, 'engine', engine, worldHash).catch(e => fail(e.message));
-            else engine.src = 'engine/index.html?v=1711maptpl1' + worldHash;
+            else engine.src = 'engine/index.html?v=1711maptpl2' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;

@@ -1,6 +1,6 @@
     'use strict';
     const mainDollar = (id: string): any => document.getElementById(id);
-    const escMain = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c: any) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]));
+    const escMain = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c: string) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]));
     const fmtPopMain = (n: number) => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿' : n >= 1e4 ? Math.round(n / 1e4) + ' 万' : String(Math.round(n));
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
     const SEASON_OVERLAYS = [['wind', '风向'], ['pressure', '气压'], ['currents', '冷暖洋流'], ['srivers', '季节河流']];
@@ -370,7 +370,7 @@
     function startWorker() {
         const mount = G.__modMount;
         const challenge = mount ? crypto.randomUUID() : '';
-        worker = new Worker('core/worker.js?build=1711maptpl1', mount ? { name: challenge } : undefined);
+        worker = new Worker('core/worker.js?build=1711maptpl2', mount ? { name: challenge } : undefined);
         const current = worker;
         const queue: unknown[] = [];
         let receiptReady = false;

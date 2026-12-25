@@ -1,6 +1,6 @@
-# 打包与渠道规范（一主三辅）
+# 打包与渠道规范（统一载荷与多外壳分发）
 
-本项目有多种分发外壳，历史上各自演进，出现过版本多处手写、服务双实现、桌面渠道重叠等问题。本规范冻结今后的渠道结构与包格式：**一个载荷、四种外壳、一套包格式**。源码归属与构建命令见 [`source-runtime-map.md`](source-runtime-map.md)，开发流程见根目录 [`AGENTS.md`](../AGENTS.md)，发布操作见 [`release-checklist.md`](release-checklist.md)。
+本项目有多种分发外壳，历史上各自演进，出现过版本多处手写、服务双实现、桌面渠道重叠等问题。本规范冻结今后的渠道结构与包格式：**一个载荷、统一服务内核、一套包格式**。源码归属与构建命令见 [`source-runtime-map.md`](source-runtime-map.md)，开发流程见根目录 [`AGENTS.md`](../AGENTS.md)，发布操作见 [`release-checklist.md`](release-checklist.md)。
 
 ## 1. 渠道定义
 
@@ -9,7 +9,8 @@
 | **桌面主线** | Go 单文件（自解压）`planet-server[.exe]` | 桌面官方默认渠道：下载一个文件双击即用，免解压、免安装 | 已实现：发布工作流构建时内嵌 payload，启动时按版本自解压（见 §5） |
 | **桌面完整包（备用）** | ZIP：`planet-server[.exe]` + `site/` + `manifest.json` | 可检查、可替换单个数据文件、便于归档留底的备用渠道 | 已由 `.github/workflows/release.yml` 自动构建（六目标） |
 | **Android** | APK（Gradle/WebView 容器） | 移动渠道：同一份 payload、同源数据说明；固定默认双向感应横屏（`sensorLandscape`） | 手工/正式渠道，版本、默认横屏配置与 manifest 须与主线一致 |
-| **WebView2 桌面原型** | `windows/desktop/` C# 壳 | 实验渠道：不进正式发布；转化条件见 §7 | 原型，未接入发布工作流 |
+| **桌面窗口版** | `server-go/` 的 `window` 构建变体（Wails 窗口与服务同进程） | 桌面窗口渠道：下载一个文件双击开自己的窗口，不跳系统浏览器；世界存档通过本机原生接口与浏览器版互通 | 已实现首版（Windows 沙箱与 Linux 本地冒烟通过；macOS 构建与全平台导出/WebGL 待真机验证，见 §7.1） |
+| **WebView2 桌面原型** | `windows/desktop/` C# 壳 | 实验渠道：不进正式发布；转化条件见 §7 | 原型，未接入发布工作流（窗口版正式路线为 `server-go/` 的 window 变体，本原型保留不动） |
 | **Python 本地服务** | `windows/server.py` | 仅开发入口（无 Go/Rust 环境时调试构建产物），不是分发渠道 | 保留，行为与 Go 版保持基本一致，不进任何发布包 |
 
 手工制作的 Windows 便携 ZIP（启动器 `.cmd` 一类）就此取消，Windows 桌面以自动打的完整包/单文件为准。
@@ -30,7 +31,7 @@
   "app": "planet-simulation",
   "version": "1.7.0.5",
   "build": "1705",
-  "channel": "desktop-single | desktop-zip | android | webview2-lab",
+  "channel": "desktop-single | desktop-zip | desktop-window | android | webview2-lab",
   "os": "windows | macos | linux | android",
   "arch": "amd64 | arm64 | none",
   "entry": "index.html",
@@ -40,7 +41,7 @@
 ```
 
 - 包内布局（完整包）：可执行文件 `planet-server[.exe]`、目录 `site/`（同时附 `site/manifest.json` 供 HTTP 探测）、根目录 `manifest.json`、随包许可说明（`LICENSE`、`NOTICE.md`）。单文件渠道的 manifest 内嵌于二进制，解压后写入 payload 目录根部同名文件，两者内容一致。
-- 文件命名：桌面 ZIP 为 `planet-simulation-<version>-<os>-<arch>.zip`（macOS 统一用 `macos`）；单文件为 `planet-server-<version>-<os>-<arch>[.exe]`；APK 为 `planet-simulation-<version>-android.apk`。同一版本同一渠道只能有一个现行产物，旧版本不要在下载页与现行产物并列误导。
+- 文件命名：桌面 ZIP 为 `planet-simulation-<version>-<os>-<arch>.zip`（macOS 统一用 `macos`）；单文件浏览器版为 `planet-server-<version>-<os>-<arch>[.exe]`；桌面窗口版为 `planet-app-<version>-<os>-<arch>[.exe]`；APK 为 `planet-simulation-<version>-android.apk`。同一版本同一渠道只能有一个现行产物，旧版本不要在下载页与现行产物并列误导。
 - Android 的 manifest 目标位置在 APK 的 `assets/` 根下，`channel` 为 `android`，`arch` 为 `none`（当前 Gradle 打包尚未自动写入，待发版脚本补齐）。
 
 ## 4. 版本单一来源
@@ -114,6 +115,27 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 - 转化条件（二选一才进正式发布）：(a) 改为启动同一 Go 后端（自解压 payload 或本地服务），只替换窗口形态，来源与数据仓库同浏览器版；(b) 维持虚拟主机形态但接入同一 payload/manifest/版本校验，并补齐自动构建产物与更新说明。
 - 在转化完成前，WebView2 的改动只做原型范围内的修复，不为其新增第二套 payload 或第二套版本体系。
 
+### 7.1 转化条件 (a) 的落地：桌面窗口版（`server-go/` 的 window 变体）
+
+- 形态：`-tags "window payload production"`（Linux 再加 `webkit2_41`）构建的 `planet-app` 与 `planet-server` 是同一二进制来源、同一进程：在通过单实例锁检查后，走共用的 `startService` 起服务（自解压、端口复用、存档锁、原生数据接口行为与浏览器版一致；命令行容错支持 `-site` 与 `-data-dir`，忽略系统注入的未知参数如 macOS `-psn_*`），再在系统 WebView 窗口内由引导页跳到真实的 `http://127.0.0.1:<端口>/?v=<版本>` 地址。
+- **数据互通边界与持久化**：
+  - **世界存档互通**：所有世界列表、快照与资源走本机原生数据接口（`/__planet_data__/`，默认目录 `payloadAppDir()/world-data`），因此 `planet-app` 与 `planet-server`（系统浏览器版）的世界存档直接互通。
+  - **WebView 浏览器存储独立**：存储在 WebView 自身 IndexedDB / `localStorage` 中的数据（如模组库 `planet-native-mods-1`、播放集、界面偏好与未迁入原生存储的旧浏览器备份）与 Chrome/Edge/Safari 等系统浏览器各自独立，**不自动互通**；Windows 端显式将 WebView2 用户数据目录固定到 `payloadAppDir()/webview2`（不随带版本号的 exe 文件名变化），保证窗口版跨版本升级时模组库与设置连续保留。
+  - **单实例与关窗行为**：同版本重复启动 `planet-app` 通过单实例锁唤起并置顶已有窗口（避免双开窗口共享同一主进程服务、关主窗导致副窗断连）；关闭窗口即收掉本进程启动的服务并释放存档锁（复用外部已运行 `planet-server` 时只关窗口，不杀外部进程）。无 `window` 标签的构建不带窗口库，交叉编译与旧行为不变。
+- 覆盖与桌面单文件一致：`planet-app-<version>-<os>-<arch>[.exe]`，Windows/macOS/Linux × amd64/arm64。Linux 与 macOS 需在对应系统的发布 runner 上开启 `CGO_ENABLED=1` 原生构建（Linux 额外需要 GTK3 与 WebKitGTK 4.1 开发包，构建标签 `webkit2_41`），Windows 端无需 CGO（`CGO_ENABLED=0` 即可构建）。payload（`site/` 副本）只由桌面包 job 构建一次并以工件传给六个窗口 job；各 job 按目标生成 `channel="desktop-window"` 的 `payload-manifest.json` 并校验（`prepare:single` 只产 payload 与 `payload-info.json`，缺清单文件时 `go:embed` 会直接失败）。全部桌面产物最终由 `publish-release` job 汇总生成唯一一份 `sha256sums.txt` 并单次挂载到 Release。
+- 运行时依赖系统 WebView：Windows 需 WebView2 Evergreen Runtime（Win11 自带，缺失或版本过低时弹中文引导提示），macOS 用 WKWebView（系统自带），Linux 需 GTK3 + WebKitGTK 4.1 运行时（已显式配置 `WebviewGpuPolicyOnDemand` 避免 Wails 默认禁用 GPU 加速）。缺运行时时的用户可见表现与各系统原生应用一致（窗口出不来），发布说明须如实写明，不得把“少了系统组件”描述成数据问题。
+- 未验证事项（正式推荐或公开发布前须在对应系统真机补验）：
+  - macOS 原生构建（含 `darwin/amd64` 交叉编译）及 WKWebView 渲染；
+  - macOS WKWebView 与 Linux WebKitGTK 下**文件导出/下载**（`<a download>` 导出 `.planet.zip` 与 PNG/JPG/WebP 地图，Wails v2 原生后端默认未内置下载保存对话框处理）、**外部链接（`target="_blank"`）**、**模组 Service Worker（`__mods/sw.js`）** 以及三维地球/WebGL、Worker、WASM 的实际表现与性能；
+  - Windows 旧系统缺 WebView2 运行时时的中文弹窗与离线提示路径。
+  - 已完成验证：Linux 本机端到端冒烟与 Windows 沙箱真机冒烟（窗口标题、引导跳转、原生数据接口写入、`navigator.serviceWorker` 可用、固定 `webview2` 数据目录、关窗收服务与释放锁）。
+- `windows/desktop/` 的 C# WebView2 原型与它那条重构分支就此冻结在原型范围：窗口版正式路线以 `server-go/` 的 window 变体为准，它不再是转化对象，不为其新增第二套 payload 或版本体系。
+- 本地窗口构建自查：
+  - Linux：`CGO_ENABLED=1 go build -tags "window production webkit2_41" -o planet-app ./server-go`
+  - macOS：`CGO_ENABLED=1 go build -tags "window production" -o planet-app ./server-go`
+  - Windows：`CGO_ENABLED=0 go build -tags "window production" -ldflags "-H windowsgui" -o planet-app.exe ./server-go`
+  - 配合 `PLANET_SITE=<site 目录>` 或 `-site <site 目录>` 运行即可先行冒烟；发布形态再加 `payload` 标签并预置 payload 与各目标清单（见 `.github/workflows/release.yml`）。
+
 ## 8. Python 服务规则（冻结为开发入口）
 
 - 保留 `windows/server.py` 作为无 Go 环境时的源码运行与调试入口，参数与行为契约按 §6；发布流程的验证步骤可用它辅助，但任何发布包不包含 Python 服务。
@@ -125,7 +147,7 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 2. 构建 payload 一次，记录其哈希（§3 计算口径）。
 3. 各渠道从同一 payload 打包并生成各自 manifest，文件名按 §3。
 4. 对每个包跑统一校验（`scripts/verify-package.cjs`，本地与 CI 共用），包含：manifest 字段完整（含 `os` 枚举）且版本与单一来源一致；7 个关键文件齐全非空（`site/index.html`、`site/engine/index.html`、`engine/core/worker.js`、`engine/core/history/polity.js`、`engine/globe/globe-bundle.js`、`engine/app/world-package.js`、`engine/app/terrain-analysis.wasm`）；全部 5 个 HTML 入口与 `worker.js`/`town-worker.js` 依赖齐全；全链路缓存戳同步（含页面与 Worker 全部交集及 4 处 WASM 戳）；payload 哈希与记录一致；以及单文件本地服务启动冒烟。
-5. 发布工作流在推送版本 tag 时执行 2–4 并上传附件（桌面单文件自解压版 `planet-server-*`、桌面完整 ZIP 与 `sha256sums.txt`）；正式发布前应先以 `workflow_dispatch` 试打包一次。Android APK 按同一清单手工校验后上传。
+5. 发布工作流在推送版本 tag 时执行 2–4，由 `publish-release` 汇总全部桌面产物并上传附件（桌面单文件自解压版 `planet-server-*`、桌面完整 ZIP `planet-simulation-*.zip`、桌面窗口版 `planet-app-*` 与唯一 `sha256sums.txt`）；正式发布前应先以 `workflow_dispatch` 试打包一次。Android APK 按同一清单手工校验后上传。
 6. 纯删除类渠道调整（如下线手工 Windows ZIP）只改文档与工作流，不动 payload 内容。
 
 ## 10. 实施状态台账
@@ -137,7 +159,8 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 | 统一校验脚本（§9 第 4 项，`scripts/verify-package.cjs`） | 已实现（7 关键文件、全位点版本一致、5 HTML + 2 Worker 依赖、全链路缓存戳、manifest 与 payload 哈希、三表与 ABI 守门） |
 | Go 单文件自解压（§5；`-tags payload` 构建，`server-go/selfextract.go`） | 已实现并配单元测试（按版本哈希专属目录共存、25 端口探测复用同版/更新版、SemVer 预发布比较、提取锁退避、开发模式旁路） |
 | 发布工作流产出单文件渠道、取消手工 Windows ZIP | 已实现（`release.yml` 双渠道打包 + linux/amd64 单文件冒烟步骤）；手工 Windows ZIP 仅文档口径取消，工作流从未产出过 |
-| WebView2 转化（§7 条件） | 冻结，待原型维护者决定 |
+| WebView2 转化（§7 条件） | 条件 (a) 已由 `server-go/` 的 window 变体落地（同一 Go 后端、只换窗口形态）；`windows/desktop/` C# 原型冻结不动 |
+| 桌面窗口版与流水线（§7.1；`server-go/window_*.go`、`release.yml` desktop-window 六目标 + `publish-release` 统一汇总） | 已实现首版（Linux 本地与 Windows 沙箱冒烟通过；macOS 构建与跨平台导出/WebGL 待真机补验） |
 
 ## 模组加载资源
 

@@ -453,7 +453,7 @@
       "colonAny": 47
     },
     "src/society/military.ts": {
-      "colonAny": 170,
+      "colonAny": 169,
       "arrayAny": 7,
       "asAny": 2
     },
@@ -468,7 +468,7 @@
       "genericAny": 1
     },
     "src/society/parts/polity/03-body.ts": {
-      "colonAny": 21,
+      "colonAny": 20,
       "genericAny": 4,
       "arrayAny": 2
     },
@@ -489,7 +489,7 @@
       "arrayAny": 5
     },
     "src/society/parts/polity/08-body.ts": {
-      "colonAny": 56,
+      "colonAny": 55,
       "arrayAny": 3
     },
     "src/society/parts/polity/09-body.ts": {
@@ -511,7 +511,7 @@
       "colonAny": 4
     },
     "src/society/parts/polity/14-body.ts": {
-      "colonAny": 59,
+      "colonAny": 58,
       "asAny": 16
     },
     "src/society/parts/polity/15-body.ts": {
@@ -601,8 +601,8 @@
       "colonAny": 18
     },
     "src/society/parts/society/01-body.ts": {
-      "colonAny": 95,
-      "arrayAny": 15,
+      "colonAny": 94,
+      "arrayAny": 14,
       "asAny": 6
     },
     "src/society/parts/society/03-body.ts": {
@@ -648,7 +648,7 @@
     },
     "src/society/parts/society/13-body.ts": {
       "suppressIgnore": 1,
-      "colonAny": 147,
+      "colonAny": 145,
       "genericAny": 17,
       "arrayAny": 11,
       "asAny": 4
@@ -687,9 +687,9 @@
       "arrayAny": 3
     },
     "src/society/parts/society/22-body.ts": {
-      "colonAny": 128,
+      "colonAny": 127,
       "arrayAny": 9,
-      "asAny": 4
+      "asAny": 3
     },
     "src/society/parts/society/23-body.ts": {
       "colonAny": 19,
@@ -910,7 +910,7 @@
       "colonAny": 2
     },
     "src/town/site.ts": {
-      "colonAny": 27,
+      "colonAny": 26,
       "arrayAny": 7,
       "asAny": 2
     },
@@ -993,8 +993,8 @@
       "colonAny": 19
     },
     "src/ui/export-studio.ts": {
-      "colonAny": 111,
-      "arrayAny": 11,
+      "colonAny": 110,
+      "arrayAny": 10,
       "asAny": 4,
       "genericAny": 5
     },
@@ -1046,7 +1046,7 @@
       "doubleAssert": 1
     },
     "src/ui/map-import.ts": {
-      "colonAny": 35,
+      "colonAny": 34,
       "genericAny": 1,
       "asAny": 1,
       "doubleAssert": 1
@@ -1070,7 +1070,7 @@
       "asAny": 3
     },
     "src/ui/parts/creation-studio/01-body.ts": {
-      "colonAny": 143,
+      "colonAny": 142,
       "asAny": 2
     },
     "src/ui/parts/creation-studio/02-body.ts": {
@@ -1081,7 +1081,7 @@
       "colonAny": 160
     },
     "src/ui/parts/creation-studio/04-body.ts": {
-      "colonAny": 217,
+      "colonAny": 215,
       "asAny": 5
     },
     "src/ui/parts/creation-studio/05-body.ts": {
@@ -1094,7 +1094,7 @@
       "genericAny": 2
     },
     "src/ui/parts/main/01-body.ts": {
-      "colonAny": 160,
+      "colonAny": 159,
       "asAny": 5,
       "genericAny": 1
     },

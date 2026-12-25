@@ -283,7 +283,7 @@
             magic:opt.magic,speciesOf,cfg:opt.fullTerrain.cfg,carryOf,effectiveCulture,regionEffects,unrest,famine,sync,cultureNames:opt.cultureNames,
             onMove:(n: any)=>{migrated+=n;},onDeath:(r: any,n: any,cause: any)=>{deaths+=n;noteShock(r,n,SHOCK.indexOf(cause));}});
         let firstWinter: any;
-        function stepHuman(y: any) {
+        function stepHuman(y: number) {
             lastHumanTick = y;
             applyPlagues(y);
             const tide = opt.magic && opt.magic.start(y,capK,human,bigCity,owner);
@@ -476,6 +476,7 @@
             const id = PPol.length;
             PPol.push({ id, born: y, died: null, cap, caps: [{ year: y, city: bigCity(cap, y), r: cap }], parents: parents || [], children: [], civ, initialCiv: civ, _initialRegion: civ !== -1 && cult[cap] === civ ? cap : -1, lin: lin === undefined ? linSeq++ : lin,
                 dynStart: y, mandate: drawMandate(), heldRegions: new Set(), coh: 0.8, n: 0, peakN: 0, peakYear: y, claimLin: -1, claimUntil: 0, restored: false, heirOf: -1, ext: [], liege: -1, vas: [] });
+            currentPolities.push(PPol[id]);
             // 文明类型只是倾向，不是定局：草原文明在草原上建立的国家多半是游牧汗国，但也会有定居的王国、城邦，日后也能走向封建、共和；
             // 其他文明在草原腹地也偶有游牧政权。称号一律取该文明文化库里对应政体的叫法（lib.t：monarchy / empire / republic / cityRepublic / nomadic……）。
             // 游牧与否主要看土地：草原腹地几乎都是游牧部族（绿洲城邦是少数），半农半牧之地两者参半，农耕之地即便是草原文明也是定居王朝

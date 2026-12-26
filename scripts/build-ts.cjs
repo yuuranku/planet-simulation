@@ -15,6 +15,7 @@ function compatibilityBundle() {
 const entries = [
   ["src/coast-field.ts", "site/engine/core/coast-field.js"],
   ["src/coast-noise.ts", "site/engine/core/coast-noise.js"],
+  ["src/diagnostics.ts", "site/app/diagnostics.js"],
   ["src/viewport.ts", "site/app/viewport.js"],
   ["src/map-image-export.ts", "site/engine/app/map-image-export.js"],
   ["src/map-layer-export.ts", "site/engine/app/map-layer-export.js"],
@@ -354,13 +355,17 @@ const entries = [
 async function main() {
   for (const [src, outfile] of entries) {
     try {
-      await esbuild.build({
+      const mapped = src.startsWith("src/ui/parts/main/");
+      const result = await esbuild.build({
+        ...(mapped && { sourcemap: "external", write: false }),
+        ...(src === "src/diagnostics.ts" && { bundle: true, format: "iife" }),
         entryPoints: [src],
         ...(src === "src/mod-compat-worker.ts" ? compatibilityBundle() : {}),
         outfile,
         charset: "utf8",
         logLevel: "warning",
       });
+      if (mapped) require("./diagnostics-symbols.cjs").save(result, outfile);
     } catch (err) {
       console.error(`build:ts 失败: ${src} -> ${outfile}`);
       console.error(err && err.message ? err.message : err);

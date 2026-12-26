@@ -8,6 +8,7 @@ name: Release desktop packages
 # 桌面主线与 ZIP 由 Ubuntu runner 交叉编译 6 目标，payload 构建一次共享给桌面窗口版的
 # 6 个原生 runner（Windows / macOS / Linux）；二进制未签名，macOS 首次打开需右键选择
 # 「打开」绕过 Gatekeeper，见 README。
+# Tagged releases require DIAGNOSTICS_ARCHIVE_PASSWORD for encrypted symbol archives.
 # Android APK 仍按 docs/release-checklist.md 手工发布；手工 Windows 便携 ZIP 渠道已取消，桌面包统一由本工作流构建。
 
 on:
@@ -62,6 +63,29 @@ jobs:
           npm run build:wasm
           node scripts/verify-package.cjs
           npm run prepare:single
+
+      - name: Archive diagnostic symbols for tagged releases
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        env:
+          DIAGNOSTICS_ARCHIVE_PASSWORD: ${{ secrets.DIAGNOSTICS_ARCHIVE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$DIAGNOSTICS_ARCHIVE_PASSWORD" || { echo "缺少诊断归档密码"; exit 1; }
+          archive=$(node scripts/archive-diagnostics-symbols.cjs .local/private-symbols)
+          mkdir -p .local/sealed-symbols
+          node scripts/seal-diagnostics-symbols.cjs seal "$archive" .local/sealed-symbols/diagnostics.sym
+          unset archive
+
+      - name: Preserve encrypted diagnostic symbols
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostic-symbols-${{ github.ref_name }}
+          path: .local/sealed-symbols/diagnostics.sym
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
 
       # payload（site 副本 + payload-info.json）只在上面构建一次，传给 desktop-window 的
       # 六个原生 job 复用，避免每台机器重跑 npm ci/全量构建/WASM（慢且易因环境差异失败）。

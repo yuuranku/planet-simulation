@@ -49,6 +49,8 @@ function makeMinimalSite(dir, version) {
     write("engine/citygen/assets/city-worker.js", "'use strict'; // ok");
     write("engine/app/config.js", "// ok");
     write("engine/app/main.js", `new Worker('core/worker.js?build=${stamp}');`);
+    write("app/diagnostics.js", "// ok");
+    write("app/diagnostics-build.js", "// ok");
     write("engine/app/world-package.js", "// ok");
     write("engine/app/terrain-analysis.js", `var workerUrl = new URL("creation-analysis-worker.js", scriptUrl); wasmUrl.search = workerUrl.search = scriptUrl.search;`);
     write("engine/app/terrain-analysis.wasm", "wasm-stub");

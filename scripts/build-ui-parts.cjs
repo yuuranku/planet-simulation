@@ -38,5 +38,6 @@ for (const stem of STEMS) {
   const text = parts.map(p => (p.endsWith("\n") ? p : p + "\n")).join("");
   const out = path.join(root, `site/engine/app/${stem}.js`);
   fs.writeFileSync(out, text, "utf8");
+  if (stem === "main") require("./diagnostics-symbols.cjs").assemble(parts, middles);
   console.log(`${stem}.js: head + ${middles.length} body parts + tail`);
 }

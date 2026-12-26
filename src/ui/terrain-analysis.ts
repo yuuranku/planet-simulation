@@ -148,6 +148,8 @@ declare const Timeline: any;
   wasmUrl.search = workerUrl.search = scriptUrl.search;
   var loading;
   var runtime: any;
+  const diag = globalThis.window?.PlanetDiagnostics;
+  let loadOperation: number | undefined;
   var fallback = false;
   var trapMapTa: WeakMap<object, Set<() => void>> = ((globalThis as any).__atlasWasmTraps ||= new WeakMap());
   function registerTrapTa(ex: object | null | undefined, fb: () => void) {
@@ -193,6 +195,8 @@ declare const Timeline: any;
         fallback = false;
       } catch (_error: unknown) {
         // WASM 初次加载失败时降级到 JS 兜底并通知未绑定模块，继续服务。
+        loadOperation = diag?.begin('WASM_LOAD_FAILED', _error);
+        diag?.log('WASM_FALLBACK', loadOperation, _error);
         markFallback(true);
       }
     })();
@@ -223,7 +227,7 @@ declare const Timeline: any;
   }
   function analyze(input: TerrainAnalysisInput) {
     validateAnalysisInput(input);
-    if (fallback) return analyzeTerrainJs(input);
+    if (fallback) return retryJs(input, loadOperation);
     const active = getRuntime();
     try {
       return analyzeTerrain(active.instance, input);
@@ -231,14 +235,25 @@ declare const Timeline: any;
       // prepare 拒绝分配（如超限尺寸）不是 WASM trap，不得连坐熔断同实例其余内核。
       if (e instanceof TerrainPrepError) throw e;
       poisonExportsTa(active.instance?.exports, () => { if (runtime === active) markFallback(false); });
-      return analyzeTerrainJs(input);
+      const op = diag?.begin('WASM_FALLBACK', e);
+      return retryJs(input, op);
     }
   }
-  function runJsFallback(input: any, onSuccess: any, onError: any, defaultMsg?: string) {
-    let analysis: any;
+  function retryJs(input: TerrainAnalysisInput, op?: number) {
     try {
-      analysis = analyzeTerrainJs(input);
-    } catch (e: any) {
+      const result = analyzeTerrainJs(input);
+      diag?.log('JS_RETRY_OK', op);
+      return result;
+    } catch (error) {
+      diag?.log('JS_RETRY_FAILED', op, error);
+      throw error;
+    }
+  }
+  function runJsFallback(input: TerrainAnalysisInput, onSuccess: (value: ReturnType<typeof analyzeTerrainJs>) => void, onError: (error: Error) => void, defaultMsg?: string) {
+    let analysis: ReturnType<typeof analyzeTerrainJs>;
+    try {
+      analysis = retryJs(input, fallback ? loadOperation : diag?.begin('WASM_FALLBACK'));
+    } catch (e: unknown) {
       onError(defaultMsg ? new Error(defaultMsg) : (e instanceof Error ? e : new Error(String(e))));
       return;
     }

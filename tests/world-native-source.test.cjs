@@ -631,3 +631,40 @@ test("首次迁移在盘点资源期间切换目录，不能将旧列表写入�
     assert.equal(currentDir, "B");
     assert.deepEqual(writes, []);
 });
+
+test("首次原生迁移区分缺失的旧库与打开、占用、读取故障", async () => {
+    for (const fault of ["error", "blocked", "read", "missing"]) {
+        let closed = false;
+        const indexedDB = { open() {
+            const request = { error: Error(fault), result: {
+                close() { closed = true; },
+                objectStoreNames: { contains: () => true },
+                transaction() {
+                    const tx = { error: Error("read"), objectStore: () => ({ get: () => ({}) }) };
+                    queueMicrotask(() => tx.onerror());
+                    return tx;
+                }
+            }};
+            queueMicrotask(() => {
+                if (fault === "missing") { request.onupgradeneeded(); request.onerror(); }
+                else if (fault === "blocked") { request.onblocked(); request.onsuccess(); }
+                else if (fault === "read") request.onsuccess();
+                else request.onerror();
+            });
+            return request;
+        }};
+        const page = loadPageRuntime({ indexedDB });
+        const attempts = [];
+        page.WorldRepository = {
+            detectNative: async () => true, withNativeInitLock: work => work(),
+            async captureDirectory() {}, async assertWritable() {},
+            async ensureNativePrimary(state) {
+                attempts.push(state.unreadable);
+                throw Error("migration checkpoint");
+            }
+        };
+        await assert.rejects(page.WorldStore.init(), /migration checkpoint/);
+        assert.deepEqual(attempts, [fault !== "missing"], fault);
+        if (fault !== "error") assert.ok(closed, fault);
+    }
+});

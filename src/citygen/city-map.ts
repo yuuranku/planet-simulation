@@ -44,8 +44,20 @@ interface CityMapCreateOptions {
     }
     // One background worker; falls back to the main thread where workers fail.
     let worker: Worker | null = null, workerFailed = false, workerCrashCount = 0, jobs = 0;
-    const pending = new Map<number, { signal?: AbortSignal | undefined; isCurrent?: (() => boolean) | undefined; resolve: (v: unknown) => void; reject: (e: unknown) => void; fallback: () => void }>();
-    function generateCity(recipe: any, siteContext: any, seed: number, grid: any, name: string, signal?: AbortSignal, isCurrent?: () => boolean): Promise<any> {
+    const pending = new Map<number, { signal?: AbortSignal | undefined; isCurrent?: (() => boolean) | undefined; resolve: (v: GeneratedCity) => void; reject: (e: unknown) => void; fallback: () => void }>();
+    interface GeneratedCity { generated: unknown; cityPlan: unknown }
+    async function generateCity(recipe: unknown, siteContext: unknown, seed: number, grid: unknown, name: string, signal?: AbortSignal, isCurrent?: () => boolean): Promise<GeneratedCity> {
+        const diag = globalThis.window?.PlanetDiagnostics, op = diag?.begin('CITY_STARTED');
+        try {
+            const result = await generateCityCore(recipe, siteContext, seed, grid, name, signal, isCurrent);
+            diag?.log('CITY_DONE', op);
+            return result;
+        } catch (error: unknown) {
+            if (!(error instanceof DOMException && error.name === 'AbortError')) diag?.log('CITY_FAILED', op, error);
+            throw error;
+        } finally { if (op) diag?.finish(op); }
+    }
+    function generateCityCore(recipe: unknown, siteContext: unknown, seed: number, grid: unknown, name: string, signal?: AbortSignal, isCurrent?: () => boolean): Promise<GeneratedCity> {
         const status = document.getElementById('city-map-status')!, started = Date.now();
         const tick = setInterval(() => {
             if (signal?.aborted || (isCurrent && !isCurrent())) {
@@ -55,7 +67,7 @@ interface CityMapCreateOptions {
             status.textContent = `正在生成${name || ''}… ${Math.round((Date.now() - started) / 1000)} 秒`;
         }, 1000);
         signal?.addEventListener('abort', () => clearInterval(tick), { once: true });
-        const done = (value?: unknown) => { clearInterval(tick); return value; };
+        const done = () => { clearInterval(tick); };
         const failWorkerInstance = () => {
             workerCrashCount++;
             if (workerCrashCount >= 2) workerFailed = true;
@@ -74,7 +86,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711perf1', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711diag4', document.baseURI));
                     worker.onmessage = event => {
                         if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;
@@ -96,7 +108,7 @@ interface CityMapCreateOptions {
                     };
                 }
                 const id = ++jobs;
-                return new Promise<unknown>((resolve, reject) => {
+                return new Promise<GeneratedCity>((resolve, reject) => {
                     let settled = false;
                     const timeout = setTimeout(() => {
                         if (settled) return;
@@ -133,7 +145,7 @@ interface CityMapCreateOptions {
                     pending.set(id, {
                         signal,
                         isCurrent,
-                        resolve: (value: unknown) => {
+                        resolve: (value: GeneratedCity) => {
                             signal?.removeEventListener('abort', onAbort);
                             finish(() => resolve(value));
                         },
@@ -182,8 +194,8 @@ interface CityMapCreateOptions {
                 done();
                 throw new DOMException('已取消生成', 'AbortError');
             }
-            try { return done(generateHere()); }
-            catch (error: unknown) { done(); throw error; }
+            try { return generateHere(); }
+            finally { done(); }
         });
     }
     function create({ viewport, container, worldId, gridDigest, loadCity, names }: CityMapCreateOptions) {
@@ -302,7 +314,7 @@ interface CityMapCreateOptions {
                 const plan = saved.cityPlan, points = [...plan.walls.flat(), ...plan.innerWalls.flat(),
                     ...[...plan.buildings, ...plan.landmarks, ...plan.towers, ...plan.plazas, ...plan.barbicans, ...plan.moats]
                         .flatMap(item => item.compoundPoints || item.plotPoints || item.points),
-                    ...plan.gates.flatMap((gate: any) => gate.towers.flat()), ...(plan.fortress?.clearancePoints || [])];
+                    ...plan.gates.flatMap((gate: { towers: unknown[][] }) => gate.towers.flat()), ...(plan.fortress?.clearancePoints || [])];
                 if (!points.length)
                     points.push(recipe.location);
                 bounds = { west: Infinity, east: -Infinity, north: Infinity, south: -Infinity };
@@ -414,7 +426,7 @@ interface CityMapCreateOptions {
             if (site.waterArea)
                 woodMask.append(svg('path', { d: sitePath(site.waterArea), fill: '#000', 'fill-rule': 'evenodd' })); // 星球推演：树林不进精细水面
             woodMask.append(svg('path', { d: [...site.farmland.map((field: any) => localPath(field.points) + 'Z'),
-                    ...site.lakes.flatMap((lake: any) => lake.patches.map((points: any) => localPath(points) + 'Z')),
+                    ...site.lakes.flatMap((lake: any) => lake.patches.map((points: CityMapPt[]) => localPath(points) + 'Z')),
                     ...site.channels.map((channel: any) => ribbon(channel, 1, .02))].join(' '), fill: '#000' }));
             const occupied = [...cityPlan.buildings.map((building: any) => building.plotPoints || building.points),
                 ...cityPlan.countryside.map((home: any) => home.yard), ...cityPlan.plazas.map((plaza: any) => plaza.points),

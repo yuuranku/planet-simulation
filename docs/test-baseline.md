@@ -22,7 +22,13 @@ CI 使用同一套命令，并将完整测试输出作为构建产物上传。
 - 干净检出后生成产物都不在仓库里，即使只改 TS，也必须在全量测试前执行 `npm run build:all` 和 `npm run build:wasm`（需 `rustup target add wasm32-unknown-unknown`）。跳过 `build:wasm` 会导致 WASM 内核对照类测试因缺少 `site/engine/app/terrain-analysis.wasm` 成批失败。
 - `tests/` 下另有 3 个非 `.test.cjs` 结尾的脚本（`climate-desert.cjs`、`military-fixture-terrain.cjs`、`wall-from.cjs`），属于测试辅助夹具/诊断脚本，不作为独立用例接入 `node --test "tests/*.test.cjs"`。
 
-## 1.7.0.5 现行验证基线（TS + Rust 重构与存量修复，2026-12-15）
+## 本地诊断分支验证（2026-12-19）
+
+Windows x64、Node.js 24.22.1、Go 1.27.5。依赖安装后按上方命令构建并运行全量测试，265 项通过，0 失败、0 跳过。新增 6 项诊断包和源码定位回归。额外运行类型棘轮、格式检查以及 [Edge 隔离浏览器验证](local-diagnostics.md)。诊断浏览器脚本按需单独运行，不计入 Node 用例数。
+
+浏览器验证覆盖首页引擎缺件、异常与中断导出、同源多标签、离线手动冻结、WASM 加载失败转 JS、WebGL 上下文丢失和恢复、存储降级、保留上限和本机文件导出。文件选择用测试替身，进程中断用抑制正常离页信号模拟。原生崩溃捕获不在本轮范围内。
+
+## 1.7.0.5 历史验证基线（TS + Rust 重构与存量修复，2026-12-15）
 
 - Linux（GitHub Actions `ubuntu-latest`，Node.js 20）与 Windows（`windows-latest`，Node.js 22）：执行 `npm ci`、`npm run build:all`、`npm run build:wasm`、`npm run check:types`、`npm run verify:package`、`go test ./server-go` 与 `node --test "tests/*.test.cjs"`，**全部 0 失败、退出码 0**。
 - 测试套件覆盖：文明建国与社会历史规则、军事征召回滚与时间轴、法理/教会/摇篮/省治、全部 31 组 Rust WASM 内核同输入对照与缺失导出/trap 降级、三维地球入口契约、13 个拼装产物 + `town-lab.js` 冒烟、PNG 编解码与资源库、打包校验脚本、WorldStore 多窗口原子合并、存档导入导出兼容及 Go 单文件自解压单元测试。

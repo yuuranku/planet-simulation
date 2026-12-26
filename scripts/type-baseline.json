@@ -30,8 +30,8 @@
       "genericAny": 1
     },
     "src/citygen/city-map.ts": {
-      "colonAny": 91,
-      "genericAny": 3,
+      "colonAny": 86,
+      "genericAny": 2,
       "asAny": 12,
       "arrayAny": 10
     },
@@ -309,7 +309,7 @@
       "asAny": 1
     },
     "src/sim/parts/worker/01-body.ts": {
-      "colonAny": 10
+      "colonAny": 9
     },
     "src/sim/parts/worker/02-body.ts": {
       "colonAny": 84,
@@ -910,8 +910,8 @@
       "colonAny": 2
     },
     "src/town/site.ts": {
-      "colonAny": 27,
-      "arrayAny": 7,
+      "colonAny": 21,
+      "arrayAny": 5,
       "asAny": 2
     },
     "src/town/skeleton.ts": {
@@ -993,9 +993,9 @@
       "colonAny": 19
     },
     "src/ui/export-studio.ts": {
-      "colonAny": 112,
-      "arrayAny": 10,
+      "colonAny": 102,
       "asAny": 4,
+      "arrayAny": 7,
       "genericAny": 5
     },
     "src/ui/export-worker.ts": {
@@ -1046,7 +1046,7 @@
       "doubleAssert": 1
     },
     "src/ui/map-import.ts": {
-      "colonAny": 35,
+      "colonAny": 32,
       "genericAny": 1,
       "asAny": 1,
       "doubleAssert": 1
@@ -1070,7 +1070,7 @@
       "asAny": 3
     },
     "src/ui/parts/creation-studio/01-body.ts": {
-      "colonAny": 148,
+      "colonAny": 145,
       "asAny": 2
     },
     "src/ui/parts/creation-studio/02-body.ts": {
@@ -1081,7 +1081,7 @@
       "colonAny": 160
     },
     "src/ui/parts/creation-studio/04-body.ts": {
-      "colonAny": 220,
+      "colonAny": 218,
       "asAny": 5
     },
     "src/ui/parts/creation-studio/05-body.ts": {
@@ -1094,7 +1094,7 @@
       "genericAny": 2
     },
     "src/ui/parts/main/01-body.ts": {
-      "colonAny": 167,
+      "colonAny": 166,
       "asAny": 5,
       "genericAny": 1
     },
@@ -1103,7 +1103,7 @@
       "asAny": 3
     },
     "src/ui/parts/main/03-body.ts": {
-      "colonAny": 175,
+      "colonAny": 144,
       "arrayAny": 1,
       "asAny": 1
     },
@@ -1185,7 +1185,7 @@
       "asAny": 1
     },
     "src/ui/terrain-analysis.ts": {
-      "colonAny": 14,
+      "colonAny": 9,
       "asAny": 1
     },
     "src/ui/tile-store.ts": {

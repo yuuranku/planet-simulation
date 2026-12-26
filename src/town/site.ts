@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711perf1', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711diag4', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;
@@ -495,7 +495,7 @@
     return path.reverse();
   }
   function dijkstraJs(n: number, cost: ArrayLike<number>, sources: any) {
-    const N = n * n, g = new Float32Array(N).fill(Infinity), heap: any[] = [], hf: any[] = [];
+    const N = n * n, g = new Float32Array(N).fill(Infinity), heap: number[] = [], hf: number[] = [];
     const push = (k: number, f: number) => {
       heap.push(k);
       hf.push(f);
@@ -509,7 +509,7 @@
       }
     };
     const pop = () => {
-      const top = heap[0], lk = heap.pop(), lf = hf.pop();
+      const top = heap[0], lk = heap.pop()!, lf = hf.pop()!;
       if (heap.length) {
         heap[0] = lk;
         hf[0] = lf;
@@ -554,17 +554,17 @@
   // 代价场内核（Rust cost.rs）：fbil 采样与逐格算术在 Rust 按原式复刻；
   // snowMask/realmBad/attract 三项纯判定在 JS 预计算整表（attract 含 Math.exp 留 JS 保证逐位一致）。
   let costKernel: any;
-  function bindCostKernel(instance: any) {
+  function bindCostKernel(instance: WebAssembly.Instance | null) {
     const excostKernel = instance && instance.exports;
     // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
-    if (!excostKernel || !excostKernel.memory || ['cost_buffer','cost_prepare','cost_run'].some(n => typeof excostKernel[n] !== 'function')) { bindCostKernelFallback(); return; }
+    if (!excostKernel || !excostKernel['memory'] || ['cost_buffer','cost_prepare','cost_run'].some(n => typeof excostKernel[n] !== 'function')) { bindCostKernelFallback(); return; }
     costKernel = excostKernel;
     registerWasmTrapTown(excostKernel, () => { if (costKernel === excostKernel) bindCostKernelFallback(); });
     }
   function bindCostKernelFallback() {
     costKernel = null;
   }
-  function buildCost(site: any, p: any, forBuild: any) {
+  function buildCost(site: InstanceType<typeof Site>, p: Parameters<typeof buildCostJs>[1], forBuild: boolean) {
     if (costKernel && typeof costKernel.cost_prepare === 'function') {
       const n = site.n, N = n * n, fine = site.fine;
       const isU8 = (a: unknown) => ArrayBuffer.isView(a) && (a as { BYTES_PER_ELEMENT?: unknown }).BYTES_PER_ELEMENT === 1;

@@ -22,7 +22,13 @@ async function exercise(android, current = true) {
         G: { BuiltinEarth: { matches: () => false } },
         worldFile: async () => ({ blob: {}, markers: [], names: {} }),
         currentRecord: () => current,
-        files: { get: async () => { calls.push('lookup'); return null; } },
+        files: {
+            locked: async (_, work) => work(),
+            get: async () => { calls.push('lookup'); return null; },
+            invalidate: async () => {}
+        },
+        navigator: { locks: { request() {} } },
+        diagnosticsMain: undefined, APP_VER: '1.7.11', secs: n => n, renderFileInfo() {}, toastMain() {},
         safeWorldFileName: () => 'test',
         download: () => calls.push('save'),
         mainDollar: (id) => ({ click: () => calls.push(id) })

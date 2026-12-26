@@ -42,6 +42,9 @@ if (!existsSync(built)) {
   process.exit(1);
 }
 copyFileSync(built, target);
+if (existsSync(path.join(root, ".local/diagnostics-stage/main.json"))) {
+  require("./diagnostics-symbols.cjs").index();
+}
 if (existsSync(path.join(root, "site/mod-catalog.json"))) {
   require("node:child_process").execFileSync(process.execPath, [path.join(root,"scripts/mod-catalog.cjs")], {stdio:"inherit"});
 }

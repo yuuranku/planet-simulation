@@ -13,7 +13,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { readVersion, versionBuild, versionCode, computePayloadInfo } = require("./payload-info.cjs");
+const { readVersion, versionBuild, versionCode, computePayloadInfo, listPayloadFiles } = require("./payload-info.cjs");
 
 const root = path.resolve(__dirname, "..");
 function arg(name, def) {
@@ -47,6 +47,8 @@ const KEY_FILES = [
   "engine/app/mod-launch.js",
   "engine/app/mod-manager.js",
   "index.html",
+  "app/diagnostics.js",
+  "app/diagnostics-build.js",
   "engine/index.html",
   "engine/core/worker.js",
   "engine/core/history/polity.js",
@@ -59,6 +61,10 @@ for (const rel of KEY_FILES) {
   const p = path.join(siteDir, rel);
   if (fs.existsSync(p) && fs.statSync(p).size > 0) ok(`${rel} 存在且非空`);
   else fail(`${rel} 缺失或为空`);
+}
+
+if (fs.existsSync(siteDir) && listPayloadFiles(siteDir).some(f => f.endsWith(".map"))) {
+  fail("公开载荷不得包含源码映射");
 }
 
 // 2. 版本单一来源全位点一致性

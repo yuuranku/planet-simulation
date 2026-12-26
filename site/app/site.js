@@ -115,12 +115,12 @@
             bootResolve = resolve;
             bootReject = reject;
             const attempt = ++engineAttempt;
-            const fail = message => { if (attempt === engineAttempt) failBoot(message); };
+            const fail = message => { if (attempt === engineAttempt) { window.PlanetDiagnostics?.log('ENGINE_TIMEOUT'); failBoot(message); }; };
             bootTimer = setTimeout(() => fail('地图引擎未响应，请重试。'), window.__modMount ? 80000 : 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
             if (window.__modMount)
                 window.__modNavigate(window.__modMount, 'engine', engine, worldHash).catch(e => fail(e.message));
-            else engine.src = 'engine/index.html?v=1711perf1' + worldHash;
+            else engine.src = 'engine/index.html?v=1711diag4' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
@@ -142,12 +142,18 @@
     function post(fields) { engine.contentWindow.postMessage({ channel, type: 'command', ...fields }, location.origin); }
     async function command(fields) {
         await ensureEngine();
+        const code = fields.action === 'open' ? 'OPEN_WORLD' : fields.action === 'create' ? 'CREATE_WORLD'
+            : fields.action === 'import' ? 'IMPORT_WORLD' : 'COMMAND_STARTED';
+        const operation = window.PlanetDiagnostics?.begin(code);
         const requestId = ++sequence;
         if (fields.action === 'import' && job) job.importCommand = requestId;
         return new Promise((resolve, reject) => {
-            requests.set(requestId, { resolve, reject });
+            requests.set(requestId, {
+                resolve(value) { window.PlanetDiagnostics?.log('COMMAND_DONE', operation); resolve(value); },
+                reject(error) { window.PlanetDiagnostics?.log('COMMAND_FAILED', operation, error); reject(error); }
+            });
             try { post({ ...fields, requestId }); }
-            catch (error) { requests.delete(requestId); reject(error); }
+            catch (error) { requests.delete(requestId); window.PlanetDiagnostics?.log('COMMAND_FAILED', operation, error); reject(error); }
         });
     }
     const issue = fields => command(fields).catch(error => toast(error.message));
@@ -928,6 +934,10 @@
     }
     function setWorkspace(next) {
         const changed = next !== mode;
+        if (changed) {
+            const view = { map: 'VIEW_MAP', overview: 'VIEW_HOME', history: 'VIEW_HISTORY', edit: 'VIEW_EDIT' }[next];
+            if (view) window.PlanetDiagnostics?.log(view);
+        }
         if (changed && uiHidden) {
             uiHidden = false;
             if (ready)
@@ -1083,6 +1093,7 @@
     function jobFailure(operation, message, context) {
         if (!operation)
             return;
+        window.PlanetDiagnostics?.log('JOB_FAILED');
         if (mode === 'overview' && context === 'generation') {
             job = null;
             setWorkspace('map');
@@ -1181,6 +1192,7 @@
             return;
         if (msg.importCommand && msg.importCommand !== job?.importCommand) return;
         if (msg.type === 'ready') {
+            window.PlanetDiagnostics?.log('ENGINE_READY');
             ready = true;
             bootFailed = false;
             clearTimeout(bootTimer);

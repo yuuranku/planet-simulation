@@ -1238,7 +1238,9 @@ interface WorldRepositoryScope {
                     const timer = setTimeout(() => ctl.abort(), 800);
                     try {
                         const resp = await G.fetch('/__planet_data__/ping', { signal: ctl.signal, cache: 'no-store' });
-                        return resp.ok && (await resp.text()) === 'ok' ? 'http' : 'none';
+                        const reachable = resp.ok && (await resp.text()) === 'ok';
+                        if (reachable) globalThis.window?.PlanetDiagnostics?.desktop();
+                        return reachable ? 'http' : 'none';
                     } finally { clearTimeout(timer); }
                 } catch { return 'none'; }
             })();
@@ -1770,6 +1772,17 @@ interface WorldRepositoryScope {
         };
     }
 
+    async function diagnoseLibrary<T>(work: () => Promise<T>): Promise<T> {
+        const diag = globalThis.window?.PlanetDiagnostics, op = diag?.begin('LIBRARY_STARTED');
+        try {
+            const result = await work();
+            diag?.log('LIBRARY_DONE', op);
+            return result;
+        } catch (error: unknown) {
+            diag?.log('LIBRARY_FAILED', op, error);
+            throw error;
+        } finally { if (op) diag?.finish(op); }
+    }
     function cityWorldIdForKey(worldKey: string): string {
         return 'planet-' + String(worldKey || '').replace(/[^\w-]/g, '_');
     }
@@ -2208,8 +2221,13 @@ interface WorldRepositoryScope {
         withNativeInitLock, withStorageLease, withPackImport, stagePackImport, resumePackImports,
         DB_NAME, HASH_RE,
         worldIdFor, legacyIdentity, collectAssetHashes, collectPhotoIds, collectDraftIds,
-        buildEntityIndex, planDeletion, mirrorRecords, migrateLegacy, ensureNativePrimary, executeDeletion,
-        resumeDeletions, collectOrphans, estimateValueBytes, scanOrphans, purgeOrphans, crawlDatabases, detectNative,
+        buildEntityIndex, planDeletion,
+        mirrorRecords: (...args: Parameters<typeof mirrorRecords>) => diagnoseLibrary(() => mirrorRecords(...args)),
+        executeDeletion: (...args: Parameters<typeof executeDeletion>) => diagnoseLibrary(() => executeDeletion(...args)),
+        migrateLegacy, ensureNativePrimary,
+        resumeDeletions, collectOrphans, estimateValueBytes, scanOrphans,
+        purgeOrphans: (...args: Parameters<typeof purgeOrphans>) => diagnoseLibrary(() => purgeOrphans(...args)),
+        crawlDatabases, detectNative,
         nativePutBlob, nativeGetBlob, nativeHeadBlob, nativeDeleteBlob, nativeListBlobs,
         nativePutKV, nativeGetKV, nativeDeleteKV, nativeListKV, nativeListKVWithValues,
         cityWorldIdForKey, listCityLayouts, putCityLayouts,

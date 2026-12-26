@@ -574,7 +574,10 @@
         }
     }
   // 双向积分后按顺流排列；横坐标展开，跨越日期线的线段仍然相邻。
-  function oceanCurrentLines(K: any, P: { W: number; H: number; elev: ArrayLike<number> }, Hy: { lake: ArrayLike<number> }) {
+  function oceanCurrentLines(K: {
+    cW: number; cH: number; cellKm: number; distLand: ArrayLike<number>;
+    curU: ArrayLike<number>; curV: ArrayLike<number>; anomaly: ArrayLike<number>; isLand: ArrayLike<number>;
+  }, P: { W: number; H: number; elev: ArrayLike<number> }, Hy: { lake: ArrayLike<number> }) {
     const { cW, cH, curU, curV, anomaly, isLand } = K;
     const f = P.W / cW, wrap = (x: number, width: number) => (x % width + width) % width;
     const increment = Math.max(0.46, cW / 480);

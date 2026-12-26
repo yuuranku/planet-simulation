@@ -62,7 +62,7 @@
 - [ ] 检查 `site/engine/licenses/` 和 `android/assets/licenses/` 内容完整。
 - [ ] 检查新加入的字体、纹理、图片、代码和依赖都有来源及许可说明。
 - [ ] 发布包不包含密码、签名文件、个人路径、用户存档、调试日志和临时文件。
-- [ ] GitHub Release 附件：桌面免安装 ZIP 与单文件自解压版（均为 Windows/macOS/Linux × amd64/arm64、同一 payload 两种封装、`dist/planet-server-*` 为单文件产物名）与 `sha256sums.txt` 由 `.github/workflows/release.yml` 在推送版本 tag 时自动构建并挂到同一 Release；Android APK 仍手工上传。手工「Windows 便携 ZIP」渠道已取消（见 `docs/packaging.md`），不要再手工上传该形态。工作流在打包前先执行 `npm ci`、`build:all` 与 `build:wasm` 并校验核心 JS 与 WASM 齐全；正式发布前可先手动触发 workflow_dispatch 试打包（只构建不上传），确认日志无关键文件缺失。所有桌面附件的 SHA-256 统一汇总在 `sha256sums.txt`。
+- [ ] GitHub Release 附件：桌面免安装 ZIP（`planet-simulation-*.zip`）、单文件自解压版（`planet-server-*`）、桌面窗口版（`planet-app-*`）（均为 Windows/macOS/Linux × amd64/arm64、共享同一次构建的 payload）与唯一汇总校验文件 `sha256sums.txt` 由 `.github/workflows/release.yml` 在推送版本 tag 时自动构建并单次挂到同一 Release；Android APK 仍手工上传。手工「Windows 便携 ZIP」渠道已取消（见 `docs/packaging.md`），不要再手工上传该形态。工作流在打包前先执行 `npm ci`、`build:all` 与 `build:wasm` 并校验核心 JS 与 WASM 齐全；正式发布前可先手动触发 workflow_dispatch 试打包（只构建不上传），确认日志无关键文件缺失。所有桌面附件的 SHA-256 统一汇总在 `sha256sums.txt`。
 - [ ] 桌面包抽查：ZIP 解压后直接运行 `planet-server`（Windows 为 `.exe`），确认能打开首页并进入世界引擎，关闭窗口即停止；单文件渠道另抽查新旧两版各一次——新版按 `payload-<版本>-<哈希8>/` 独立目录释放、旧版目录保留共存互不覆盖，同端口重启后存档仍在。macOS 未签名二进制首次打开需右键「打开」。
 - [ ] 发布说明包含变更、兼容性、已知问题、构建提交和验证结果。
 - [ ] 发布后从 Release 下载文件，做一次干净环境安装验证。

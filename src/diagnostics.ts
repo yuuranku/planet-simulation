@@ -93,7 +93,7 @@ declare global {
             version: known(b.version, version),
             engine: known(b.engine, version),
             rules: known(b.rules, /^anchors-\d+\.\d+\.\d+-three-systems$/),
-            stamp: known(b.stamp, /^\d{3,9}(?:r|overlay)\d{1,4}$/),
+            stamp: known(b.stamp, /^\d{3,9}[a-z][a-z0-9_-]{0,19}$/),
             build: known(b.build, /^\d{3,10}$/),
             commit: known(b.commit, /^[a-f0-9]{40}$/),
             buildId: known(b.buildId, digest),
@@ -107,7 +107,8 @@ declare global {
             ua.match(/(iPhone OS)[ /]?(\d{1,3})?/) ||
             ua.match(/(Windows NT|Mac OS X|Linux)[ /]?(\d{1,3})?/);
         const runtime = ua.match(/(Edg)\/(\d{1,3})/) ||
-            ua.match(/(Firefox|Chrome|Version)\/(\d{1,3})/);
+            ua.match(/(Firefox|Chrome)\/(\d{1,3})/) ||
+            ua.match(/(Version)\/(\d{1,3})/);
         return (os?.[1] || 'unknown') + (os?.[2] || '') + '/' + (runtime?.[1] || 'unknown') + (runtime?.[2] || '');
     }
     function script(url: unknown) {

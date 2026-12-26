@@ -146,8 +146,21 @@ test("write-manifest + verify-package: 正常通过、篡改哈希/非法 os/漏
         assert.notEqual(osBad.status, 0, "manifest os=darwin 必须被拦截");
         assert.match(osBad.stdout, /os 不在枚举内/);
 
-        // 4) 共用文件戳不同步必须被自动交集守门拦截
+        // 3b) desktop-window 渠道正常通过，非法 channel 必须被枚举拦截
         m.os = "macos";
+        m.channel = "desktop-window";
+        fs.writeFileSync(manifestPath, JSON.stringify(m, null, 2), "utf8");
+        const winChanOk = runVerify(["--site", siteDir, "--manifest", manifestPath]);
+        assert.equal(winChanOk.status, 0, winChanOk.stdout + winChanOk.stderr);
+
+        m.channel = "unknown-channel";
+        fs.writeFileSync(manifestPath, JSON.stringify(m, null, 2), "utf8");
+        const chanBad = runVerify(["--site", siteDir, "--manifest", manifestPath]);
+        assert.notEqual(chanBad.status, 0, "非法 manifest channel 必须被拦截");
+        assert.match(chanBad.stdout, /channel 不在枚举内/);
+
+        // 4) 共用文件戳不同步必须被自动交集守门拦截
+        m.channel = "desktop-zip";
         fs.writeFileSync(manifestPath, JSON.stringify(m, null, 2), "utf8");
         const idxPath = path.join(siteDir, "engine/index.html");
         const origIdx = fs.readFileSync(idxPath, "utf8");

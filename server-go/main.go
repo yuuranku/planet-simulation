@@ -7,10 +7,12 @@
 //   - 带版本查询参数（?v= / ?build=）的非 HTML 资源长期强缓存，其余每次校验；
 //   - .wasm 等类型按与 Python 版一致的映射返回。
 //
-// 构建产物是一个不依赖任何第三方包的独立可执行文件，两种形态：
+// 构建产物是一个独立可执行文件，三种形态：
 //   - 完整包/开发：exe 放在 site/ 文件夹旁（或以 -site 指定、或在仓库根目录运行）；
 //   - 单文件（-tags payload 构建，docs/packaging.md §5）：payload 内嵌进 exe，
-//     启动时按版本比对自解压到用户目录后服务，免手动解压。
+//     启动时按版本比对自解压到用户目录后服务，免手动解压；
+//   - 窗口版（再加 -tags window production，Linux 加 webkit2_41，§7.1）：同一进程内
+//     起上述服务并开系统 WebView 窗口跳到服务地址，不再拉系统浏览器。
 //
 // 均无需预装 Python/Node。
 package main
@@ -295,15 +297,36 @@ func openBrowser(url string) bool {
 	return true
 }
 
-func main() {
-	siteFlag := flag.String("site", "", "site 目录路径（默认在 exe 旁或当前目录下查找）")
-	dataDirFlag := flag.String("data-dir", "", "自定义本机存档目录路径（可选，优先于界面设置）")
-	noBrowser := flag.Bool("no-browser", false, "不自动打开浏览器")
-	flag.Parse()
+// service 是 startService 的产物：已选好端口、建好处理器的本机服务。
+// reused 时 srv/handler 为 nil，url 指向已运行的同版本实例。
+type service struct {
+	url      string
+	listener net.Listener
+	srv      *http.Server
+	handler  *handler
+	reused   bool
+}
 
+func (s *service) close() {
+	if s == nil {
+		return
+	}
+	if s.srv != nil {
+		_ = s.srv.Close()
+	}
+	if s.handler != nil {
+		s.handler.releaseSaveDirectory()
+	}
+}
+
+// startService 解析站点与数据目录、选端口并建好服务（不阻塞、不调用 Serve）。
+// 两种形态共用：无标签构建是 planet-server（main 里 Serve 并按 noBrowser 开浏览器）；
+// window 标签构建是 planet-app（同一进程内Serve 并开窗口跳到这里，见 window_*.go）。
+// 报错字符串与旧入口打印逐字一致，由调用方决定打印或呈现方式。
+func startService(siteFlag string, dataDirFlag string, noBrowser bool) (*service, error) {
 	// 单文件渠道（docs/packaging.md §5）：无显式 -site 时先走自解压；
-	// 命中已运行的同版本实例直接复用退出；失败回退旧查找不阻断启动。
-	explicitSite := *siteFlag != "" || os.Getenv("PLANET_SITE") != ""
+	// 命中已运行的同版本实例直接复用；失败回退旧查找不阻断启动。
+	explicitSite := siteFlag != "" || os.Getenv("PLANET_SITE") != ""
 	site := ""
 	payloadSha := ""
 	portFile := filepath.Join(exeDir(), PortFileName)
@@ -325,10 +348,10 @@ func main() {
 			}
 			url := fmt.Sprintf("http://127.0.0.1:%d/?v=%s", res.runningPort, urlVer)
 			fmt.Printf("星球推演 %s 已启动。\n%s\n", ver, url)
-			if !*noBrowser && !openBrowser(url) {
+			if !noBrowser && !openBrowser(url) {
 				fmt.Println("请在浏览器中打开上面的地址。")
 			}
-			return
+			return &service{url: url, reused: true}, nil
 		} else {
 			site = res.siteDir
 			payloadSha = res.payloadSha256
@@ -337,25 +360,23 @@ func main() {
 	}
 	if site == "" {
 		var err error
-		site, err = findSite(*siteFlag)
+		site, err = findSite(siteFlag)
 		if err != nil {
-			fmt.Println(err.Error())
-			os.Exit(1)
+			return nil, err
 		}
 	}
 	build := []byte(Build)
 
 	port, listener, err := startLocal(site, portFile, build, payloadSha)
 	if err != nil {
-		fmt.Printf("本机服务启动失败，%v\n", err)
-		os.Exit(1)
+		return nil, fmt.Errorf("本机服务启动失败，%v", err)
 	}
 
 	// One writer per directory across browser origins. Claim before recording a port or opening a page.
 	var dataCfg worldDataResolution
 	var saveLock *os.File
 	if listener != nil {
-		dataCfg, err = resolveWorldDataConfig(*dataDirFlag)
+		dataCfg, err = resolveWorldDataConfig(dataDirFlag)
 		if err != nil {
 			fmt.Printf("本机数据目录不可用（页面将回退浏览器存储）：%v\n", err)
 			dataCfg.dataDir = ""
@@ -363,8 +384,7 @@ func main() {
 			saveLock, err = claimSaveDirectory(dataCfg.dataDir)
 			if err != nil {
 				listener.Close()
-				fmt.Printf("存档目录正在使用或不可写，请使用已打开的启动器或选择其他目录：%s (%v)\n", dataCfg.dataDir, err)
-				os.Exit(1)
+				return nil, fmt.Errorf("存档目录正在使用或不可写，请使用已打开的启动器或选择其他目录：%s (%v)", dataCfg.dataDir, err)
 			}
 			fmt.Printf("存档目录：%s\n", dataCfg.dataDir)
 		}
@@ -383,14 +403,14 @@ func main() {
 	if port != DefaultPort {
 		fmt.Printf("正在使用备用端口 %d。浏览器按端口分开保存世界和资料库。切回原端口的方法见使用说明。\n", port)
 	}
-	if !*noBrowser {
+	if !noBrowser {
 		if !openBrowser(url) {
 			fmt.Println("请在浏览器中打开上面的地址。")
 		}
 	}
 	if listener == nil {
-		// 已有同版本实例在运行，复用它并退出（与 Python 版一致）。
-		return
+		// 已有同版本实例在运行，复用它（与 Python 版一致）。
+		return &service{url: url, reused: true}, nil
 	}
 
 	h := &handler{
@@ -403,20 +423,42 @@ func main() {
 		configPath:     dataCfg.configPath,
 		lockReason:     dataCfg.lockReason,
 	}
-	defer h.releaseSaveDirectory()
 	srv := &http.Server{
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// 浏览器加载六十多个引擎脚本时复用长连接，Go 默认即支持 HTTP/1.1 keep-alive。
+	return &service{url: url, listener: listener, srv: srv, handler: h}, nil
+}
+
+func main() {
+	if windowBuild {
+		os.Exit(runWindow())
+	}
+	siteFlag := flag.String("site", "", "site 目录路径（默认在 exe 旁或当前目录下查找）")
+	dataDirFlag := flag.String("data-dir", "", "自定义本机存档目录路径（可选，优先于界面设置）")
+	noBrowser := flag.Bool("no-browser", false, "不自动打开浏览器")
+	flag.Parse()
+
+	svc, err := startService(*siteFlag, *dataDirFlag, *noBrowser)
+	if err != nil {
+		fmt.Println(err.Error())
+		os.Exit(1)
+	}
+	if svc.reused {
+		// 已有同版本实例在运行，复用它并退出（与 Python 版一致）。
+		return
+	}
+	defer svc.close()
+
 	done := make(chan os.Signal, 1)
 	signal.Notify(done, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-done
-		_ = srv.Close()
+		_ = svc.srv.Close()
 	}()
 	fmt.Println("请保持此窗口打开，关闭窗口即可停止。")
-	if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := svc.srv.Serve(svc.listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Printf("本机服务启动失败，%v\n", err)
 		os.Exit(1)
 	}

@@ -119,7 +119,7 @@
             this.writer.abort(new DOMException('导出已停止', 'AbortError')).catch(() => { });
         }
     }
-    function zipStore(files: any[]): Blob {
+    function zipStore(files: { name: string; size: number; crc: number; blob: Blob }[]): Blob {
         const parts: any[] = [], central: any[] = [], now = new Date();
         const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1), date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
         let offset = 0;
@@ -828,7 +828,7 @@
         if (j.cancelled || (j.d !== undefined && app()?.data !== j.d))
             throw CANCEL;
     };
-    async function exportWorldPackTask(j: { id: number; d: unknown; cancelled: boolean; t0: number }): Promise<void> {
+    async function exportWorldPackTask(j: { id: number; d: unknown; cancelled: boolean; t0: number }): Promise<boolean> {
         const a = app();
         if (typeof a?.exportWorldPack !== 'function' || typeof a?.saveWorldPackFile !== 'function') {
             throw new Error('完整世界数据包导出接口未就绪');
@@ -843,10 +843,11 @@
         const saved = await a.saveWorldPackFile(result.blob, result.suggestedName);
         if (saved.cancelled) {
             status('已取消保存。');
-            return;
+            return false;
         }
         const elapsed = fmtTime((performance.now() - j.t0) / 1000);
         status(`已导出完整世界数据包 <b>${esc(saved.fileName)}</b> · ${fmtBytes(result.blob.size)} · 用时 ${elapsed}`, 1);
+        return true;
     }
     async function run(): Promise<void> {
         if (job)
@@ -854,9 +855,9 @@
         const j = startJob(), w = world();
         const diag = globalThis.window?.PlanetDiagnostics, op = diag?.begin('IMAGE_EXPORT_STARTED');
         try {
-            if (S.tab === 'pack')
-                await exportWorldPackTask(j);
-            else if (S.tab === 'svg')
+            if (S.tab === 'pack') {
+                if (!await exportWorldPackTask(j)) return;
+            } else if (S.tab === 'svg')
                 await exportSvg(j, w);
             else if (S.tab === 'gray')
                 await (S.gray.kind === 'relief' ? exportRelief(j, w) : exportGray(j, w));
@@ -932,7 +933,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1711overlay11');
+        const worker = new Worker('app/export-worker.js?build=1711diag4');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {

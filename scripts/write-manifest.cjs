@@ -1,6 +1,6 @@
 "use strict";
 // 按 docs/packaging.md §3 生成 manifest.json。
-// 用法: node scripts/write-manifest.cjs --channel desktop-zip|desktop-single|android
+// 用法: node scripts/write-manifest.cjs --channel desktop-zip|desktop-single|desktop-window|android|webview2-lab
 //        --os windows|macos|linux|android --arch amd64|arm64|none --out <路径>
 //        [--site <目录, 默认 site>] [--payload-info <json>] [--version <覆盖版本，仅测试>]
 const fs = require("node:fs");

@@ -15,7 +15,7 @@ interface MapImportScope {
     const esc = (value: unknown) => String(value).replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
     const seaPercent = (m: { seaGray: number; bitDepth: number }) => m.seaGray * 100 / (2 ** m.bitDepth - 1);
     const meters = (value: number) => `${Math.round(value).toLocaleString('zh-CN')} 米`;
-    function landCount(d: { gray?: Uint8Array | Uint16Array; histogram?: Uint32Array; histogramGray?: Uint8Array | Uint16Array }, m: { seaGray: number; bitDepth: number; invert: boolean }) {
+    function landCount(d: { gray?: Uint8Array | Uint16Array; histogram?: Uint32Array; histogramGray?: Uint8Array | Uint16Array }, m: { seaGray: number; bitDepth: number; invert?: boolean }) {
         if (!d.gray)
             return null;
         if (d.histogramGray !== d.gray) {
@@ -77,7 +77,7 @@ interface MapImportScope {
         if (!(file instanceof Blob) || !file.size || file.size > 128 * 1024 * 1024)
             return Promise.reject(new Error('请选择 128 MB 以内的图片。'));
         return new Promise<any>((resolve, reject) => {
-            const worker = new Worker('app/image-import-worker.js?build=1711overlay11');
+            const worker = new Worker('app/image-import-worker.js?build=1711diag4');
             let finished = false;
             const done = (error?: unknown, value?: unknown) => { if (finished)
                 return; finished = true; worker.terminate(); signal?.removeEventListener('abort', abort); error ? reject(error) : resolve(value); };

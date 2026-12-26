@@ -120,7 +120,7 @@
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
             if (window.__modMount)
                 window.__modNavigate(window.__modMount, 'engine', engine, worldHash).catch(e => fail(e.message));
-            else engine.src = 'engine/index.html?v=1711overlay11' + worldHash;
+            else engine.src = 'engine/index.html?v=1711diag4' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;

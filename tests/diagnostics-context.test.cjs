@@ -68,14 +68,8 @@ test('storage failure is recorded only while recording is authorized', () => {
     const body = section(diagnostics, '    function fallback()', '    function reset()');
     function run(authorized) {
         const events = [];
-        const api = {
-            log(code) {
-                if (state.ready && !state.paused) events.push(code);
-            }
-        };
-        const state = { ready: authorized, paused: !authorized };
         const globals = {
-            api,
+            events,
             memory: false,
             consentReady: authorized,
             paused: !authorized,
@@ -85,9 +79,12 @@ test('storage failure is recorded only while recording is authorized', () => {
             db: undefined,
             refreshStatus() {}
         };
-        // Expose the local state through accessors used by the extracted function.
-        const result = evaluate(body + '\nfallback; ', globals);
-        result();
+        evaluate(
+            'const api = { log(code) { if (consentReady && !paused) events.push(code); } };\n' +
+                body +
+                '\nfallback(); fallback();',
+            globals
+        );
         return events;
     }
     assert.deepEqual(run(true), ['STORAGE_UNAVAILABLE']);
@@ -124,5 +121,50 @@ test('export emits success only after completion and always finishes', async () 
                   ? ['IMAGE_EXPORT_FAILED', 'finish']
                   : ['finish']
         );
+    }
+});
+
+test('Android WebView prefers the Chromium version over Version/4.0', () => {
+    assert.equal(
+        context(
+            'https://example.test/app/diagnostics.js',
+            'Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Version/4.0 Chrome/125.0 Mobile Safari/537.36'
+        ).environment(),
+        'Android14/Chrome125'
+    );
+});
+test('build stamps preserve supported release names and reject paths and oversized text', () => {
+    const build = evaluate(section(diagnostics, '    const known =', '    function environment()') + '\nbuild;', {});
+    for (const stamp of ['1711compat4', '1711maptpl1', '1711diag4', '1711r11'])
+        assert.equal(build({ stamp }).stamp, stamp);
+    for (const stamp of ['1711a/private', '1711' + 'a'.repeat(21)]) assert.equal(build({ stamp }).stamp, null);
+});
+test('pack save cancellation retains its UI status and never reports success', async () => {
+    const body = section(exportStudio, '    async function exportWorldPackTask(', '    function eta(');
+    for (const cancelled of [true, false]) {
+        const events = [],
+            messages = [];
+        const diag = { begin: () => 1, log: (code) => events.push(code), finish: () => events.push('finish') };
+        await evaluate(body + '\nrun();', {
+            globalThis: { window: { PlanetDiagnostics: diag } },
+            job: null,
+            startJob: () => ({ t0: 0 }),
+            world: () => ({}),
+            S: { tab: 'pack' },
+            app: () => ({
+                exportWorldPack: async () => ({ blob: { size: 1 } }),
+                saveWorldPackFile: async () => ({ cancelled, fileName: 'test' })
+            }),
+            check() {},
+            status: (m) => messages.push(m),
+            endJob() {},
+            performance,
+            fmtTime: String,
+            fmtBytes: String,
+            esc: String,
+            CANCEL: Symbol()
+        });
+        assert.deepEqual(events, cancelled ? ['finish'] : ['IMAGE_EXPORT_DONE', 'finish']);
+        if (cancelled) assert.equal(messages.at(-1), '已取消保存。');
     }
 });

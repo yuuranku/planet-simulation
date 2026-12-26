@@ -213,9 +213,11 @@ interface WorldStoreScope {
             const op = diagnostics?.begin('DB_OPEN');
             const request = G.indexedDB.open('planet-worlds-1.4.3', 1);
             let rejectedByBlock = false;
+            let missing = false;
             request.onupgradeneeded = () => {
                 if (allowMissing) {
                     // 原生探测模式下不主动建库，避免首次启动污染或损坏旧浏览器库。
+                    missing = true;
                     try { request.transaction?.abort(); } catch { /* ignore */ }
                     request.result.close();
                     resolve(null);
@@ -224,15 +226,14 @@ interface WorldStoreScope {
                 request.result.createObjectStore('state');
             };
             request.onerror = () => {
-                if (!allowMissing) diagnostics?.log('DB_OPEN_FAILED', op, request.error);
-                if (allowMissing) resolve(null);
-                else reject(request.error || new Error('无法打开世界存储'));
+                if (missing || rejectedByBlock) return;
+                diagnostics?.log('DB_OPEN_FAILED', op, request.error);
+                reject(request.error || new Error('无法打开世界存储'));
             };
             request.onblocked = () => {
                 rejectedByBlock = true;
                 diagnostics?.log('DB_OPEN_FAILED', op);
-                if (allowMissing) resolve(null);
-                else reject(new Error('世界存储被其他页面占用'));
+                reject(new Error('世界存储被其他页面占用'));
             };
             request.onsuccess = () => {
                 const opened = request.result;
@@ -273,8 +274,8 @@ interface WorldStoreScope {
                 tx.oncomplete = () => { if (allowMissing) opened.close(); resolve(snap); };
                 tx.onerror = () => {
                     diagnostics?.log('DB_READ_FAILED', op, tx.error);
-                    if (allowMissing) { opened.close(); resolve(null); }
-                    else reject(tx.error || new Error('无法读取世界记录'));
+                    if (allowMissing) opened.close();
+                    reject(tx.error || new Error('无法读取世界记录'));
                 };
                 tx.onabort = () => {
                     if (allowMissing) opened.close();

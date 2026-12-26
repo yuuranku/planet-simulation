@@ -89,7 +89,7 @@
         const rules = validateRules(input);
         if (!(Number.isFinite(yearDays) && yearDays > 0))
             throw Error('军事推演缺少有效世界年长');
-        const campaigns: any[] = [], effects: any[] = [], effectByCampaign = new Map(), used = new Map(), garrisons = new Map(), routes = new Map();
+        const campaigns: any[] = [], effects: any[] = [], effectByCampaign = new Map(), used = new Map<string, number>(), garrisons = new Map(), routes = new Map();
         const overland = fullTerrain ? G.NavigationOverland.create(fullTerrain) : null;
         const summary: any = { campaigns: 0, mobilized: 0, deaths: 0, combat: 0, disease: 0, starvation: 0, extraFood: 0, lostProduction: 0, garrisonFood: 0 };
         let tick: any = null;
@@ -252,9 +252,26 @@
         const remaining = (r: number) => Math.max(0, tick.food.foodAvailable[r] - tick.food.foodDemand[r]);
         const kmBetween = (a: number, b: number) => terrain && R.center ? terrain.gdist(R.center[a], R.center[b]) * terrain.cellKm : 0;
         const pressure = new Float64Array(R.nR + 1), armies = new Map();
+        // 只记录首次写入前的值。同一地区可被多支部队征用，按原值恢复避免浮点误差。
+        interface MobilizationJournal {
+            food: Map<number, [number, number, number, number]>;
+            levies: Map<string, number | undefined>;
+            stations: Map<{ free: number }, number>;
+            extraFood: number;
+            lostProduction: number;
+        }
+        let journal: MobilizationJournal | null = null;
+        function bookLevy(k: string, value: number): void {
+            if (journal && !journal.levies.has(k)) journal.levies.set(k, used.get(k));
+            used.set(k, value);
+        }
         function spend(r: number, extraFood: number, lostProduction: number) {
             if (extraFood < 0 || lostProduction < 0 || extraFood + lostProduction > remaining(r) + 1e-7)
                 throw Error('军事供给超出当期剩余预算');
+            if (journal && !journal.food.has(r)) {
+                const f = tick.food;
+                journal.food.set(r, [f.foodAvailable[r], f.foodProduction[r], f.militaryExtra[r], f.militaryLaborLoss[r]]);
+            }
             tick.food.foodAvailable[r] -= extraFood + lostProduction;
             tick.food.foodProduction[r] -= lostProduction;
             tick.food.militaryExtra[r] += extraFood;
@@ -490,6 +507,7 @@
                     const n = Math.floor(st.free * (far ? share * .6 : share));
                     if (n < 1)
                         continue;
+                    if (journal && !journal.stations.has(st)) journal.stations.set(st, st.free);
                     st.free -= n;
                     out.push({ unit, station: st, n, far, km: far ? kmBetween(st.r, r) : 0 });
                 }
@@ -554,7 +572,7 @@
                             continue;
                         unit.mobilized = unit.remaining = n;
                         force.groups.push(unit);
-                        used.set(key(origin, g), (used.get(key(origin, g)) || 0) + n);
+                        bookLevy(key(origin, g), (used.get(key(origin, g)) || 0) + n);
                         const extra = n * extraEach, labor = n * laborEach;
                         spend(origin, extra, labor);
                         force.supply.extraFood += extra;
@@ -617,7 +635,7 @@
                     force.groups.push(unit);
                     force.mobilized += n;
                     force.requested += n;
-                    used.set(key(r, g), occupied + n);
+                    bookLevy(key(r, g), occupied + n);
                     const watchExtra = n * .25 * unit.foodNeed, watchLabor = n * productionPerPerson * .5;
                     spend(r, watchExtra, watchLabor);
                     force.supply.extraFood += watchExtra;
@@ -920,15 +938,11 @@
             edge = { ...edge, km: record.route.km };
             // 不成战事的回滚快照：征兵会预扣供给（spend）、占用人口（used）并抽调常备军名额（station.free）。
             // 两军合计不足门槛只算边境摩擦、不动员，此时须全数退回——否则账上无人动员、粮仓却已扣粮。
-            const rollback: any = {
-                foodAvailable: tick.food.foodAvailable.slice(), foodProduction: tick.food.foodProduction.slice(),
-                militaryExtra: tick.food.militaryExtra?.slice(), militaryLaborLoss: tick.food.militaryLaborLoss?.slice(),
-                extraFood: summary.extraFood, lostProduction: summary.lostProduction, used: new Map(used), stations: []
+            const rollback: MobilizationJournal = {
+                food: new Map(), levies: new Map(), stations: new Map(),
+                extraFood: summary.extraFood, lostProduction: summary.lostProduction
             };
-            for (const army of armies.values())
-                for (const unit of army.units)
-                    for (const station of unit.stations)
-                        rollback.stations.push([station, station.free]);
+            journal = rollback;
             const attacker = recruit(x.source, 'attacker', x, edge);
             const defender = recruit(x.target, 'defender', x, edge);
             record.forces = { attacker, defender };
@@ -965,6 +979,7 @@
                         mergeForce(force, recruit(src, side, x, edge, ring));
                 }
             }
+            journal = null;
             if (total() < MIN_WAR) {
                 campaigns.pop();
                 summary.campaigns--;
@@ -980,14 +995,16 @@
                     minor.control.to = x.attacker;
                 } // 弱邻不敢一战，割地求和
                 // 边境摩擦不预扣供给：退回征兵已扣的粮、已占用的人口与常备军名额
-                tick.food.foodAvailable.set(rollback.foodAvailable);
-                tick.food.foodProduction.set(rollback.foodProduction);
-                if (rollback.militaryExtra) tick.food.militaryExtra.set(rollback.militaryExtra);
-                if (rollback.militaryLaborLoss) tick.food.militaryLaborLoss.set(rollback.militaryLaborLoss);
+                const f = tick.food;
+                for (const [r, v] of rollback.food) {
+                    [f.foodAvailable[r], f.foodProduction[r], f.militaryExtra[r], f.militaryLaborLoss[r]] = v;
+                }
                 summary.extraFood = rollback.extraFood;
                 summary.lostProduction = rollback.lostProduction;
-                used.clear();
-                for (const [k, v] of rollback.used) used.set(k, v);
+                for (const [k, v] of rollback.levies) {
+                    if (v === undefined) used.delete(k);
+                    else used.set(k, v);
+                }
                 for (const [station, free] of rollback.stations) station.free = free;
                 return minor;
             }

@@ -710,7 +710,7 @@
         enqueue = restartOnDemand;
         const mount = G.__modMount;
         const challenge = mount ? crypto.randomUUID() : '';
-        worker = new Worker('core/worker.js?build=180008', mount ? { name: challenge } : undefined);
+        worker = new Worker('core/worker.js?build=180009', mount ? { name: challenge } : undefined);
         const current = worker;
         const queue: unknown[] = [];
         let receiptReady = false;

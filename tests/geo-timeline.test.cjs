@@ -410,6 +410,51 @@ test('H11 刻度收录全部灾害，近事仅列截止当月的记录，回到�
     assert.deepEqual(scope.news(), [1, 3, 4, 5, 6, 7]);
 });
 
+test('H11 事件标牌保留完整灾情，窄屏换行，靠边时仍在画布内', () => {
+    const scope = {
+        H: { cx: [0], cy: [0] },
+        layer: 'disaster',
+        year: 3510,
+        monthIndex: (year) => Math.floor(year * 12),
+        playing: false,
+        performance: { now: () => 4000 },
+        document: {},
+        getComputedStyle: () => ({ getPropertyValue: () => '' }),
+        SANS_UI: 'sans-serif',
+        paintDisaster: noop
+    };
+    vm.runInNewContext(part(timeline, 'function drawEvHi(', 'function setPlaying('), scope);
+    const surface = canvas({});
+    const ctx = Object.assign(surface.getContext(), {
+        beginPath: noop,
+        moveTo: noop,
+        lineTo: noop,
+        stroke: noop,
+        measureText: (text) => ({ width: text.replace(/[^\x00-\x7f]/g, 'xx').length * 7 })
+    });
+    function draw(text, vw, x, y) {
+        scope.evHi = { r: 0, year: scope.year, text, disaster: { dk: 'flood' }, t0: 0 };
+        const map = { view: { x, y, s: 1 }, W: 1088, dpr: 2, vw, vh: 280 };
+        scope.drawEvHi(ctx, map, [0]);
+        const { labels, rects } = surface;
+        assert.equal(labels.map((line) => line.text).join(''), text);
+        const box = rects[0];
+        assert.ok(box.x >= 0 && box.x + box.w <= vw && box.y >= 0 && box.y + box.h <= map.vh);
+        for (const line of labels) {
+            assert.ok(line.x >= box.x && line.x + ctx.measureText(line.text).width <= box.x + box.w);
+            assert.ok(line.y > box.y && line.y < box.y + box.h);
+        }
+        return new Set(labels.map((line) => line.y)).size;
+    }
+    const flood = '苏婆摩耶王朝大水，江河横溢，漂没田庐，凡 5 地被灾';
+    draw(flood + '，死者约 2 千', 944, 472, 320);
+    assert.ok(surface.labels.some(({ text }) => text.includes('死者约 2 千')), '伤亡人数和单位应随短句一起换行');
+    draw(flood + '，死者约 1.2 万', 960, 950, 12);
+    assert.ok(draw(flood, 240, 12, 272) > 1);
+    assert.ok(draw('江河横溢漂没田庐凡五地被灾', 172, 154, 20) > 1);
+    assert.equal(draw('苏婆摩耶王朝大水', 960, 470, 125), 1);
+});
+
 test('H11 十种灾害使用独立矢量，地图与图例共用轮廓和细节，缩放时复用路径', () => {
     const kinds = [
         'quake',

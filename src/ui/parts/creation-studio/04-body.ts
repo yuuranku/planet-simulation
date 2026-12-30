@@ -1713,7 +1713,7 @@
         // 会话内复用常驻海岸 Worker 以保留 WASM 编译缓存，仅靠协议级 job 序号过滤过期回包。
         let worker: Worker;
         try {
-            worker = st.coastWorker || (st.coastWorker = new Worker('app/creation-coast-worker.js?build=180008'));
+            worker = st.coastWorker || (st.coastWorker = new Worker('app/creation-coast-worker.js?build=180009'));
         } catch (err: unknown) {
             coastFailed(st, job, err instanceof Error ? err.message : String(err));
             return;

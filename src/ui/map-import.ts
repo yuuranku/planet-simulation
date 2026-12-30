@@ -96,7 +96,7 @@ interface MapImportScope {
         return new Promise<ProcessedImage>((resolve, reject) => {
             let worker: Worker;
             try {
-                worker = new Worker('app/image-import-worker.js?build=180008');
+                worker = new Worker('app/image-import-worker.js?build=180009');
             } catch (err: unknown) {
                 reject(err instanceof Error ? err : new Error('无法启动图片处理线程，请重试。'));
                 return;

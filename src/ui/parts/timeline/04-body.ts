@@ -1,4 +1,7 @@
-    let evHi: any = null, evRaf = 0;
+    let evHi: {
+        r: number; year: number; text: string; path: Path2D | null;
+        col: string; disaster: RecordedDisaster | null; t0: number;
+    } | null = null, evRaf = 0;
     function focusEvent(e: any) {
         if (!e || !H) return;
         setPlaying(false);
@@ -30,7 +33,7 @@
         const r = e.sourceRegion || e.r;
         if (!r)
             return;
-        let path: any = null, n: any = 0, x0: any = 1e9, x1: any = -1e9, y0: any = 1e9, y1: any = -1e9;
+        let path: Path2D | null = null, n = 0, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
         const who = (e.kind === 'vassal' || e.kind === 'vassalFree') && e.q >= 0 ? e.q : e.p; // 称臣、脱离：圈出附庸自己，而不是宗主
         if (e.kind !== 'disaster' && who !== undefined && who >= 0) {
             const S = new Uint8Array(H.nR + 1);
@@ -72,7 +75,9 @@
         } tlApp.map.drawDynamic(); evRaf = requestAnimationFrame(anim); };
         evRaf = requestAnimationFrame(anim);
     }
-    function drawEvHi(c: any, map: any, ks: any) {
+    function drawEvHi(c: CanvasRenderingContext2D, map: {
+        view: { x: number; y: number; s: number }; W: number; dpr: number; vw: number; vh: number;
+    }, ks: readonly number[]) {
         if (!evHi)
             return;
         if ((layer === 'disaster' && monthIndex(year) !== monthIndex(evHi.year)) || Math.abs(year - evHi.year) > 40 || playing) {
@@ -119,22 +124,42 @@
             // 方角标牌：近黑底、左缘一道工作区色，细引线连到发生地（与界面同一套）
             const cs = getComputedStyle(document.documentElement), sig = cs.getPropertyValue('--signal').trim() || '#6fc3b5', coal = cs.getPropertyValue('--coal').trim() || '#191919', ink = cs.getPropertyValue('--type').trim() || '#fffaee';
             c.font = `500 13px ${SANS_UI}`;
-            const t = evHi.text.length > 26 ? evHi.text.slice(0, 25) + '…' : evHi.text, tw = c.measureText(t).width, bx = sx + 18, by = sy - 34;
+            // 按画布实际字宽换行，数字与标点跟随前文。短标牌仍保持原来的高度。
+            const maxText = Math.max(1, Math.min(304, map.vw - 38));
+            const lines: string[] = [];
+            let line = '';
+            // 先按分句排版，避免把伤亡数的单位单独留在下一行。
+            for (const clause of evHi.text.split(/(?<=[，。！？；])/u)) {
+                const tokens = c.measureText(clause).width <= maxText ? [clause] : Array.from(clause);
+                for (const token of tokens) {
+                    if (line && c.measureText(line + token).width > maxText) {
+                        lines.push(line);
+                        line = '';
+                    }
+                    line += token;
+                }
+            }
+            if (line) lines.push(line);
+            const w = Math.ceil(Math.max(...lines.map(t => c.measureText(t).width))) + 22, h = lines.length * 18 + 8;
+            const left = sx + 18 + w > map.vw - 8 && sx >= map.vw / 2;
+            const bx = Math.max(8, Math.min(map.vw - w - 8, left ? sx - 18 - w : sx + 18));
+            const by = Math.max(8, Math.min(map.vh - h - 8, sy >= h + 16 ? sy - h - 8 : sy + 8));
             c.strokeStyle = coal;
             c.lineWidth = 1.5;
             c.beginPath();
-            c.moveTo(sx + 6, sy - 6);
-            c.lineTo(bx, by + 26);
+            c.moveTo(sx, sy);
+            c.lineTo(Math.max(bx, Math.min(sx, bx + w)), by > sy ? by : by + h);
             c.stroke();
             if (evHi.disaster) paintDisaster(c, evHi.disaster, sx, sy, 29);
             c.fillStyle = coal;
-            c.fillRect(bx, by, tw + 22, 26);
+            c.fillRect(bx, by, w, h);
             c.fillStyle = sig;
-            c.fillRect(bx, by, 3, 26);
+            c.fillRect(bx, by, 3, h);
             c.fillStyle = ink;
             c.textAlign = 'left';
             c.textBaseline = 'middle';
-            c.fillText(t, bx + 12, by + 13.5);
+            for (let i = 0; i < lines.length; i++)
+                c.fillText(lines[i], bx + 12, by + 13.5 + i * 18);
             c.textAlign = 'center';
         }
     }

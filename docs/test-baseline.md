@@ -22,7 +22,13 @@ CI 使用同一套命令，并将完整测试输出作为构建产物上传。
 - 干净检出后生成产物都不在仓库里，即使只改 TS，也必须在全量测试前执行 `npm run build:all` 和 `npm run build:wasm`（需 `rustup target add wasm32-unknown-unknown`）。跳过 `build:wasm` 会导致 WASM 内核对照类测试因缺少 `site/engine/app/terrain-analysis.wasm` 成批失败。
 - `tests/` 下另有 3 个非 `.test.cjs` 结尾的脚本（`climate-desert.cjs`、`military-fixture-terrain.cjs`、`wall-from.cjs`），属于测试辅助夹具/诊断脚本，不作为独立用例接入 `node --test "tests/*.test.cjs"`。
 
-## 1.8.0 现行验证基线（2026-12-29）
+## 1.8.0 历史地图事件标牌复验（2026-12-30，资源批次 180009）
+
+执行 `node --test tests/geo-timeline.test.cjs tests/timeline-era.test.cjs tests/assembled-smoke.test.cjs`，18 项全部通过。H11 的回归用例检查长记录的全文、数字与单位、窄屏换行和靠近画布边缘时的位置。
+
+复现时用种子 `731993` 生成 1088×544 的普通世界，进入 H11「灾害与气候」，定位到第 3510 年 11 月的洪涝。点击事件后，地图标牌应完整显示「凡 5 地被灾，死者约 2 千」，其中「死者约 2 千」应在同一行。
+
+## 1.8.0 验证记录（2026-12-29）
 
 本次在 Windows 11 x64 构建 26200 验证。使用 Node.js 22.21.0、npm 10.9.4、Go 1.27.5、Rust 1.100.1、Python 3.14.0 和 Edge 159.0.4402.78。将当前源码复制到干净目录，含尚未提交的新增文件，在其中重建网页和 WASM。以下命令均以退出码 0 完成。
 

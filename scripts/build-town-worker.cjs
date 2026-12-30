@@ -30,11 +30,11 @@ const convertedOutputs = [
 ];
 
 // 全部已转 TS 城图模块（含顶部 3 个已转 TS 的机构/水桥模块 + 62 个转换输出）统一走当前城镇批戳（与 town-view.js BUILD 同步）。
-const TOWN_STAMP = "180008";
+const TOWN_STAMP = "180009";
 const lines = [
   `importScripts("institution-placement.js?build=${TOWN_STAMP}", "institution-grounds.js?build=${TOWN_STAMP}", "bridge-water.js?build=${TOWN_STAMP}");`,
-  'importScripts("../data/wonders.js?build=180008", "civic-prefabs.js?build=180008");',
-  'importScripts("../core/noise-core.js?build=180008", "../core/ancient-uplands.js?build=180008", "tree-ground.js?build=180008", "fort-courts.js?build=180008", "region-biomes.js?build=180008", "region-naturals.js?build=180008", "region-landscape.js?build=180008", "region-texture.js?build=180008");',
+  'importScripts("../data/wonders.js?build=180009", "civic-prefabs.js?build=180009");',
+  'importScripts("../core/noise-core.js?build=180009", "../core/ancient-uplands.js?build=180009", "tree-ground.js?build=180009", "fort-courts.js?build=180009", "region-biomes.js?build=180009", "region-naturals.js?build=180009", "region-landscape.js?build=180009", "region-texture.js?build=180009");',
 ];
 // 每行约 10 个文件，照拓扑序分行输出（换行不改变加载顺序）。
 for (let i = 0; i < convertedOutputs.length; i += 10) {

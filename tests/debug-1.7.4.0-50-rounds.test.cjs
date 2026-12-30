@@ -9,7 +9,7 @@
 //   战区六 (R26–R30)：极端星球矩阵、资源市场与水文守恒
 //   战区七 (R31–R35)：深层历史、政体、人物与创世工坊
 //   战区八 (R36–R40)：模组 1.7.4.0 兼容、SW 隔离、3D 地球仪魔法专题与 UI
-//   战区九 (R41–R45)：Go/Python 服务端、目录哈希与 180008 强缓存戳
+//   战区九 (R41–R45)：Go/Python 服务端、目录哈希与 180009 强缓存戳
 //   战区十 (R46–R50)：全仓构建闭环、类型棘轮、包守门与行尾保护
 
 const assert = require('node:assert/strict');
@@ -626,8 +626,8 @@ test('R16 [战区四] MarketWorkers.withPool 并发重入令牌隔离不泄漏�
     });
     vm.runInContext(readSite('engine/core/market-workers.js'), sb, { filename: 'market-workers.js' });
     const [r1, r2] = await Promise.all([
-        sb.MarketWorkers.withPool('180008', 512, () => 'first'),
-        sb.MarketWorkers.withPool('180008', 512, () => 'second')
+        sb.MarketWorkers.withPool('180009', 512, () => 'first'),
+        sb.MarketWorkers.withPool('180009', 512, () => 'second')
     ]);
     assert.equal(r1, 'first');
     assert.equal(r2, 'second');
@@ -641,7 +641,7 @@ test('R17 [战区四] MarketWorkers 子 Worker 遇到非法表或未就绪 run �
     const posted = [];
     const sb = makeBaseSandbox({
         name: 'regional-markets',
-        location: { search: '?build=180008' },
+        location: { search: '?build=180009' },
         importScripts() {},
         ResourceBalance: {
             localSolver() {
@@ -1242,7 +1242,7 @@ test('R40 [战区八] 前端 UI 回归：模组帮助「地理基座」独立成
 });
 
 // ============================================================================
-// 战区九（R41–R45）：Go/Python 服务端、目录哈希与 180008 强缓存戳
+// 战区九（R41–R45）：Go/Python 服务端、目录哈希与 180009 强缓存戳
 // ============================================================================
 
 test('R41 [战区九] windows/server.py 排除可变清单与 SW 不下发 immutable', () => {
@@ -1287,7 +1287,7 @@ test('R44 [战区九] 全端版本 1.8.0 与 Android 默认横屏约束一致', 
     assert.match(readRepo('android/AndroidManifest.xml'), /android:screenOrientation="sensorLandscape"/);
 });
 
-test('R45 [战区九] 全仓核心入口与 Worker 强缓存戳已统一抬升至 180008，无残留 174011', () => {
+test('R45 [战区九] 全仓核心入口与 Worker 强缓存戳已统一抬升至 180009，无残留 174011', () => {
     for (const rel of [
         'index.html',
         'engine/index.html',
@@ -1298,7 +1298,7 @@ test('R45 [战区九] 全仓核心入口与 Worker 强缓存戳已统一抬升�
         'engine/globe/globe.html'
     ]) {
         const txt = readSite(rel);
-        assert.ok(txt.includes('180008'), `${rel} 应包含新缓存戳 180008`);
+        assert.ok(txt.includes('180009'), `${rel} 应包含新缓存戳 180009`);
         assert.ok(!txt.includes('174011'), `${rel} 不应残留旧缓存戳 174011`);
     }
 });

@@ -133,7 +133,7 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 - `windows/desktop/` 的 C# WebView2 原型与它那条重构分支就此冻结在原型范围：窗口版正式路线以 `server-go/` 的 window 变体为准，它不再是转化对象，不为其新增第二套 payload 或版本体系。
 - 本地窗口构建自查：
   - Linux：`CGO_ENABLED=1 go build -tags "window production webkit2_41" -o planet-app ./server-go`
-  - macOS：`CGO_ENABLED=1 go build -tags "window production" -o planet-app ./server-go`
+  - macOS：`CGO_ENABLED=1 CGO_LDFLAGS="-framework UniformTypeIdentifiers" go build -tags "window production" -o planet-app ./server-go`
   - Windows：`CGO_ENABLED=0 go build -tags "window production" -ldflags "-H windowsgui" -o planet-app.exe ./server-go`
   - 配合 `PLANET_SITE=<site 目录>` 或 `-site <site 目录>` 运行即可先行冒烟；发布形态再加 `payload` 标签并预置 payload 与各目标清单（见 `.github/workflows/release.yml`）。
 

@@ -176,7 +176,8 @@ jobs:
   windows-build:
     name: Windows build and tests
     runs-on: windows-latest
-    timeout-minutes: 40
+    # 较慢的 Windows runner 在 40 分钟时仍在执行城镇生成回归。
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

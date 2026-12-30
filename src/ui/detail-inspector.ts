@@ -2,7 +2,7 @@
 (function(G: any) {
     'use strict';
     const $ = (id: any): any=>document.getElementById(id);
-    const types: any={city:'城市',fort:'边关',wonder:'人文奇观',natural:'自然奇观',work:'重大工程',heritage:'历史遗迹'};
+    const types: Record<string, string>={fort:'边关',wonder:'人文奇观',natural:'自然奇观',work:'重大工程',heritage:'历史遗迹'};
     class DetailInspector {
         declare detail: any;
         declare panel: any;
@@ -13,49 +13,67 @@
             this.toggle=$('detailInfoToggle');
             this.toggle.onclick=()=>this.show(this.panel.hidden);
             $('detailInfoClose').onclick=()=>this.show(false);
-            $('detailParent').onclick=()=>detail.inspect(detail.selectedLayer.site);
+            $('detailParent').onclick=()=>detail.selectedLayer?.site && detail.inspect(detail.selectedLayer.site);
             this.panel.addEventListener('keydown',(e: any)=>{
                 if(e.key==='Escape'){e.stopPropagation();this.show(false);this.toggle.focus();}
             });
         }
-        show(open: any) {
+        show(open: boolean) {
             const d=this.detail, t=d.selected;
-            this.panel.hidden=!open;
-            this.toggle.setAttribute('aria-expanded',String(open));
+            const active = !!open && !!t;
+            this.panel.hidden=!active;
+            this.toggle.setAttribute('aria-expanded',String(active));
             const body=$('detailContent');
             body.replaceChildren();
-            if(!open)return;
-            const parent=d.selectedLayer.site;
+            if(!active)return;
+            const parent=d.selectedLayer?.site;
             $('detailPlace').textContent=d.title(t);
-            $('detailType').textContent=types[t.kind];
-            $('detailParent').hidden=t.kind===parent.kind;
-            if(t.kind!==parent.kind)$('detailParent').textContent='返回'+d.title(parent);
+            $('detailType').textContent=t.kind==='city' ? G.DetailInfo.settlementLabel(t.item) : types[t.kind] || '';
+            $('detailParent').hidden=!parent || t.kind===parent.kind;
+            if(parent && t.kind!==parent.kind)$('detailParent').textContent='返回'+d.title(parent);
             G.DetailInfo.render(d.map.app,t,body);
             body.scrollTop=0;
         }
         set(layer: any,ref: any) {
             const d=this.detail, t=layer.site;
-            const item=ref.kind===t.kind?t.item:
-                (ref.kind==='heritage'?d.map.d.heritage:d.map.d[ref.kind+'s']).find((o: any)=>o.id===ref.id);
+            const collections = {
+                city: d.map.d.cities,
+                fort: d.map.d.forts,
+                wonder: d.map.d.wonders,
+                natural: d.map.d.naturals,
+                work: d.map.d.works,
+                heritage: d.map.d.heritage
+            };
+            const list = Object.hasOwn(collections, ref.kind) ? collections[ref.kind as keyof typeof collections] : undefined;
+            if(t.deep && ref.kind==='wonder' && t.kind==='city'){
+                ref=G.DeepMap.sightDetail(String(ref.id));
+                if(!ref)return;
+            }
+            const item = ref.kind===t.kind ? t.item : ref.deep ? ref.item :
+                ref.kind==='city' ? (list?.[ref.id] ?? list?.find((o: { id?: unknown }) => o?.id === ref.id)) :
+                list?.find((o: { id?: unknown }) => o?.id === ref.id);
+            if (!item && ref.kind !== t.kind) return;
             d.selectedLayer=layer;
-            d.selected=ref.kind===t.kind ? t : {...ref,item,name:item.name,segIndex:ref.segIndex??0};
+            d.selected=ref.kind===t.kind ? t : {...ref,item,name:item?.name ?? '',segIndex:ref.segIndex??0};
             $('detailPlaceName').textContent=d.title(d.selected);
             if(!this.panel.hidden)this.show(true);
         }
         // 精确取景仅使用引擎已经放置在地面的对象。整个城市型奇观沿用全城的边界。
         bounds(layer: any) {
             const t=this.detail.selected,r=layer.renderer,sk=r?.sk;
-            if(!sk || layer.site.kind!=='city' || t.kind==='city')return null;
+            if(!sk || !t || t.kind==='city')return null;
+            const district = t.kind==='wonder' && LandmarkDistricts.has(t.item?.proto);
+            if(layer.site.kind!=='city' && !(district && layer.site.kind==='wonder'))return null;
             if(t.kind==='natural' && r.treeCenter) {
                 const [cx,cy]=r.treeCenter;
                 return {cx,cy,width:1890,height:1890};
             }
-            if(t.kind==='wonder' && t.item.base!=='city') {
+            if(t.kind==='wonder' && t.item?.base!=='city') {
                 G.TownWonderGrounds.ensurePlacements(r,sk,r.wonderInput);
                 const p=G.TownWonderGrounds.placementOf(r,t.id);
-                if(p)return {cx:p.x,cy:p.y,width:Math.max(135,p.bw*1.8),height:Math.max(135,p.bd*1.8)};
+                if(p)return {cx:p.x,cy:p.y,width:Math.max(135,p.bw*1.8),height:Math.max(135,p.bd*1.8), district};
             }
-            if(t.kind==='work') {
+            if(t.kind==='work' && t.item) {
                 if(t.item.proto==='work-railway' && sk.station)
                     return {cx:sk.station.x,cy:sk.station.y,width:340,height:340};
                 const a=G.TownWonderGrounds.microSpan(sk,t.item.proto);
@@ -78,12 +96,12 @@
                 if(title)return [layer,{kind:'wonder',id:title.id}];
                 if(layer.site.kind==='city') {
                     if(r.treeCenter && near(...r.treeCenter)>545 && near(...r.treeCenter)<820) {
-                        const nat=d.map.d.naturals.find((n: any)=>n.treeCity===layer.site.id);
+                        const nat=(d.map.d.naturals||[]).find((n: any)=>n.treeCity===layer.site.id);
                         if(nat)return [layer,{kind:'natural',id:nat.id}];
                     }
                     const p=r._wonderPlacements?.find((o: any)=>near(o.x,o.y)<=Math.max(9/cam.s,Math.max(o.bw,o.bd)*.55));
                     if(p)return [layer,{kind:'wonder',id:p.w.id}];
-                    for(const w of r.wonderInput.microWorks||[]) {
+                    for(const w of r.wonderInput?.microWorks||[]) {
                         const a=G.TownWonderGrounds.microSpan(sk,w.proto);
                         if(!a)continue;
                         if(w.proto==='work-breakwater') {

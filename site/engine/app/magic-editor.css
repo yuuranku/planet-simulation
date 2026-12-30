@@ -1,5 +1,7 @@
 #blankMagic>summary {padding:14px 0;font-weight:bold;cursor:pointer}
 #stModal:has(.mge) {z-index:1500;background:#080c10c9}
+dialog.mge {padding:0;margin:auto;max-width:none;max-height:none}
+dialog.mge::backdrop {background:transparent}
 .mge {width:min(1450px,96vw);height:min(930px,92vh);display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;border:1px solid #45494e;background:#171a1f;color:#f6f3eb;font-size:14px;line-height:1.55;box-shadow:0 20px 70px #0007;--hot:#ff6208}
 .mge [hidden],.mge-settings [data-magic-species],.mge-settings .q:has([data-magic-species]) {display:none!important}
 .mge>header,.mge>footer,.mge nav,.mge-mode,.mge-caption,.mge-line,.mge label {display:flex;align-items:center;gap:8px}

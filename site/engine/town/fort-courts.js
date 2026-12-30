@@ -3,7 +3,7 @@
   "use strict";
   const {min,max,hypot,ceil,round,abs} = Math;
 
-  function frontage({p,site,fort,blocks,g,clear,insert}) {
+  function frontage({p,site,fort,blocks,g,clear,insert,narrowPass}) {
     const pass = fort.passPlan, gates = fort.gates;
     let count = 0;
     // 沿实测街道作垂线。任一边与道路、已建院或坡岸冲突，都先减少进深再缩短面宽。
@@ -21,7 +21,8 @@
           const u=side>0?l:r,v=side>0?r:l;
           const q=[...at(u,offset),...at(v,offset),...at(v,offset+depth),...at(u,offset+depth)];
           if(!clear(q,outside))continue;
-          const role=outside ? "caravanserai" : ["barracks","yamen","warehouse","stable","granary","kitchen"][count%6];
+          const roles=["barracks","yamen","warehouse","stable","granary","kitchen"];
+          const role=outside ? "caravanserai" : narrowPass && count>=roles.length ? "barracks" : roles[count%roles.length];
           insert(q,role,outside);
           if(!outside)count++;
           return true;
@@ -29,7 +30,23 @@
       }
       return false;
     }
-    if(pass && (pass.compact || !blocks.some(b=>!b.village && fort.inside((b.bbox[0]+b.bbox[2])/2,(b.bbox[1]+b.bbox[3])/2)))) {
+    if(narrowPass) {
+      // 随山势筑成的关堡未必有完整街坊，沿实际道路分院，先排通行主街，再用支巷余地。
+      const lanes=[];
+      for(let e=0;e<g.ea.length;e++) {
+        if(!g.alive[e] || g.ebridge[e])continue;
+        const a=g.ea[e],b=g.eb[e],x=g.x[a],y=g.y[a],dx=g.x[b]-x,dy=g.y[b]-y;
+        const length=hypot(dx,dy);
+        if(length<9 || !fort.inside(x+dx/2,y+dy/2))continue;
+        lanes.push({e,x,y,dx,dy,length});
+      }
+      lanes.sort((a,b)=>g.ecls[a.e]-g.ecls[b.e] || b.length-a.length);
+      for(const {e,x,y,dx,dy,length} of lanes) {
+        const n=max(1,round(length/21)),at=k=>[x+dx*k/n,y+dy*k/n];
+        for(let k=0;k<n;k++)for(const side of [1,-1])place(at(k),at(k+1),side,g.ew[e]/2+1.25,false);
+      }
+      if(!pass)return;
+    } else if(pass && (pass.compact || !blocks.some(b=>!b.village && fort.inside((b.bbox[0]+b.bbox[2])/2,(b.bbox[1]+b.bbox[3])/2)))) {
       const pts=pass.street;
       const order=pts.slice(1).map((_,i)=>i).sort((a,b)=>abs(a+1-pts.length/2)-abs(b+1-pts.length/2));
       for(const i of order) {
@@ -216,7 +233,11 @@
     5:{material:"log",title:"灵林育苗院",kind:"hip",tone:2,ground:"garden"},
     6:{material:"rubble",title:"裂隙避险棚",kind:"hip",tone:4,ground:"terrace"},
     7:{material:"wood",title:"瘴泽净水房",kind:"gable",tone:3,ground:"well"},
-    8:{material:"brickTimber",title:"禁魔驿粮库",kind:"gable",tone:0,ground:"porch"}
+    8:{material:"brickTimber",title:"禁魔驿粮库",kind:"gable",tone:0,ground:"porch"},
+    9:{material:"stone",title:"雾岭晾粮廊",kind:"gable",tone:1,ground:"porch"},
+    10:{material:"brick",title:"沙海井院",kind:"flat",tone:4,ground:"well"},
+    11:{material:"wood",title:"春谷苗圃",kind:"hip",tone:2,ground:"garden"},
+    12:{material:"rubble",title:"雷原避雨廊",kind:"gable",tone:5,ground:"porch"}
   };
   function adapt(blocks,env,labels,roof,subRect) {
     // 关城优先改造仓房，独立堡优先取侧院。保持主楼的轮廓和原有出入口。

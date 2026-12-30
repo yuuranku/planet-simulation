@@ -56,12 +56,16 @@
         };
         const sr = (p: any, y: any) => RC.stateRel(X, p, y), live = (q: any, y: any) => y >= q.born && (q.died === null || q.died === undefined || y < q.died);
         // 年龄：当选时多在四五十岁以上；在位长的当选得早些，免得活过百岁
+        const calRate = H.calendar ? ((H.calendar.yearDays ?? 365.25) * (H.calendar.dayHours ?? 24)) / (365.25 * 24) : 1;
+        const safeRate = Number.isFinite(calRate) && calRate > 0 ? calRate : 1;
         const after = death === null ? (to === null ? 0 : E - to) : Math.max(0, death - stop);
-        const accAge = Math.max(30, Math.min(Math.round(44 + rand() * 26), Math.floor(88 - len - after - rand() * 6)));
-        const birth = mon(from - accAge - rand() * 0.9), ageAt = (y: any) => Math.max(0, Math.floor(y - birth));
+        const rawAccAge = Math.max(30, Math.min(Math.round(44 + rand() * 26), Math.floor(88 - (len + after) * safeRate - rand() * 6)));
+        const accAge = Math.min(rawAccAge, Math.floor(Math.max(0, from) * safeRate));
+        const birth = mon(Math.max(0, from - (accAge + rand() * 0.9) / safeRate));
+        const ageAt = (y: number) => Math.max(0, Math.floor((y - birth) * safeRate));
         const out: any = [], ev = (year: any, kind: any, text: any) => out.push({ year, kind, text });
         // 一、出身：宗座驻地之主，或当年奉本教为国教的某一国
-        const y20 = birth + 20, so = h.seat > 0 ? X.ownerAt(h.seat, from) : -1, c0 = so >= 0 ? X.countryOf(so, from) : -1;
+        const y20 = Math.min(from, birth + 20 / safeRate), so = h.seat > 0 ? X.ownerAt(h.seat, from) : -1, c0 = so >= 0 ? X.countryOf(so, from) : -1;
         const cands: any = [];
         H.polities.forEach((q: any, p: any) => { if (live(q, y20) && sr(p, y20) === f)
             cands.push(p); });
@@ -80,23 +84,26 @@
         // 二、修道与晋升
         const school = d.structure === 'monastic' ? '寺院' : d.structure === 'folk' ? '祠庙' : '修院';
         const mo = () => rand() * 0.9; // 各事落在年内不同的月份，岁数不变
-        const yY = birth + 14 + Math.floor(rand() * 4) + mo();
-        ev(yY, 'youth', `${ageAt(yY)} 岁入${town ? town + '的' : ''}${school}，研习经卷与教规。`);
-        const yV = birth + 19 + Math.floor(rand() * 5) + mo();
-        if (d.celibacy === 'married')
-            ev(yV, 'vow', `${ageAt(yV)} 岁成婚；本教神职者可以成家。`);
-        else
-            ev(yV, 'vow', `${ageAt(yV)} 岁立誓守贞，终身不娶。`);
-        const yO = Math.max(Math.floor(yV - birth) + 1, 22 + Math.floor(rand() * 4)) + birth + mo();
+        const yY = birth + (14 + Math.floor(rand() * 4) + mo()) / safeRate;
+        if (yY < from)
+            ev(yY, 'youth', `${ageAt(yY)} 岁入${town ? town + '的' : ''}${school}，研习经卷与教规。`);
+        const yV = birth + (19 + Math.floor(rand() * 5) + mo()) / safeRate;
+        if (yV < from) {
+            if (d.celibacy === 'married')
+                ev(yV, 'vow', `${ageAt(yV)} 岁成婚；本教神职者可以成家。`);
+            else
+                ev(yV, 'vow', `${ageAt(yV)} 岁立誓守贞，终身不娶。`);
+        }
+        const yO = birth + (Math.max(Math.floor((yV - birth) * safeRate) + 1, 22 + Math.floor(rand() * 4)) + mo()) / safeRate;
         if (yO < from)
             ev(yO, 'ordain', `${ageAt(yO)} 岁受祝圣为${priest}，在${town || '家乡'}一带牧养信众。`);
         const other = () => big.length > 1 ? X.cityName(pick(rand, big)[1], yb) : town;
-        const yB = birth + 33 + Math.floor(rand() * 10) + mo();
-        if (yB < from - 4 && d.structure !== 'folk') {
+        const yB = birth + (33 + Math.floor(rand() * 10) + mo()) / safeRate;
+        if (yB < from - 4 / safeRate && d.structure !== 'folk') {
             const c = other();
             ev(yB, 'bishop', `${ageAt(yB)} 岁升任${c ? c : ''}${bish}。`);
-            const yA = birth + Math.floor(yB - birth) + 4 + Math.floor(rand() * 7) + mo();
-            if (yA < from - 1)
+            const yA = birth + (Math.floor((yB - birth) * safeRate) + 4 + Math.floor(rand() * 7) + mo()) / safeRate;
+            if (yA < from - 1 / safeRate)
                 ev(yA, 'arch', `${ageAt(yA)} 岁晋为${other() || c}${arch}，跻身教会高层。`);
         }
         // 三、当选
@@ -135,7 +142,8 @@
         for (const e of [...church, ...rest])
             ev(e.time, KIND(e), `${ageAt(e.time)} 岁，${X.unpre(e.text)}${react(e)}。`);
         // 任内落成的本教圣所类奇观（1.6.6）
-        const allWonders = (H.wonders || (G.app && G.app.data && G.app.data.wonders) || []);
+        const isSurface = H === G.app?.history;
+        const allWonders = H.wonders || (isSurface ? G.app?.data?.wonders : null) || [];
         const holyWonders = allWonders.filter((w: { base?: string; proto?: string; done?: number | null; now?: string; builder?: { p?: number }; id?: string; name?: string }) =>
             (w.base === 'sanctuary' || w.proto === 'city-temples') &&
             typeof w.done === 'number' && Number.isFinite(w.done) &&

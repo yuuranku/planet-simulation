@@ -11,6 +11,11 @@
         return true;
     }
     const rulingCultureAtPol = (q: any, y: number) => q.settled !== undefined && q.settledCiv !== undefined && q.settledCiv !== -1 && y >= q.settled ? q.settledCiv : q.civ;
+    function charterAtPol(q:{institutions?:{year:number;key:string;elective:boolean}[]},year:number){
+        const log=q.institutions;
+        if(log)for(let i=log.length-1;i>=0;i--)if(log[i].year<=year)return log[i];
+        return null;
+    }
     function cultureRollbackLimit(history: any, year: number, culture: number) {
         let current = -1, since = -Infinity;
         for (let i = 0; i < history.length && history[i] <= year; i += 2) {
@@ -75,7 +80,7 @@
     function buildDynastyHouses(q: any, polities: any, libAt: any, rnd: any, CE: any) {
         q.houses = [];
         const cultureAt = (y: number) => rulingCultureAtPol(q, y), culture = cultureAt(q.born), X = CE.ext(libAt(q, q.born));
-        const S = X.people.surnames, rp = q.parents.find((x: any) => x.kind === 'restore' && q.restoreYear !== undefined && q.restoreYear <= q.born), dp = q.parents.find((x: any) => x.kind === 'dynasty');
+        const S = X.people.surnames, rp = q.parents.find((x: any) => x.kind === 'restore' && q.restoreYear !== undefined && q.restoreYear <= q.born), dp = q.parents.find((x: {kind: string}) => x.kind === 'dynasty');
         const parent = rp && polities[rp.id], prior = parent && datedName(parent.houses || [], q.born), inherited = !!(prior && culture !== -1 && rulingCultureAtPol(parent, Math.min(q.born, parent.died === null ? q.born : parent.died)) !== -1 && libAt(parent, Math.min(q.born, parent.died === null ? q.born : parent.died)).id === libAt(q, q.born).id);
         const other = (old: any, pool: any) => { if (pool.length <= 1)
             return old && pool.includes(old) ? old : pool[0]; const i = pool.indexOf(old); return i < 0 ? pool[Math.floor(rnd() * pool.length)] : pool[(i + 1 + Math.floor(rnd() * (pool.length - 1))) % pool.length]; };
@@ -92,11 +97,14 @@
             }
             for (let t = 0; t < 12 && recent.has(house); t++)
                 house = other(house, S);
+            const prevHouse = dynastyParent.houses?.length ? dynastyParent.houses[dynastyParent.houses.length - 1][1] : null;
+            if (prevHouse && house === prevHouse && S.length > 1)
+                house = other(prevHouse, S);
         }
         if (culture === -1)
             house = '未详';
-        const formatted = (name: any, x: any, c: any) => q.republic ? '' : c === -1 ? '家族未详' : x.house.replace('{s}', name);
-        q.houses.push([q.born, house, inherited ? prior[2] : formatted(house, X, culture), 0, undefined, inherited ? prior[5] : culture, inherited]);
+        const formatted = (name: string, x: any, c: number, year:number) => charterAtPol(q,year)?.key==='republic' ? '' : c === -1 ? '家族未详' : x.house.replace('{s}', name);
+        q.houses.push([q.born, house, inherited ? prior[2] : formatted(house, X, culture,q.born), 0, undefined, inherited ? prior[5] : culture, inherited]);
         const Dy = q.dyn || [];
         for (let i = 0; i < Dy.length; i += 2) {
             const year = Dy[i], civ = cultureAt(year), x = CE.ext(libAt(q, year)), pool = x.people.surnames, recent = new Set(q.houses.slice(-3).map((v: any) => v[1]));
@@ -104,7 +112,7 @@
             for (let t = 0; t < 6 && recent.has(next); t++)
                 next = other(house, pool);
             house = civ === -1 ? '未详' : next;
-            q.houses.push([year, house, formatted(house, x, civ), Dy[i + 1], undefined, civ, false]);
+            q.houses.push([year, house, formatted(house, x, civ,year), Dy[i + 1], undefined, civ, false]);
         }
         q.house = house;
         q.houseName = q.houses[q.houses.length - 1][2];
@@ -117,19 +125,18 @@
             return;
         const HS = q.houses;
         let hk = 0, house = HS[0][1];
-        const years = new Set<any>(q.rulingCulture.map((x: any) => x[0]).filter((y: any) => y >= q.born && y <= end));
-        if (q.settled !== undefined && q.settled >= q.born && q.settled <= end)
-            years.add(q.settled);
-        for (let y = q.born; y <= end; y += 20)
-            years.add(y);
-        let last = '';
-        for (const year of [...years].sort((a: any, b: any) => a - b)) {
-            const k = govKey(q, year), civ = rulingCultureAtPol(q, year), X = CE.ext(libAt(q, year));
-            const label = civ === -1 ? '制度未详' : (X.gov.org && X.gov.org[k]) || k, style = civ === -1 ? null : context.governmentStyle ? context.governmentStyle(q, year, X) : X.gov.style, marker = JSON.stringify([k, label, style]);
-            if (marker !== last) {
-                q.gov.push([G.HistoryDate.ceil(year), label, k, style]);
-                last = marker;
-            }
+        // 文化决定官署称谓，制度决定实权。改制、定居、改用异族官名均记入年表。
+        const years=new Set<number>([q.born]);
+        for(const row of q.rulingCulture)years.add(row[0]);
+        if(q.settled!==undefined)years.add(q.settled);
+        for(const rule of q.institutions??[])years.add(rule.year);
+        for(const year of [...years].sort((a,b)=>a-b)){
+            if(year<q.born||year>end)continue;
+            const key=govKey(q,year), rule=charterAtPol(q,year), X=CE.ext(libAt(q,year));
+            const known=rulingCultureAtPol(q,year)!==-1;
+            const label=known?(X.gov.org?.[key]||key):'制度未详';
+            const style=known?(context.governmentStyle?.(q,year,X)??X.gov.style):null;
+            q.gov.push([G.HistoryDate.ceil(year),label,key,style,rule]);
         }
         const RKEY: any = { clan: 'king', rebel: 'rebel', theo: 'theo', republic: 'republic', vassal: 'vassal', nomad: 'nomad', chief: 'chief', city: 'city', central: 'king', feudal: 'king', empire: 'empire', king: 'king' };
         let y = q.born, idx = 0;
@@ -141,14 +148,22 @@
             while (hk + 1 < HS.length && year >= HS[hk + 1][0])
                 house = HS[++hk][1];
             const k = govKey(q, year), rep = k === 'republic', civ = rulingCultureAtPol(q, year), lib = libAt(q, year), X = CE.ext(lib);
-            const term = !rep && k !== 'rebel' && context.terms?.get(year);
+            // 已由人口模型排定的任期优先，未排定的选举或起义沿用制度任期。
+            const term = context.terms?.get(year);
             let len = term ? term.until - y : rep ? 4 + rnd() * 8 : k === 'rebel' ? 15 + rnd() * 30 : 6 + rnd() * rnd() * 48;
             if (term) term.i = idx;
+            if(!term)for(const change of q.institutions??[])
+                if(change.year>year && (change.key==='republic')!==rep){
+                    len=Math.min(len,change.year-y);
+                    break;
+                }
             // 若叛军转为正式政权，在转正之年开始正常继承。
             if (k === 'rebel' && q.rebelUntil > y && context.terms?.has(q.rebelUntil))
                 len = Math.min(len, q.rebelUntil - y);
             if (hk + 1 < HS.length && y + len > HS[hk + 1][0])
                 len = Math.max(1, HS[hk + 1][0] - y);
+            if (!(len > 0) || !Number.isFinite(len))
+                len = Math.max(1 / 12, end - y > 0 ? end - y : 1);
             let nm: any = CE.personName(lib, rnd, { surname: rep || k === 'rebel' ? undefined : house });
             if (X.regnal !== 'number')
                 for (let t = 0; t < 6 && q.rulers.slice(-8).some((r: any) => r[1].endsWith(nm.given)); t++)
@@ -178,7 +193,7 @@
             q.rulers.push([year, disp.trim(), title, hk, civ, civ === -1 ? '姓名未详' : nm.given]);
             y += len;
             idx++;
-            if (idx > 400 && !context.terms?.size)
+            if (idx > 2000 || (idx > 400 && !context.terms?.size))
                 break;
         }
         if (q.died !== null && q.rulers.length > 1 && q.children.some((c: any) => c.kind === 'conquer')) {
@@ -223,14 +238,14 @@
                 }
                 else if (pk('dynasty')) {
                     const how = q.bornHow || 'dynasty';
-                    acc = how === 'coup' ? 'coup' : how === 'revolution' ? 'revolution' : 'usurp';
+                    acc = how === 'revolution' ? 'revolution' : 'usurp';
                     age = between(30, 55);
                 }
                 else if (pk('split') || pk('secede')) {
                     acc = 'secede';
                     age = between(26, 52);
                 }
-                else if (q.republic) {
+                else if (k==='republic'||charterAtPol(q,y)?.elective) {
                     acc = 'elect';
                     age = between(40, 62);
                 }
@@ -239,7 +254,7 @@
                     age = between(24, 48);
                 }
             }
-            else if (k === 'republic') {
+            else if (k === 'republic'||charterAtPol(q,y)?.elective && k!=='nomad') {
                 acc = 'elect';
                 age = between(42, 66);
             }
@@ -418,8 +433,7 @@
     // 中世纪地方豪强坐大、封建割据，大国难以长久，凝聚力损耗更快、一乱就裂成许多诸侯；近代早期火器、官僚与财政重新集权，小国被兼并。
     // cap 规模上限、reach 投送距离、over 疆域过大之累、coh 每十年的凝聚力漂移、split 分裂与割据的倾向、frag 分裂时裂成几块、att 出兵的积极性
     // wild 向蛮荒（部族之地、无主之地）拓展之力、kin 统一同族邻邦之力、imp 天下帝国（见 imperialStep）的名额是否开放（1 古典帝国、0.5 封建时代偶有再造一统者）
-    // 时代不按年份划定：每个政权看自己都城所处的阶段，同一年里城邦、王国、帝国、封建诸侯可以并存；各阶段的气质叠起来，就是“城邦兴起、拓殖蛮荒 →
-    // 王国统一诸城 → 三四个古典帝国并立 → 帝国从内部瓦解为封建诸侯 → 诸侯重新整合为近代国家”的循环，其间分久必合、合久必分
+    // 取各政权都城所处的阶段。同年可有城邦、王国、帝国与封建诸侯并存，时代倾向不预定各国的演变次序。
     const ERA = [null, null, null,
         { cap: 0.35, reach: 0.8, over: 1.4, coh: 0, split: 1, frag: 1, att: 0.9, wild: 1.7, kin: 1, imp: 0 }, // 城邦时代：一城一国，向蛮荒拓殖
         { cap: 1, reach: 1, over: 1, coh: 0, split: 1, frag: 1, att: 1.05, wild: 1.35, kin: 1.35, imp: 0 }, // 王国时代：统一诸城，建立王国
@@ -446,4 +460,4 @@
     // 人数的说法：编年史里的死者、户口
     const fmtHeadPol = (n: number) => n >= 1e8 ? (n / 1e8).toFixed(n >= 1e9 ? 0 : 1).replace(/\.0$/, '') + ' 亿' : n >= 1e6 ? Math.round(n / 1e4) + ' 万' : n >= 1e4 ? (n / 1e4).toFixed(1).replace(/\.0$/, '') + ' 万' : n >= 1000 ? Math.round(n / 1000) + ' 千' : Math.max(1, Math.round(n / 100)) * 100 + ' 人';
     const toll = (n: number, w: string = '死者') => n >= 1000 ? `，${w}约 ${fmtHeadPol(n)}` : '';
-    function mulberry32Pol(a: number): any { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+    function mulberry32Pol(a: number): () => number { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }

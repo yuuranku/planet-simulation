@@ -57,11 +57,46 @@
             if (isNW(r) && RPol.coast[r] && RPol.weight[r] > 0)
                 nwCoast.push(r);
         // 新大陆航线：现世海运网里连接旧大陆与新大陆的跨洋航线（ow 旧大陆端港区块、nw 新大陆端港区块、km 实际航程）
-        let nwLanes: any = null;
+        const mineralsPol = geoPol && geoSummaryPol
+            ? G.HumanEconomy.strategicResources(geoPol, RPol, opt.fullTerrain.cfg.resourceLibraries, opt.reserved) : null;
+        const seaGraphPol = geoPol?.transport;
+        const seaArcsPol = (from: number, to: number): readonly number[] =>
+            seaGraphPol ? G.Navigation.seaArcs(seaGraphPol, from, to) : [];
+        function landfallValuePol(from: number, to: number): number {
+            if (!geoPol || !geoSummaryPol) return 1;
+            const s = geoSummaryPol, ports = geoPol.ports, port = s.bestPortId[to];
+            const cold = s.coldestMonthT[from] < -3 || !!s.iceMonthMask[from];
+            const harbor = port < 0 ? 0 : ports.score[port] / 255 * (cold && !ports.iceMonthMask[port] ? 1.8 : .5);
+            const ore = mineralsPol?.opportunity(owner[from], to)?.score ?? 0;
+            return 1 + harbor + (cold ? .9 : .45) * ore;
+        }
+        // 有向弧约束真实航道，禁止借单向回程逆渡。无班船的近岸岛隙只许短程小艇登陆。
+        function seaAccessPol(from: number, to: number, year: number, distance: number): number {
+            if (!seaGraphPol || !geoSummaryPol) return 1;
+            const tier = G.Navigation.tierAt(D, from, year);
+            let days = Infinity;
+            const arcs = seaArcsPol(from, to);
+            for (const id of arcs)
+                days = Math.min(days, G.Navigation.sailingDays(seaGraphPol, id, tier, opt.yearDays, geoClimatePol?.openMonths(id)));
+            if (!arcs.length && !seaArcsPol(to, from).length && distance <= SEA_LINK) {
+                const ice = geoSummaryPol.iceMonthMask;
+                if ((ice[from] | ice[to]) !== 4095) days = distance / 35 + 2;
+            }
+            return landfallValuePol(from, to) / (1 + days / 18);
+        }
+        let nwLanes: { ow: number; nw: number; km: number; arc?: number }[] | null = null;
         const nwLaneHeads = () => {
             if (nwLanes)
                 return nwLanes;
             nwLanes = [];
+            if (seaGraphPol) {
+                for (let arc = 0; arc < seaGraphPol.arcCount; arc++) {
+                    const ow = seaGraphPol.fromRegion[arc], nw = seaGraphPol.toRegion[arc];
+                    if (seaGraphPol.mode[arc] >= 4 && !isNW(ow) && isNW(nw))
+                        nwLanes.push({ ow, nw, arc, km: seaGraphPol.distanceKm[arc] });
+                }
+                return nwLanes;
+            }
             for (const ln of h.seaLanes || []) {
                 const a = CPol.cities[ln.sa], b = CPol.cities[ln.sb];
                 if (!a?.r || !b?.r || isNW(a.r) === isNW(b.r))
@@ -85,11 +120,11 @@
         const nwProg = (y: number) => isFinite(nwT0) ? clampPol((y - nwT0) / Math.max(300, E - nwT0), 0, 1) : 0;
         const nwCapAt = (y: number) => !NW_MAX || y < nwT0 ? 0 : Math.max(1, Math.round(NW_MAX * Math.pow(nwProg(y), 1.6))); // 当年新大陆本土政权（含部落联盟）的上限
         const nwSizeAt = (y: number) => Math.max(3, Math.round(nwHab * 0.3 / Math.max(1, NW_MAX) * (0.3 + 0.7 * nwProg(y)))); // 一个本土政权最多领有的区块
-        const nwNatQ = (q: any) => isNW(q.cap) && !q.creole; // 新大陆本土政权（殖民地独立的移民国家另算）
+        const nwNatQ = (q: { cap: number; creole?: boolean }) => isNW(q.cap) && !q.creole; // 新大陆本土政权（殖民地独立的移民国家另算）
         const nwNativeN = () => { let n = 0; for (const id of activeCountryActors.keys())
             if (nwNatQ(PPol[id]))
                 n++; return n; };
-        const inQuota = (q: any) => !isNW(q.cap); // 计入国家名额的：都城在旧大陆的国家
+        const inQuota = (q: { cap: number }) => !isNW(q.cap); // 计入国家名额的：都城在旧大陆的国家
         const nwBlock = (p: number, b: number, y: number) => {
             if (!isNW(b) || owner[b] >= 0)
                 return false;
@@ -105,7 +140,7 @@
             return kmBetween(q.cap, b) > 220 + 1.2 * (y - q.born);
         };
         const rndK = mulberry32Pol((h.seed | 0) + 6161);
-        let colonialAge: any = null;
+        let colonialAge: number | null = null;
         const vuln = new Float32Array(nR + 1);
         for (let r = 1; r <= nR; r++)
             vuln[r] = RPol.weight[r] > 0 ? 0.1 + 0.45 * RPol.arid[r] + 0.25 * RPol.semiArid[r] + (RPol.river[r] >= 3 ? 0.2 : 0) : 0;
@@ -162,15 +197,27 @@
                     PV[pa].children.push(id);
             return id;
         }
-        const bigRegion = (list: any, y: number) => { let b = list[0], bv = -1; for (const r of list) {
-            const v = regionPop(r, y) + RPol.weight[r] * 1e-3;
-            if (v > bv) {
-                bv = v;
-                b = r;
+        function foundingWeightPol(r: number, y: number) {
+            if (!habitable(r)) return 0;
+            const support = 1 - harsh[r] * harsh[r] * 1.9;
+            if (!geoClimatePol) return support;
+            return support * geoClimatePol.founding(r) * mineralsPol.founding(r, stageAtPol(r, y), geoClimatePol.waterStress[r]);
+        }
+        const bigRegion = (list: readonly number[], y: number, founding = false) => {
+            let b = list[0], bv = -1;
+            for (const r of list) {
+                // 诸部初结盟时考察水源与洪泛。普通人口排序与行省整合仍读实际人口。
+                const suitability = founding ? foundingWeightPol(r, y) : 1;
+                const v = regionPop(r, y) * suitability + RPol.weight[r] * 1e-3;
+                if (v > bv) {
+                    bv = v;
+                    b = r;
+                }
             }
-        } return b; };
+            return b;
+        };
         // 同一现今省份也可能包含不相邻区块；按陆路连通分量构造积木。
-        function connectedUnits(regs: any) {
+        function connectedUnits(regs: readonly number[]) {
             const remaining = new Set(regs), byU = new Map(), unit = new Map();
             let id = 0;
             for (const start of regs) {
@@ -192,14 +239,14 @@
             }
             return { byU, uOf: (r: number) => unit.get(r) };
         }
-        function organize(p: number, y: number, quiet: any) {
+        function organize(p: number, y: number, quiet: boolean) {
             const own: number[] = [];
             for (let r = 1; r <= nR; r++)
                 if (owner[r] === p)
                     own.push(r);
             const { byU, uOf } = connectedUnits(own);
             const units = [...byU.keys()].sort((a: any, b: any) => (regionPop(bigRegion(byU.get(b), y), y)) - (regionPop(bigRegion(byU.get(a), y), y)) || a - b);
-            const done = new Set(), ts = TS[Math.max(4, Math.min(8, stageAtPol(PPol[p].cap, y)))];
+            const done = new Set(), ts = TS[Math.max(4, Math.min(8, stageAtPol(PPol[p].cap, y)))] * Math.sqrt(PPol[p].charter.size/100);
             let made = 0;
             for (const u0 of units) {
                 if (done.has(u0))
@@ -233,7 +280,7 @@
             if (made >= 2 && !quiet)
                 ev(y, 'organize', { p, n: made, r: PPol[p].cap });
         }
-        function splitProv(v: number, y: number, minRegs?: any, why?: any) {
+        function splitProv(v: number, y: number, minRegs?: number, why?: any) {
             const X = PV[v], regs: number[] = [];
             for (let r = 1; r <= nR; r++)
                 if (prov[r] === v)

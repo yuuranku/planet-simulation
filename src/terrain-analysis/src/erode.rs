@@ -122,7 +122,7 @@ impl Erode {
             dx = dx * INERTIA - gx * (1.0 - INERTIA);
             dy = dy * INERTIA - gy * (1.0 - INERTIA);
             let len = (dx * dx + dy * dy).sqrt();
-            if len < 1e-12 {
+            if !(len > 1e-12) {
                 break;
             }
             dx /= len;
@@ -138,7 +138,7 @@ impl Erode {
             if px >= w as f64 {
                 px = 0.0;
             }
-            if py < 1.0 || py >= (h - 2) as f64 {
+            if !(py >= 1.0 && py < (h - 2) as f64) {
                 break;
             }
             let nx = px as i64;

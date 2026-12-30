@@ -17,7 +17,7 @@
                 if (acc >= tot * cfg.land)
                     break;
             }
-            return k * 10 - 12000;
+            return Math.max(0, k) * 10 - 12000;
         }
         function adjustSeaLevel() {
             if (outlinePl) {

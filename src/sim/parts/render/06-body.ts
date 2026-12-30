@@ -53,7 +53,7 @@ declare const renderBody: any;
         }
         const rowP = (gy: number, gw: number, gh: number) => sampleRow(gy, HRen, gw, gh);
         const bilinR = (A: any, gx: number, rp: any, gw: number) => sampleGrid(A, gx, WRen, rp, gw);
-        const plateAt = (i: number, o: any) => { const k = PRen.plate[i]; if (k < 0 || !PRen.plates.length) {
+        const plateAt = (i: number, o: number[]) => { const k = plateSourceRen.plate[i]; if (k < 0 || !plateSourceRen.plates.length) {
             o[0] = 216;
             o[1] = 221;
             o[2] = 217;
@@ -232,7 +232,7 @@ declare const renderBody: any;
         // 填平洼地遮罩：推演填平的成块平地（海边 0–2.5 m 的洼地、湖边填到湖面或溢口高度的平台）及其外一圈。
         // 这些平地四周是山，按格网画出来边缘笔直、成方框；显示时让边缘随扭曲场轻度弯曲。离河道一格内不弯，河线始终落在自己的河谷里
         if (!faithful) {
-            const FM = new Float32Array(WRen * HRen), lake = HyRen.lake;
+            const FM = new Uint8Array(WRen * HRen), lake = HyRen.lake;
             for (let y = 1; y < HRen - 1; y++)
                 for (let x = 0; x < WRen; x++) {
                     const i = y * WRen + x, z = elevDRen[i];
@@ -293,7 +293,7 @@ declare const renderBody: any;
                     if (size)
                         size[j * cw + i] = sizes[k];
                 }
-            const depth = lakeDepth(lake, size, cw, ch);
+            const depth = lakeDepth(lake, size, cw, ch, undefined, cw === WRen);
             for (let j = 0; j < height; j++)
                 for (let i = 0; i < width; i++) {
                     target[(top + j) * WRen + ((left + i) % WRen + WRen) % WRen] = depth[(top + j - y0) * cw + (i + 5) % cw];
@@ -394,13 +394,15 @@ declare const renderBody: any;
         // 湖港附近沿用城图的连续湖面。按格索引，只在港区采样，远岸保留世界地形的细节。
         const lakePorts = new Map();
         const cellY = Math.PI * world.cfg.radius / HRen;
-        function setLakePorts(cities: any) {
+        function setLakePorts(cities: readonly { type: string; pop: number; x: number; y: number }[]) {
             lakePorts.clear();
+            // 实测城图已直接使用同一条湖岸，港区无需再向粗格湖面过渡。
+            if (PRen.surveyedLake) return;
             for (const c of cities) {
                 if (c.type !== 'lake-port' || !(c.pop > 0)) continue;
                 const cellX = 2*Math.PI*world.cfg.radius/WRen * Math.max(.05, Math.sin(Math.PI*c.y/HRen));
                 const port = {x:c.x, y:c.y, cellX};
-                for(let j=Math.floor(c.y-30/cellY); j<=c.y+30/cellY; j++)
+                for(let j=Math.max(0, Math.floor(c.y-30/cellY)); j<=Math.min(HRen-1, c.y+30/cellY); j++)
                     for(let i=Math.floor(c.x-30/cellX); i<=c.x+30/cellX; i++) {
                         const k=j*WRen+(i%WRen+WRen)%WRen;
                         if(!lakePorts.has(k)) lakePorts.set(k,[]);
@@ -409,7 +411,8 @@ declare const renderBody: any;
             }
         }
         function portBank(gx: number, gy: number, level: number) {
-            const ports=lakePorts.get(Math.floor(gy)*WRen+(Math.floor(gx)%WRen+WRen)%WRen);
+            const clampedY = Math.max(0, Math.min(HRen - 1, Math.floor(gy)));
+            const ports=lakePorts.get(clampedY*WRen+(Math.floor(gx)%WRen+WRen)%WRen);
             if(!ports)return level;
             let distance2=900;
             for(const p of ports) {

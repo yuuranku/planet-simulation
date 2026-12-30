@@ -2,6 +2,86 @@
 (function (G: any) {
     'use strict';
     const K = ['country', 'province', 'culture', 'language', 'religion'], T: any = { country: 'countries', province: 'provinces', culture: 'cultures', language: 'languages', religion: 'religions' };
+    interface SubjectCountry {
+        constitution?: { id?: string; structure?: string };
+        formLabel?: string;
+        regime?: string;
+        confederation?: boolean;
+        personalUnion?: boolean;
+        isElector?: boolean;
+        vassalKind?: string;
+        protectorate?: { label: string; suffix: string; lord?: number };
+        electorOverride?: boolean;
+        vassalKindOverride?: string;
+        regimeOverride?: string;
+        civ?: number;
+        fromHistory?: number;
+        p?: number;
+    }
+    interface SubjectLink {
+        lord: number;
+        prior?: SubjectCountry;
+        sameLord?: boolean;
+        cultureChanged?: boolean;
+        row?: { liegeOverride?: number; vassalKindOverride?: string; electorOverride?: boolean };
+    }
+    // 现世、手绘、重推均按国家表下标结算。历史政权编号和底稿 ID 在调用处映射。
+    function resolveSubjects(countries: SubjectCountry[], links: SubjectLink[], cultures: { libraryId?: string }[], libraries: { id: string }[]) {
+        const members = new Int32Array(countries.length);
+        const libraryOf = (country: SubjectCountry) => {
+            const id = cultures[country.civ ?? -1]?.libraryId;
+            return libraries.find(l => l.id === id);
+        };
+        for (let i = 0; i < countries.length; i++) {
+            const c = countries[i], { lord, prior, sameLord, row } = links[i];
+            const leader = countries[lord];
+            G.Creation.clearSubject(c);
+            delete c.confederation;
+            delete c.personalUnion;
+            if (!leader) continue;
+            const inherited = sameLord ? prior : undefined;
+            if (row?.vassalKindOverride != null) {
+                if (!G.Creation.SUBJECT_KINDS.includes(row.vassalKindOverride)) throw Error('附庸类型无效，请重新选择');
+                c.vassalKindOverride = row.vassalKindOverride;
+            }
+            const frontier = inherited?.protectorate || (row?.liegeOverride != null && prior?.protectorate);
+            c.vassalKind = c.vassalKindOverride ?? (frontier ? 'protectorate' : inherited?.vassalKind) ?? 'submit';
+            if (c.vassalKind === 'protectorate') {
+                if (inherited?.protectorate && !c.vassalKindOverride && !leader.regimeOverride && !links[lord].cultureChanged)
+                    c.protectorate = inherited.protectorate;
+                else {
+                    const term = G.CultureExt.frontierVassalTerm(libraryOf(leader), leader.constitution);
+                    c.protectorate = { ...inherited?.protectorate, ...term, lord: leader.fromHistory ?? leader.p ?? lord };
+                }
+            }
+            if (!G.AdminSys.canJoinConfederation(c)) continue;
+            members[lord]++;
+            if (row?.electorOverride != null) {
+                if (typeof row.electorOverride !== 'boolean') throw Error('选侯设置无效，请重新选择');
+                c.electorOverride = row.electorOverride;
+            }
+            if (c.electorOverride ?? inherited?.isElector) c.isElector = true;
+        }
+        for (let i = 0; i < countries.length; i++) {
+            const c = countries[i], { lord, prior } = links[i];
+            if (lord >= 0 || !members[i]) continue;
+            const structure = c.constitution?.structure ?? G.Institutions.structureOf(c.constitution?.id);
+            if (structure !== 'confederation' && (c.regimeOverride || !(prior?.confederation || prior?.personalUnion))) continue;
+            if (members[i] >= 4) c.confederation = true;
+            else c.personalUnion = true;
+        }
+        countries.forEach((c, i) => {
+            const { lord, prior } = links[i];
+            if (!countries[lord]?.confederation) delete c.isElector;
+            // 原有政体名可能含旧宗主授予的称谓。尊重手定制度和解除附庸时已还原的政体。
+            if (c.regimeOverride || c.protectorate === prior?.protectorate) return;
+            if (c.protectorate)
+                c.formLabel = G.AdminSys.subjectLabel('protectorate') + ' · ' + c.protectorate.label;
+            else if (prior?.protectorate && c.formLabel === prior.formLabel)
+                c.formLabel = c.constitution ? G.Institutions.localizedLabel(c.constitution, libraryOf(c)).label
+                    : G.AdminSys.regimeName(c.regime);
+        });
+    }
     // Assemble the present directly from all five full-resolution editor layers.
     function fromDraft(world: any, input: any, geography: any) {
         const { W, H, N, era, admin, cellKm } = geography, absent = new Int16Array(N).fill(-1), P = world.P;
@@ -59,7 +139,12 @@
             tables[k] = list.map((e, i) => { if (!Number.isInteger(e.id) || e.id < 0 || map.has(e.id))
                 throw Error('人文条目标识无效'); map.set(e.id, i); const j = indices[i] = previousIndex(prior, e), src = j >= 0 ? prior[j] : null; const { id, sourceIndex, sourceCreation, src: source, ...props } = e; return Object.assign({}, src || {}, props, { creation: sourceCreation ?? id, baseIndex: Number.isInteger(sourceIndex) && sourceIndex >= 0 ? sourceIndex : null }); });
         }
-        const owners = tables.culture.map((c: any) => G.HumanRules.cultureSpecies(old.speciesLibraries, c));
+        const canUse = G.HumanRules.cultureAccess(world.cfg);
+        const owners = tables.culture.map((c: { species: string; name: string; libraryId?: string }) => {
+            if (c.libraryId && !canUse(c.libraryId, c.species))
+                throw Error('文明「' + c.name + '」不能使用其他种族的专属文化，请重新选择。');
+            return G.HumanRules.cultureSpecies(old.speciesLibraries, c);
+        });
         if (tables.religion.length) {
             const libraries = G.ReligionLibrary.selected(world.cfg);
             tables.religion.forEach((row: any, i: any) => {
@@ -77,13 +162,14 @@
         for (const k of K) {
             const L = H.layers[k], F = fine[k] = new Int16Array(N), m = maps[k], oldF = old[k + 'F'];
             for (let i = 0; i < N; i++) {
-                let id = L[i];
+                if (!H.land[i]) {
+                    F[i] = (oldF && oldF[i] < -1) ? oldF[i] : -2;
+                    continue;
+                }
+                const id = L[i];
                 if (id >= 0 && !m.has(id))
                     throw Error('人文图层引用了不存在的条目');
-                if (!H.land[i])
-                    F[i] = (oldF && oldF[i] < -1) ? oldF[i] : -2;
-                else
-                    F[i] = id < 0 ? id : m.get(id);
+                F[i] = id < 0 ? id : m.get(id);
             }
             coarse[k] = new Int16Array(vW * vH);
         }
@@ -104,19 +190,24 @@
         const oldToNew: any = {};
         for (const k of K) {
             const prior = old[T[k]] || [], map = oldToNew[k] = new Int32Array(prior.length).fill(-1);
-            input[T[k]].forEach((_e: any, i: any) => { const j = previous[k][i]; if (j >= 0)
+            input[T[k]].forEach((_e: unknown, i: number) => { const j = previous[k][i]; if (j >= 0)
                 map[j] = i; });
         }
         const oldCountryToNew = oldToNew.country;
         const base = world.historyCv || old;
+        // 自然推演的影响力图用粗格与渐变着色。进入编辑时投影到细格，不代表整层都被手绘过。
+        const influence = ['culture', 'language', 'religion'].filter(k => !world.authoredGeography &&
+            base[k] && !base[k + 'F'] &&
+            base[T[k]].every((_: unknown, i: number) => tables[k][i]?.baseIndex === i));
+        const projected = G.Borders.projectLayers(base, H.land, P.W, influence);
         const bySource: any = {};
         for (const {layer} of G.Creation.COUNTRY_LINKS) {
             const ids = bySource[layer] = new Map();
-            input[T[layer]].forEach((e: any,i: any)=>{ if (Number.isInteger(e.sourceIndex)) ids.set(e.sourceIndex,i); });
+            input[T[layer]].forEach((e: { sourceIndex?: number }, i: number) => { if (Number.isInteger(e.sourceIndex)) ids.set(e.sourceIndex, i); });
         }
         const baseCountryToNew = bySource.country;
         let territoryChanged = !old.countryF;
-        const affectedCountries: any = new Set();
+        const affectedCountries = new Set<number>();
         if (old.countryF)
             for (let f = 0; f < N; f++) {
                 const k = old.countryF[f], expected = k >= 0 ? oldCountryToNew[k] : k, actual = fine.country[f];
@@ -149,7 +240,10 @@
             G.AdminSys.applyRegime(c, original, e, world.cfg);
             for (const {layer,field,current,selected,label} of G.Creation.COUNTRY_LINKS) {
                 const origin = original?.[current] ?? original?.[field];
-                const inherited = bySource[layer].get(origin) ?? maps[layer].get(e[current]) ?? -1;
+                // 重推后，原先的附庸可能已独立。已匹配到历史国家时，不能再补回旧草稿的自动宗主。
+                // 无历史来源的手绘国家沿用草稿关系，手动指定的宗主仍由下方覆盖。
+                const inherited = bySource[layer].get(origin) ??
+                    (field === 'liege' && original ? -1 : maps[layer].get(e[current]) ?? -1);
                 delete c[selected];
                 delete c[current];
                 c[field] = inherited;
@@ -162,16 +256,23 @@
             }
             c.culture = c.civ;
             if (c.liege < 0) delete c.liege;
-            if (affectedCountries.has(i)) delete c.gradCell;
-            if (old.countries[previous.country[i]] && e.name !== old.countries[previous.country[i]].name) {
-                c.nameOverride = e.name;
+            if (!c.regimeOverride && c.form === 'vassal' && !(c.liege >= 0)) {
+                const baseReg = c.regime && c.regime !== 'vassal' ? c.regime : 'monarchy';
+                c.form = baseReg === 'republic' ? 'republic' : baseReg === 'theo' ? 'theocracy' : baseReg === 'nomad' ? 'nomadic' : baseReg === 'city' ? 'cityRepublic' : baseReg === 'chief' ? 'chiefdom' : 'monarchy';
+                c.formLabel = G.AdminSys.regimeName(baseReg);
             }
-            if (!c.short || (old.countries[previous.country[i]] && e.name !== old.countries[previous.country[i]].name)) {
+            if (affectedCountries.has(i)) delete c.gradCell;
+            const last = old.countries[previous.country[i]];
+            const renamed = last && e.name !== last.name;
+            if (e.nameOverride === e.name || (renamed && !last.protectorate && e.name !== original?.name))
+                c.nameOverride = e.name;
+            else delete c.nameOverride;
+            if (!c.short || renamed) {
                 c.short = e.name.replace(/(王国|帝国|公国|联邦|共和国|汗国|王朝|城邦)$/, '') || e.name;
                 c.bare = c.short;
             }
             if (c.allies)
-                c.allies = c.allies.map((j: any) => oldToNew.country[j]).filter((j: any) => j >= 0);
+                c.allies = c.allies.map((j: number) => oldToNew.country[j]).filter((j: number) => j >= 0);
             c.capital = -1;
             c.cities = 0;
             if (territoryChanged) {
@@ -183,8 +284,26 @@
                 c.pop = c.pop || 0;
             }
         }
-        if (G.Creation.liegeCycle(countries.map((e: any,id: any)=>({id,currentLiege:e.liege}))) != null)
+        if (G.Creation.liegeCycle(countries.map((e: { liege?: number }, id: number) => ({ id, currentLiege: e.liege }))) != null)
             throw Error('宗主国不能形成循环，请检查国家关系');
+        const links = countries.map((c: { liege?: number; civ: number }, i: number) => {
+            const row = input.countries[i], prior = base.countries[row.sourceIndex];
+            const cultureChanged = tables.culture[c.civ]?.libraryId !== base.cultures[prior?.civ]?.libraryId;
+            return { lord: c.liege ?? -1, prior, row, cultureChanged, sameLord: c.liege === baseCountryToNew.get(prior?.liege) };
+        });
+        resolveSubjects(countries, links, tables.culture, base.hist?.LIBS ?? G.NameGen.libraries(world.cfg));
+        // 所有宗主的文明和制度均已落定。只改现世显示，不把建制后缀写回底稿或早年的国号。
+        for (let i = 0; i < countries.length; i++) {
+            const c = countries[i], { prior } = links[i], last = old.countries[previous.country[i]];
+            if (c.nameOverride || !(c.protectorate || prior?.protectorate || last?.protectorate)) continue;
+            if (c.protectorate && c.protectorate === prior?.protectorate && c.name === prior.name) continue;
+            const stem = G.Creation.frontierStem(c.name, prior?.short ?? last?.short);
+            if (c.protectorate) c.name = G.AdminSys.frontierName(stem, { kind: 'protectorate', protectorate: c.protectorate });
+            else if (prior && !prior.protectorate) c.name = prior.name;
+            else if (c.name === prior?.name || c.name === last?.name) c.name = stem;
+            c.short = stem;
+            c.bare = G.CultureExt.bareName(stem);
+        }
         for (let i = 0; i < provinces.length; i++) {
             const p = provinces[i], e = input.provinces[i];
             p.country = maps.country.get(e.country);
@@ -196,7 +315,7 @@
             throw Error('人文底稿缺少城市表');
         // Preserve each original affiliation until that city's underlying fine layer is actually edited.
         const remap = (k: any, v: any) => v >= 0 ? (oldToNew[k][v] ?? -1) : -1;
-        const oldAt = (k: any, f: any) => { const a = old[k + 'F']; if (a)
+        const oldAt = (k: string, f: number) => { const a = old[k + 'F'] || projected[k]; if (a)
             return a[f]; const x = f % P.W, y = (f / P.W) | 0; return old[k]?.[(y >> 1) * vW + (x >> 1)] ?? -1; };
         function labelsAt(src: any, f: any) {
             const labels: any = {};
@@ -251,9 +370,11 @@
             const submerged = history && history.P.elev[f] > 0 && !history.Hy.lake[f];
             const labels = H.land[f] ? (samePosition(src, x, y) ? labelsAt(src, f) : { country: fine.country[f], prov: fine.province[f], civ: fine.culture[f], lang: fine.language[f], rel: fine.religion[f] }) : submerged ? labelsAt(src, -1) : cityLabels(src, fx, fy);
             const pop = e.pop ?? src?.pop, type = e.type ?? src?.type;
-            if (e.pop != null && (!Number.isSafeInteger(pop) || pop < 0))
-                throw Error('城市「' + e.name + '」的人口必须是非负整数');
-            return Object.assign({}, src || {}, labels, { x, y, name: e.name, tier: size, pop, type, creation: e.sourceCreation ?? e.id, baseIndex: Number.isInteger(e.sourceIndex) && e.sourceIndex >= 0 ? e.sourceIndex : null, capital: undefined, seat: undefined });
+            if (e.pop != null && (!Number.isSafeInteger(pop) || pop < 0 || pop > 1_000_000_000))
+                throw Error('城市「' + e.name + '」的人口必须是 0 至 10 亿之间的整数');
+            const grade = !world.authoredGeography && Number.isFinite(pop)
+                ? { populationTier: G.HistoryAdministration.populationTier(pop) } : {};
+            return Object.assign({}, src || {}, labels, grade, { x, y, name: e.name, tier: size, pop, type, creation: e.sourceCreation ?? e.id, baseIndex: Number.isInteger(e.sourceIndex) && e.sourceIndex >= 0 ? e.sourceIndex : null, capital: undefined, seat: undefined });
         });
         // Resolve missing historical labels for a nominated seat on its own land.
         input.provinces.forEach((e: any, p: any) => {
@@ -347,13 +468,26 @@
             if (Array.isArray(nt.holy)) nextNt.holy = nt.holy.map((hItem: any) => hItem && hItem.rel != null && hItem.rel >= 0 ? { ...hItem, rel: remapRel(hItem.rel) } : hItem).filter((hItem: any) => !hItem || hItem.rel == null || hItem.rel >= 0);
             return nextNt;
         }) : old.naturals;
-        const heritage = old.heritage ? old.heritage.map((he: any) => {
+        const heritage = old.heritage ? old.heritage.map((he: { city?: number; mergedCity?: number; rel?: number; [k: string]: unknown } | null) => {
             if (!he) return he;
-            const nextHe: any = { ...he };
-            if (he.city != null && he.city >= 0) nextHe.city = remapCity(he.city);
-            if (he.rel != null && he.rel >= 0) nextHe.rel = remapRel(he.rel);
+            const nextHe = { ...he };
+            if (typeof he.city === 'number' && he.city >= 0) nextHe.city = remapCity(he.city);
+            if (typeof he.mergedCity === 'number' && he.mergedCity >= 0) nextHe.mergedCity = remapCity(he.mergedCity);
+            if (typeof he.rel === 'number' && he.rel >= 0) nextHe.rel = remapRel(he.rel);
             return nextHe;
         }) : old.heritage;
+        const forts = Array.isArray(old.forts) ? old.forts.map((ft: { statusLog?: unknown[]; [k: string]: unknown } | null) => {
+            if (!ft || !Array.isArray(ft.statusLog)) return ft;
+            return {
+                ...ft,
+                statusLog: ft.statusLog.map((row: unknown) => {
+                    if (!Array.isArray(row) || row.length < 4 || typeof row[3] !== 'number' || row[3] < 0) return row;
+                    const nextRow = row.slice();
+                    nextRow[3] = remapCity(row[3]);
+                    return nextRow;
+                })
+            };
+        }) : old.forts;
         const oldRailLinks = Array.isArray(old.railLinks) ? old.railLinks : null;
         const oldRailLines = (old.roads && Array.isArray(old.roads.rail)) ? old.roads.rail : [];
         let railLinks = old.railLinks;
@@ -370,8 +504,11 @@
             railLinks = nextLinks;
             remappedRailLines = nextLines;
         }
-        cities.forEach((c: any) => { if (c.country >= 0 && c.tier !== 'site')
-            countries[c.country].cities++; });
+        // 有历史的世界沿用推演统计门槛。镇的地图符号会在居民流失后保留。
+        for (const city of cities) {
+            if (city.country >= 0 && city.tier !== 'site' && (world.authoredGeography || city.pop >= G.HistoryAdministration.minTownPopulation))
+                countries[city.country].cities++;
+        }
         if (!Array.isArray(input.roads) || !Array.isArray(input.waterways))
             throw Error('人文底稿缺少完整道路与水路');
         const roads: any = { trunk: [], regional: [], local: [], sea: [], seaTrunk: [], rail: remappedRailLines, river: (old.roads && old.roads.river) || [], riverTrunk: (old.roads && old.roads.riverTrunk) || [] };
@@ -406,9 +543,31 @@
         const changedRoads = ['trunk', 'regional', 'local', 'sea', 'seaTrunk'].some(k => !sameLines(roads[k], old.roads?.[k] || []));
         const stats = Object.assign({}, old.stats, { countries: countries.length, looseCountries: countries.filter((c: any) => c.gradKm).length, provinces: provinces.length, settlements: cities.length });
         const Cv = Object.assign({}, old, { countries, provinces, cultures: tables.culture, languages: tables.language, religions: tables.religion, cities, stats,
-            wonders, works, naturals, heritage, ...(railLinks !== undefined ? { railLinks } : {}),
+            wonders, works, naturals, heritage, forts, ...(railLinks !== undefined ? { railLinks } : {}),
             country: coarse.country, province: coarse.province, culture: coarse.culture, language: coarse.language, religion: coarse.religion,
             countryF: fine.country, provinceF: fine.province, cultureF: fine.culture, languageF: fine.language, religionF: fine.religion, roads, roadSources, bridges: changedRoads ? [] : old.bridges, nominal: Int16Array.from(coarse.country) });
+        // 只为实际手绘的细格记录覆盖范围。保留原始海岸采样和未改动的影响力渐变。
+        delete Cv.influenceEdits;
+        for (const k of influence) {
+            const layer = fine[k], original = projected[k];
+            let mask: Uint8Array | undefined;
+            Cv[k] = base[k];
+            for (let f = 0; f < N; f++) {
+                if (!H.land[f] || layer[f] === original[f]) continue;
+                if (!mask) {
+                    mask = new Uint8Array(N);
+                    (Cv.influenceEdits ||= {})[k] = mask;
+                    Cv[k] = base[k].slice();
+                }
+                mask[f] = 1;
+                const cell = (Math.floor(f / P.W) >> 1) * vW + ((f % P.W) >> 1);
+                Cv[k][cell] = coarse[k][cell];
+            }
+            if (!mask) delete Cv[k + 'F'];
+            for (const [j, row] of tables[k].entries()) {
+                if (input[T[k]][j].color) row.colorIsDisplay = true;
+            }
+        }
         // History and its original simulation data are intentionally shared and never modified.
         // 完全自定义地图没有历史人口账本，按手工文明显示创始种族。
         if (world.authoredGeography) {
@@ -467,10 +626,17 @@
         } else {
             const slices = rural.map(() => new Map()), area = new Float64Array(cv.countries.length);
             const R = base.hist.R;
+            const hasBaseCountryF = !!base.countryF;
             for (let y=0; y<H; y++) {
                 const km = 2*Math.PI*R*R/W * (Math.cos(Math.PI*y/H) - Math.cos(Math.PI*(y+1)/H));
+                const cy = y >> 1;
                 for (let x=0; x<W; x++) {
-                    const f = y*W+x, old = base.countryF[f], next = cv.countryF[f];
+                    const f = y*W+x;
+                    const ci = cy * base.W + (x >> 1);
+                    const old = hasBaseCountryF
+                        ? base.countryF[f]
+                        : (base.land && !base.land[ci] ? -2 : (base.country ? base.country[ci] : -2));
+                    const next = cv.countryF[f];
                     if (next >= 0) area[next] += km;
                     if (old < -1) continue;
                     const from = old < 0 ? unclaimed : old, dest = next < 0 ? cv.countries.length : next;
@@ -478,7 +644,7 @@
                     let piece = pieces.get(dest);
                     if (!piece) pieces.set(dest, piece = { dest, km:0, weight:0 });
                     piece.km += km;
-                    piece.weight += km * base.popDensity[(y>>1)*base.W+(x>>1)];
+                    piece.weight += km * base.popDensity[ci];
                 }
             }
             // 无主区单列；每个原属国独立按最大余数法分配整数，未改界的国账不参与全局缩放。
@@ -530,5 +696,5 @@
         }
     }
 
-    G.CreationCurrent = { prepare, fromDraft, exportRoads, reconcile };
+    G.CreationCurrent = { prepare, fromDraft, exportRoads, reconcile, resolveSubjects };
 })(typeof self !== 'undefined' ? self : this);

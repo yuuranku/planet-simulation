@@ -1,6 +1,16 @@
   // 星球推演 · 城市生成器源码/src/render.js
 // 注入脚本提供的全局（institution-art.ts 以 globalThis 定义 TownCivicArt）
 declare const TownCivicArt: any;
+interface Window {
+  TownNaturalGrounds: {
+    drawCityTerrain(c: CanvasRenderingContext2D, sites: TownGeoGrounds, scale: number): void;
+  };
+  TownWorkGrounds: {
+    drawCityWorks(c: CanvasRenderingContext2D, sites: TownGeoGrounds, scale: number): void;
+    drawFishingDecks(c: CanvasRenderingContext2D, docks: readonly { kind: string; poly: Float32Array }[],
+      geo: TownGeography, month: number, water: Path2D | null, scale: number): void;
+  };
+}
   var PAL: Record<string, { stone: string[]; wood: string[] }> = {
     west: { stone: ["#b4573e", "#a64b36", "#bf664b", "#9a4b3b", "#b96d4f", "#8e4b3d"], wood: ["#9b7c56", "#8b6b49", "#a98b60", "#7e6348", "#b6745a", "#a2593f"] },
     east: { stone: ["#6f757a", "#60676d", "#7c8287", "#666c71", "#565d63", "#858b90"], wood: ["#5e6367", "#6f6b63", "#50555a", "#7b7369", "#8a5a44", "#676c6f"] },
@@ -96,7 +106,8 @@ declare const TownCivicArt: any;
     bgrid = new Grid(160);
     culture = "west";
     wood = false;
-    declare palette: any;
+    declare palette: string[] | null;
+    month = 3;
     declare fortInk: any;
     declare shadeImg: HTMLCanvasElement | null;
     declare groundArt: any;
@@ -116,6 +127,10 @@ declare const TownCivicArt: any;
       this.culture = (sk.params && sk.params.axes || sk.axes).culture;
       this.palette = sk.params && Array.isArray(sk.params.palette) && sk.params.palette.length >= 6 ? sk.params.palette.slice(0, 6) : null;
       this.wood = (sk.params && sk.params.axes || sk.axes).material === "wood";
+      if (sk.landscape.geo) {
+        const colors = this.palette || PAL[this.culture][this.wood ? "wood" : "stone"];
+        this.palette = townRockPalette(sk.landscape.geo, sk.axes.material, colors);
+      }
       this.fortInk = fortMaterialInk(sk.axes.material, this.culture);
       const im = sk.terrainImage, cv = document.createElement("canvas");
       cv.width = im.w;
@@ -1041,6 +1056,10 @@ declare const TownCivicArt: any;
         c.lineWidth = Math.max(P2.creekW[i], 0.9 * px);
         c.stroke(pp);
       });
+      if (sk.geoGrounds) {
+        self.TownNaturalGrounds.drawCityTerrain(c, sk.geoGrounds, s);
+        self.TownWorkGrounds.drawCityWorks(c, sk.geoGrounds, s);
+      }
       for (const joint of P2.bridgeJoints) {
         const stone3 = sk.params.bridgeKind === "stone";
         c.beginPath();
@@ -1101,6 +1120,9 @@ declare const TownCivicArt: any;
         c.lineCap = "round";
       }
       paintHarbor(c, P2.docks, s);
+      if (sk.geoGrounds && sk.landscape.geo.port) {
+        self.TownWorkGrounds.drawFishingDecks(c, sk.docks, sk.landscape.geo, this.month, P2.openWater, s);
+      }
       drawMooredFleet(c, sk.boats, s, P2.moorings);
       if (sk.lights && sk.lights.length) {
         for (let i = 0; i < sk.lights.length; i += 2) {

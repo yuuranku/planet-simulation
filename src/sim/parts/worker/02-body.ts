@@ -1,6 +1,6 @@
     function weatherVectors(K: any, P: any, Hy: any) {
       const { cW, cH } = K, f = P.W / cW;
-      const winds = K.U.map((U: any, s: number) => { const a: number[] = []; for (let y = 3; y < cH; y += 7)
+      const winds = K.U.map((U: ArrayLike<number>, s: number) => { const a: number[] = []; for (let y = 3; y < cH; y += 7)
           for (let x = 3; x < cW; x += 7) {
               const i = y * cW + x;
               a.push((x + 0.5) * f, (y + 0.5) * f, U[i], K.V[s][i]);
@@ -44,15 +44,26 @@
             });
         });
     }
-    function topicZones(P: any, Cl: any, Hy: any, Cv: any, riverNames: any, Z: any, push: any, geographyOnly: boolean = false, cfg: any = null, soloSoil: any) {
+    type ZoneFieldsWor = Record<'land' | 'ice' | 'species' | 'culture' | 'dejure' | 'dejureRoot' | 'language' |
+        'religion' | 'country' | 'gov' | 'populationDensitySmoothed' | 'popDensity' | 'agri' | 'hab', ArrayLike<number>> & {
+        W: number; H: number; countries: readonly unknown[];
+        stats: { populationDensityBreaks: number[]; populationDensityUniform: boolean };
+    };
+    type ZoneLabelsWor = Partial<Record<'species' | 'culture' | 'dejure' | 'dejureRoot' | 'language' |
+        'religion' | 'system' | 'govern' | 'pop' | 'agri' | 'habit' | 'veg' | 'koppen' | 'soil' | 'biome' | 'basin',
+        ReturnType<typeof zoneLabels>>>;
+    function topicZones(P: GeoInput['P'], Cl: GeoInput['Cl'] & Record<'veg' | 'koppen' | 'biome', ArrayLike<number>>,
+        Hy: GeoInput['Hy'] & { basinId: ArrayLike<number>; rivers: { stems?: { r: number[] }[]; offs: ArrayLike<number>; pts: ArrayLike<number> } },
+        Cv: ZoneFieldsWor, riverNames: { stem?: number }[], Z: ZoneLabelsWor,
+        push: (fn: () => void) => void, geographyOnly: boolean, cfg: GeoConfig, soloSoil: unknown, Geo: GeoWorldData) {
         const cw = Cv.W, ch = Cv.H, N = cw * ch, FW = P.W, land = Cv.land, ice = Cv.ice;
-        const full = (A: any, none: any) => { const o = new Int16Array(N); for (let y = 0; y < ch; y++)
+        const full = (A: ArrayLike<number>, none: number) => { const o = new Int16Array(N); for (let y = 0; y < ch; y++)
             for (let x = 0; x < cw; x++) {
                 const v = A[(2 * y) * FW + 2 * x];
                 o[y * cw + x] = v === none || !land[y * cw + x] ? -1 : v;
             } return o; };
-        const blur = (F: any) => blurPopulationGrid(F, cw, ch);
-        const binned = (F: any, th: number[], mask: (i: number) => boolean) => { const B = blur(F), o = new Int16Array(N); for (let i = 0; i < N; i++) {
+        const blur = (F: ArrayLike<number>) => blurPopulationGrid(F, cw, ch);
+        const binned = (F: ArrayLike<number>, th: number[], mask: (i: number) => boolean) => { const B = blur(F), o = new Int16Array(N); for (let i = 0; i < N; i++) {
             if (!mask(i)) {
                 o[i] = -1;
                 continue;
@@ -62,10 +73,10 @@
                 c++;
             o[i] = c;
         } return o; };
-        const cat = (A: any) => { const o = new Int16Array(N); for (let i = 0; i < N; i++)
+        const cat = (A: ArrayLike<number>) => { const o = new Int16Array(N); for (let i = 0; i < N; i++)
             o[i] = land[i] && A[i] >= 0 ? A[i] : -1; return o; };
         const MIN = Math.max(6, Math.round(N / 90000));
-        const dry = (i: number) => land[i] && !ice[i]; // 干燥掩码：pop/agri/habit/veg 注记只落在无冰陆地上
+        const dry = (i: number) => !!land[i] && !ice[i]; // 干燥掩码：pop/agri/habit/veg 注记只落在无冰陆地上
         // 每类注记一个任务：与其它覆盖层一起分块推进，避免一次性算完阻塞瓦片渲染
         if (!geographyOnly) {
             push(() => { Z.species = zoneLabels(cat(Cv.species), cw, ch, MIN, 160); });
@@ -78,7 +89,7 @@
             push(() => { Z.religion = zoneLabels(cat(Cv.religion), cw, ch, MIN, 160); });
             push(() => {
                 if (GWor.AdminSys) {
-                    const ord = GWor.AdminSys.ORDER, sysOf = Cv.countries.map((k: any) => ord.indexOf(GWor.AdminSys.mapClass(k))), o = new Int16Array(N);
+                    const ord = GWor.AdminSys.ORDER, sysOf = Cv.countries.map(k => ord.indexOf(GWor.AdminSys.mapClass(k))), o = new Int16Array(N);
                     for (let i = 0; i < N; i++) {
                         const k = Cv.country[i];
                         o[i] = k >= 0 ? sysOf[k] : -1;
@@ -116,11 +127,11 @@
             for (let x = 0; x < cw; x++)
                 v[y * cw + x] = Cl.veg[(2 * y) * FW + 2 * x] / 255; Z.veg = zoneLabels(binned(v, [0.25, 0.5, 0.75], dry), cw, ch, MIN * 2, 160); });
         push(() => { Z.koppen = zoneLabels(full(Cl.koppen, 255), cw, ch, MIN, 200); });
-        push(() => { Z.soil = zoneLabels(full(GWor.Soil.of({ P, Cl, Hy, cfg, soloSoil }).type, 255), cw, ch, MIN, 200); });
+        push(() => { Z.soil = zoneLabels(full(GWor.Soil.of({ P, Cl, Hy, cfg, soloSoil, Geo }).type, 255), cw, ch, MIN, 200); });
         push(() => { Z.biome = zoneLabels(full(Cl.biome, 255), cw, ch, MIN, 200); });
         push(() => {
-            const bas = full(Hy.basinId, 0), named: Map<any, any> = new Map(), RV = Hy.rivers;
-            (riverNames || []).forEach((rn: any, ri: number) => {
+            const bas = full(Hy.basinId, 0), named = new Map<number, number>(), RV = Hy.rivers;
+            (riverNames || []).forEach((rn, ri) => {
                 const st = RV.stems && rn.stem !== undefined ? RV.stems[rn.stem] : null;
                 if (!st)
                     return;
@@ -132,7 +143,7 @@
             for (let i = 0; i < N; i++)
                 if (bas[i] >= 0 && !named.has(bas[i]))
                     bas[i] = -1;
-            Z.basin = zoneLabels(bas, cw, ch, MIN, 160).map((z: any) => Object.assign(z, { ri: named.get(z.c) }));
+            Z.basin = zoneLabels(bas, cw, ch, MIN, 160).map(z => Object.assign(z, { ri: named.get(z.c) }));
         });
     }
     // Hydrology keeps one overlapping flow cell on both sides of a longitude split.
@@ -223,7 +234,7 @@
                 continue;
             for (const r of reaches) {
                 const head = raw.offs[r + 1] - line.length / 2;
-                if (head < raw.offs[r] || !line.every((v: any, i: number) => raw.pts[(head + (i >> 1)) * 7 + (i % 2)] === v))
+                if (head < raw.offs[r] || !line.every((v: number, i: number) => raw.pts[(head + (i >> 1)) * 7 + (i % 2)] === v))
                     continue;
                 const first = view.offs[r], stop = view.offs[r + 1], pts = view.pts;
                 let next = first, projected: number[] = [];
@@ -495,8 +506,14 @@
         return joinRiverWraps({ ...R, pts: Float32Array.from(out), cells: Int32Array.from(cells), offs: Int32Array.from(no) }, Hy.riverWraps, W);
     }
     const SALT: Record<string, number> = { t: 0x51ed27, c: 0x2c9277, w: 0x6a09e6, s: 0x3c6ef3, d: 0x1f83d9, h: 0x5be0cd };
-    function stageConfig(cfg: any, k: any) {
-        const roll = cfg.rolls?.[k];
+    interface StageConfigWor extends GeoConfig {
+        rolls?: Record<string, number>;
+        tempBias: number;
+        moisture: number;
+        riverEdits?: readonly unknown[] | null;
+    }
+    function stageConfig(cfg: StageConfigWor, k: string) {
+        const roll = cfg.rolls?.[k] ?? 0;
         if (!(roll > 0))
             return cfg;
         const o = { ...cfg, seed: ((cfg.seed | 0) + Math.imul(roll | 0, 0x9e3779b1) + SALT[k]) | 0 };
@@ -508,52 +525,77 @@
         return o;
     }
     // The world builder and the editor use the same present-day human geography.
-    function simulateHumanHistory(P: any, Cl: any, Hy: any, cfg: any, progress: (text: string, value: number) => void, creation: any, M: any) {
+    interface HistoryDraftWor {
+        W: number; H: number;
+        layers: Partial<Record<'country' | 'province' | 'culture' | 'language', Int16Array>>;
+        human: { land: Uint8Array; layers: { country: Int16Array } };
+        countries?: { id: number; name: string }[];
+        provinces?: { id: number; name: string; country: number }[];
+        cultures: { origin?: [number, number] }[];
+        languages: { origin?: [number, number] }[];
+        cities?: { x: number; y: number; sourceIndex?: number; sourceCreation?: number }[];
+        cityAnchors?: HistoryDraftWor['cities'];
+    }
+    function simulateHumanHistory(...args: Parameters<typeof runHumanHistory>) {
+        const [P, , Hy] = args;
+        return GWor.NavigationOverland.withTerrain(P, Hy, () => runHumanHistory(...args));
+    }
+    function runHumanHistory(P: GeoInput['P'], Cl: GeoInput['Cl'], Hy: GeoInput['Hy'], cfg: StageConfigWor,
+        progress: (text: string, value: number) => void, creation: HistoryDraftWor | null, M: GeoInput['M'],
+        nature?: { K: GeoInput['K']; Geo: GeoWorldData }) {
         const scale = creation ? (P.W / 2) / creation.W : 1;
-        const sites = (rows: any) => rows?.map((c: any) => ({ ...c, x: c.x * scale, y: c.y * scale,
+        const sites = (rows: HistoryDraftWor['cities']) => rows?.map(c => ({ ...c, x: c.x * scale, y: c.y * scale,
             existing: Number.isInteger(c.sourceIndex) || Number.isInteger(c.sourceCreation) }));
         const fixedCities = sites(creation?.cities), preserveCities = sites(creation?.cityAnchors);
+        const liveLand = creation?.layers.country && !creation.layers.province && creation.countries?.length && P.elev
+            ? Uint8Array.from(P.elev, (z, i) => +(z > 0 && !Hy.lake?.[i]))
+            : creation?.human?.land;
         const countryDraft = creation?.layers.country && !creation.layers.province && creation.countries?.length
-            ? { countries: creation.countries.map((c: any) => ({ creation: c.id, name: c.name })),
-                land: creation.human.land, country: creation.human.layers.country, cities: fixedCities || [] } : null;
-        const district = (k: any) => {
+            ? { countries: creation.countries.map(c => ({ creation: c.id, name: c.name })),
+                land: liveLand || creation.human.land, country: creation.human.layers.country, cities: fixedCities || [] } : null;
+        const district = (k: 'culture' | 'language') => {
             if (!creation?.layers[k])
                 return null;
             const W = P.W / 2, H = P.H / 2, src = creation.layers[k];
-            const layer = creation.W === W && creation.H === H ? src : Int16Array.from({ length: W * H }, (_, i) => src[Math.floor((Math.floor(i / W) + 0.5) * creation.H / H) * creation.W + Math.floor((i % W + 0.5) * creation.W / W)]);
-            const rows = creation[GWor.Creation.TABLE[k]].map((r: any) => r.origin ? { ...r, origin: [r.origin[0] * scale, r.origin[1] * scale] } : r);
+            const { W: sw, H: sh } = creation;
+            const layer = sw === W && sh === H ? src : Int16Array.from({ length: W * H }, (_, i) =>
+                src[Math.floor((Math.floor(i / W) + 0.5) * sh / H) * sw + Math.floor((i % W + 0.5) * sw / W)]);
+            const rows = (k === 'culture' ? creation.cultures : creation.languages).map(r => r.origin ? { ...r, origin: [r.origin[0] * scale, r.origin[1] * scale] } : r);
             return { rows, layer };
         };
         const culture = district('culture'), language = district('language');
-        const { generatedProvinces, ...Cv } = GWor.Society.run(P, Cl, Hy, stageConfig(cfg, 's'), progress, { M, transportCities: fixedCities, preserveCities, countryDraft,
+        const { generatedProvinces, ...Cv } = GWor.Society.run(P, Cl, Hy, stageConfig(cfg, 's'), progress, { M, K: nature?.K, Geo: nature?.Geo, transportCities: fixedCities, preserveCities, countryDraft,
             draftCultures: culture && { cultures: culture.rows, layer: culture.layer }, siteRegions: { language } });
-        if (generatedProvinces) {
+        if (generatedProvinces && creation) {
             const plan = generatedProvinces;
-            const provinces = plan.provinces.map((p: any, id: number) => ({ id, name: p.name, country: plan.countries[p.country].creation }));
+            const provinces = plan.provinces.map((p: { name: string; country: number }, id: number) => ({ id, name: p.name, country: plan.countries[p.country].creation }));
             creation = { ...creation, provinces, layers: { ...creation.layers, province: plan.province } };
         }
         // 世界创作底稿：玩家确认的人文设定替换人文推演的同名结果，作为历史推演的初始依据（未设置的图层照常自动生成）
-        let cfgH = cfg;
+        let cfgH = { ...cfg, geoV: cfg.geoV === 2 ? 2 : 1 };
         if (creation && GWor.CreationBridge) {
             progress('人文 · 载入创作设定', 0.958);
             const rep = GWor.CreationBridge.society({ P, Cl, Hy, Cv, cfg }, creation);
             if (rep.layers.includes('country'))
-                cfgH = Object.assign({}, cfg, { countries: Math.max(1, Cv.countries.length) });
+                cfgH = Object.assign({}, cfgH, { countries: Math.max(1, Cv.countries.length) });
         }
-        if (Cv.hist && cfg.rolls?.h > 0) {
+        const historyRoll = cfg.rolls?.['h'] ?? 0;
+        if (Cv.hist && historyRoll > 0) {
             const h0 = Cv.hist.seed;
-            Cv.hist.seedDawn = (h0 + Math.imul(cfg.rolls?.h | 0, 0x9e3779b1) + SALT['d']) | 0;
-            Cv.hist.seed = (h0 + Math.imul(cfg.rolls?.h | 0, 0x9e3779b1) + SALT['h']) | 0;
+            Cv.hist.seedDawn = (h0 + Math.imul(historyRoll | 0, 0x9e3779b1) + SALT['d']) | 0;
+            Cv.hist.seed = (h0 + Math.imul(historyRoll | 0, 0x9e3779b1) + SALT['h']) | 0;
         } // 历史重摇：文明兴起的先后与列国兴亡一起换
         // 历史与现在互为因果：从文明之初自由推演到现在，终局写回现在的地图（国家、省份、文化、宗教、国界省界）
-        const Hc = GWor.History.core({ P, Hy, Cl, Cv, M, cfg: cfgH }, progress);
+        const historical = { P, Hy, Cl, Cv, M, K: nature?.K, Geo: nature?.Geo, cfg: cfgH };
+        const Hc = GWor.History.core(historical, progress);
+        if (nature && historical.Geo) nature.Geo = historical.Geo;
         if (creation && GWor.CreationBridge) {
             progress('历史 · 对账到玩家确认的现在', 0.975);
             GWor.CreationBridge.reconcile({ P, Hy, Cl, Cv, M, cfg: cfgH }, Hc, creation);
         }
         progress('历史 · 写入当代疆域与聚落', 0.976);
         // 单图重摇统一在 finish 中执行，先留出可恢复的初始奇观。
-        GWor.HistoryApply.apply({ P, Hy, Cl, Cv, M, cfg: { ...cfgH, soloRolls: {} } }, Hc);
+        GWor.HistoryApply.apply({ P, Hy, Cl, Cv, M, Geo: historical.Geo, cfg: { ...cfgH, soloRolls: {} } }, Hc);
         if (creation && GWor.CreationBridge)
             GWor.CreationBridge.afterApply({ P, Hy, Cl, Cv, M, cfg: cfgH }, creation);
         if (GWor.HistoryDejure && Hc.dejure)
@@ -566,12 +608,21 @@
         const xOf = (lon: number) => (lon + 180) / 360 * P.W, yOf = (lat: number) => (90 - lat) / 180 * P.H;
         P.plate = plate;
         P.plates = survey.plates;
-        P.bSegs = survey.segments.map((values: any) => Float32Array.from(values, (value: number, i: number) => i % 2 ? yOf(value) : xOf(value)));
+        P.bSegs = survey.segments.map((values: ArrayLike<number>) => Float32Array.from(values, (value: number, i: number) => i % 2 ? yOf(value) : xOf(value)));
         P.bMarks = Float32Array.from(survey.marks, (value: number, i: number) => i % 6 === 0 ? xOf(value) : i % 6 === 1 ? yOf(value) : value);
         P.terrainImport.geology = 'surveyed';
-        return survey.plates.map((plate: any) => ({ ...plate, x: xOf(plate.lon), y: yOf(plate.lat) }));
+        return survey.plates.map((plate: {lon: number; lat: number}) => ({ ...plate, x: xOf(plate.lon), y: yOf(plate.lat) }));
     }
-    function applyEarthRivers(P: any, Hy: any, geo: any, radius: number) {
+    function applyEarthRivers(
+        P: { W: number; H: number; elev: ArrayLike<number> },
+        Hy: {
+            lake: ArrayLike<number>; q: Float32Array; filled: ArrayLike<number>; annualOnly: boolean;
+            rivers: GeoHydroChannels; mouths: number[]; riverWraps: number[]; riverMeltShare: Float32Array;
+            referenceDischarge: Float32Array[] | null; referenceSnow: Float32Array | null;
+        },
+        geo: { rivers: { name?: string; tier: number; line: ArrayLike<number> }[] },
+        radius: number
+    ) {
         const { W, H } = P;
         const xOf = (lon: number) => (lon + 180) / 360 * W, yOf = (lat: number) => (90 - lat) / 180 * H;
         const wrap = (x: number) => (x % W + W) % W;
@@ -596,8 +647,11 @@
             });
             return best;
         };
-        const pts: number[] = [], cells: number[] = [], offs = [0], tiers: any[] = [], stems: any[] = [], outlets: number[] = [], ends: number[] = [], mouths: number[] = [], names: any[] = [];
-        const seasonal = Hy.referenceDischarge;
+        const pts: number[] = [], cells: number[] = [], offs = [0], tiers: number[] = [], outlets: number[] = [], ends: number[] = [], mouths: number[] = [];
+        const stems: GeoHydroStem[] = [], names: { name: string; tier: number; stem: number; km: number; x: number; y: number }[] = [];
+        const seasonal = Hy.referenceDischarge, snow = Hy.referenceSnow;
+        if (!seasonal || !snow) throw Error('缺少地球实测河网的物理径流场');
+        const riverMeltShare = new Float32Array(geo.rivers.length);
         const cellKm = 2 * Math.PI * radius / W;
         for (const { name, tier, line } of geo.rivers) {
             const end = line.length - 2;
@@ -609,7 +663,7 @@
                 ? firstOutlet === 1 : qStart > qEnd * 1.6 || (qEnd <= qStart * 1.6 && gradient > 10);
             const start = reverse ? end : 0, stop = reverse ? 0 : end, step = reverse ? -2 : 2;
             const outlet = reverse ? firstOutlet : lastOutlet;
-            let x = xOf(line[start]), y = yOf(line[start + 1]), km = 0, discharge = 0;
+            let x = xOf(line[start]), y = yOf(line[start + 1]), km = 0, discharge = 0, peak = 0;
             for (let i = start; ; i += step) {
                 const xx = xOf(line[i]), yy = yOf(line[i + 1]), dx = (xx - x + 1.5 * W) % W - W / 2;
                 km += Math.hypot(dx * Math.cos(line[i + 1] * Math.PI / 180), yy - y) * cellKm;
@@ -617,9 +671,14 @@
                 y = Math.max(0, Math.min(H - 0.001, yy));
                 const cell = cellAt(x, y), flowCell = flowAt(cell, i === stop ? outlet : 0);
                 discharge = Hy.q[flowCell];
+                // 实测河道格和采样汇流格可能不同，分子分母始终取同一 flowCell。
+                if (discharge > peak) {
+                    peak = discharge;
+                    riverMeltShare[tiers.length] = Math.min(1, Math.max(0, snow[flowCell] / discharge));
+                }
                 pts.push(x, y, discharge);
                 for (let season = 0; season < 4; season++)
-                    pts.push(seasonal[season][flowCell]);
+                    pts.push(Hy.annualOnly ? discharge : seasonal[season][flowCell]);
                 cells.push(cell);
                 if (i === stop) break;
             }
@@ -639,6 +698,8 @@
             tiers: Uint8Array.from(tiers), stems, outlets: Int32Array.from(outlets), ends: Uint8Array.from(ends), fixedMouths: null };
         Hy.mouths = mouths;
         Hy.riverWraps = [];
+        Hy.riverMeltShare = riverMeltShare;
+        Hy.referenceSnow = null;
         Hy.referenceDischarge = null;
         return names;
     }
@@ -675,11 +736,12 @@
         if (mode==='rare') {
             const rng=GWor.Noise.mulberry32(seed ^ 0x3f231ef2);
             if (rng() > .28*cfg.magic.intensity) return;
-            mode=rng()<.5 ? 'tree' : 'ring';
+            const available: string[] = GWor.DataNaturals.ancientKinds;
+            mode=available[Math.floor(rng()*available.length)];
         }
         if(mode==='none')return;
         const mixed=mode==='mixed', multi=mixed || mode==='custom';
-        const kinds: any=mixed ? GWor.DataNaturals.ancientKinds.slice() :
+        const kinds: string[]=mixed ? GWor.DataNaturals.ancientKinds.slice() :
             mode==='custom' ? GWor.DataNaturals.ancientKinds.filter((k: any)=>cfg.magic.ancientKinds.includes(k)) :
             mode==='both' ? ['ring','tree'] : [mode];
         const features: any={}, footprints: any[]=[];
@@ -702,7 +764,7 @@
                 [kinds[i],kinds[j]]=[kinds[j],kinds[i]];
             }
         }
-        const selected: any[]=[];
+        const selected: string[]=[];
         for (const kind of kinds) {
             selected.push(kind);
             const sea=kind==='ring' || kind==='basin';
@@ -717,7 +779,7 @@
                 }
                 return true;
             } : null;
-            const input=multi ? {...cfg,magic:{...cfg.magic,ancient:kind}} : cfg;
+            const input=multi || cfg.magic.ancient==='rare' ? {...cfg,magic:{...cfg.magic,ancient:kind}} : cfg;
             let shape: any;
             if (kind==='tree') shape=GWor.WorldTree.build(P,input,seed^0x4b916b6f,features.ring,free);
             else if (sea) shape=GWor.AncientSea.build(P,input,seed^(multi && kind==='basin'?0x37ebf721:0x3e4862ab),free);

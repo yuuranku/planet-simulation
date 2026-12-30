@@ -239,10 +239,15 @@ test("WorldStore: init 阻塞迟到关闭、广播独立计数、前序失败后
             return r;
         },
     };
-    const ctx5a = makeCtx({
-        indexedDB: idb5a,
-        BuiltinEarth: { record: { key: "builtin-earth", name: "地球", builtin: true }, matches: (k) => k === "builtin-earth", newSeed: () => 1, state: (s) => ({ seed: s }) },
+    const builtinEarth = (seed) => ({
+        record: { key: "builtin-earth", name: "地球", builtin: true },
+        matches: (k) => k === "builtin-earth",
+        newSeed: () => seed,
+        needsSurvey: () => false,
+        survey: (s) => s,
+        state: (s) => ({ seed: s }),
     });
+    const ctx5a = makeCtx({ indexedDB: idb5a, BuiltinEarth: builtinEarth(1) });
     loadScripts(ctx5a, ["site/engine/app/world-store.js"]);
     const p1 = ctx5a.WorldStore.init();
     reqs[0].onblocked();
@@ -325,7 +330,7 @@ test("WorldStore: init 阻塞迟到关闭、广播独立计数、前序失败后
         const c = makeCtx({
             indexedDB: idb5b,
             BroadcastChannel: FakeBroadcastChannel,
-            BuiltinEarth: { record: { key: "builtin-earth", name: "地球", builtin: true }, matches: (k) => k === "builtin-earth", newSeed: () => 9, state: (s) => ({ seed: s }) },
+            BuiltinEarth: builtinEarth(9),
         });
         loadScripts(c, ["site/engine/app/world-store.js"]);
         return c.WorldStore;

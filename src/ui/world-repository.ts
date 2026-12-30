@@ -57,12 +57,14 @@ interface NativeKVListItem {
 }
 
 interface NativeSwitchBrowserState {
-    unreadable?: boolean;
     worlds?: RepoRecord[];
     earth?: RepoRecord | null;
+    earthPrevious?: RepoRecord | null;
     earthSeed?: number | null;
     earthReference?: Blob | null;
 }
+
+type NativeSwitchSource = NativeSwitchBrowserState | (() => Promise<NativeSwitchBrowserState>);
 
 interface NativeSwitchCounts {
     worlds: number;
@@ -110,14 +112,18 @@ interface WorldRepositoryApi {
     planDeletion(records: RepoRecord[], target: RepoRecord, links?: Record<string, string>): RepoDeletionPlan;
     mirrorRecords(records: RepoRecord[], source?: string): Promise<number>;
     migrateLegacy(records: RepoRecord[]): Promise<{ worlds: number; assets: number; photos: number; cityLayouts: number; drafts: number }>;
-    ensureNativePrimary(browserState?: NativeSwitchBrowserState): Promise<NativeSwitchResult>;
+    ensureNativePrimary(source?: NativeSwitchSource): Promise<NativeSwitchResult>;
     executeDeletion(plan: RepoDeletionPlan): Promise<void>;
+    removeDraftIndex(id: string): void;
+    hasPendingDeletions(): Promise<boolean>;
     resumeDeletions(records: RepoRecord[], links: Record<string,string>): Promise<number>;
     collectOrphans(records: RepoRecord[], draftLinks?: Record<string, string>): Promise<{ contents: string[]; photos: string[]; drafts: string[] }>;
     estimateValueBytes(value: unknown): number;
     scanOrphans(records: RepoRecord[], draftLinks?: Record<string, string>): Promise<RepoOrphanReport>;
     purgeOrphans(records: RepoRecord[], draftLinks?: Record<string, string>): Promise<RepoOrphanPurgeResult>;
     crawlDatabases(): Promise<string[]>;
+    bindSnapshotWorker(worker: Worker): void;
+    unbindSnapshotWorker(worker: Worker | null | undefined): void;
     detectNative(): Promise<boolean>;
     nativePutBlob(hash: string, body: Blob): Promise<boolean>;
     nativeGetBlob(hash: string): Promise<Blob | null>;
@@ -129,12 +135,15 @@ interface WorldRepositoryApi {
     nativeDeleteKV(store: string, key: string): Promise<boolean>;
     nativeListKV(store: string): Promise<string[]>;
     nativeListKVWithValues(store: string): Promise<NativeKVListItem[]>;
+    nativeDeleteWorldFolder(worldId: string): Promise<boolean>;
+    isNativeV2Layout(): Promise<boolean>;
     cityWorldIdForKey(worldKey: string): string;
     listCityLayouts(worldId: string): Promise<{ worldId: string; cityId: string; record: unknown }[]>;
     putCityLayouts(items: { worldId: string; cityId: string; record: unknown }[]): Promise<number>;
     assertWritable(): Promise<void>;
     captureDirectory(): Promise<void>;
     strictNativeKV(store:string,key:string):Promise<string|null>;
+    readNativeFields(store: 'meta' | 'world-store', keys: readonly string[]): Promise<(string | null)[]>;
     pendingLayout(key:string):boolean;
     withStorageLease<T>(run: () => Promise<T>): Promise<T>;
     withNativeInitLock<T>(run: () => Promise<T>): Promise<T>;
@@ -165,6 +174,7 @@ interface WorldRepositoryScope {
     crypto?: Crypto;
     btoa?: (data: string) => string;
     atob?: (data: string) => string;
+    addEventListener?: Window['addEventListener'];
     AndroidWorldData?: unknown;
     WorldStore?: { isNative?():boolean; openDb(name: string, version: number, store: string): Promise<IDBDatabase> };
     WorldAssets?: { get(hash: string): Promise<Blob> };
@@ -434,11 +444,30 @@ interface WorldRepositoryScope {
         return ids;
     }
 
+    // 草稿正文、首页目录和世界关联必须一起移除。调用方在世界写锁内删除正文后调用。
+    function removeDraftIndex(id: string) {
+        const storage = G.localStorage;
+        if (!storage) return;
+        const catalogKey = 'planet-creation-list-v1', linksKey = 'planet-creation-world-drafts-v1';
+        const catalog: unknown = JSON.parse(storage.getItem(catalogKey) || '[]');
+        const links: unknown = JSON.parse(storage.getItem(linksKey) || '{}');
+        if (!Array.isArray(catalog) || !isRecord(links)) throw Error('本机草稿目录或关联无效');
+        const rest = catalog.filter(item => isRecord(item) ? item['id'] !== id : item !== id);
+        if (rest.length !== catalog.length) storage.setItem(catalogKey, JSON.stringify(rest));
+        const linked = Object.keys(links).filter(key => links[key] === id);
+        if (linked.length) {
+            for (const key of linked) delete links[key];
+            storage.setItem(linksKey, JSON.stringify(links));
+        }
+    }
+
     function collectSnapshotBlobHashes(raw: string): string[] {
         const out: string[] = [];
         try {
             const parsed: unknown = JSON.parse(raw);
             if (!isRecord(parsed)) return out;
+            // V2 快照自存于所属世界的 snapshot.pack，不占用全局 shared 内容块。
+            if (parsed['version'] === 2) return out;
             if (typeof parsed['bodyHash'] === 'string' && HASH_RE.test(parsed['bodyHash'])) out.push(parsed['bodyHash']);
             if (Array.isArray(parsed['packed'])) {
                 for (const item of parsed['packed']) {
@@ -480,7 +509,7 @@ interface WorldRepositoryScope {
         return null;
     }
 
-    async function putRecordRows(records: RepoRecord[]): Promise<number> {
+    async function putRecordRows(records: RepoRecord[], native: boolean): Promise<number> {
         const index = buildEntityIndex(records);
         const entities: [string, RepoEntityRow][] = [];
         const versions: [string, RepoVersionRow][] = [];
@@ -495,15 +524,16 @@ interface WorldRepositoryScope {
                 }]);
             }
         }
-        if (await detectNative()) {
+        if (native) {
+            await assertWritable();
             for (const [wid, row] of entities) {
                 if (!await nativePutKV('entities', wid, JSON.stringify(row))) {
-                    console.warn('[WorldRepository] 原生实体账本写入失败：', wid);
+                    throw new Error('原生实体账本写入失败：' + wid);
                 }
             }
             for (const [identity, row] of versions) {
                 if (!await nativePutKV('versions', identity, JSON.stringify(row))) {
-                    console.warn('[WorldRepository] 原生版本账本写入失败：', identity);
+                    throw new Error('原生版本账本写入失败：' + identity);
                 }
             }
             if (G.indexedDB) {
@@ -557,32 +587,36 @@ interface WorldRepositoryScope {
         });
     }
 
-    async function readLegacyEntries(name: string, storeName: string, keys: string[]): Promise<Map<string, unknown>> {
+    async function readLegacyEntries(name: string, storeName: string, keys: string[], strict = false): Promise<Map<string, unknown>> {
         const out = new Map<string, unknown>();
         if (!keys.length || !G.indexedDB) return out;
-        const db = await openExistingLegacyDb(name);
+        const db = await openExistingLegacyDb(name, strict);
         if (!db) return out;
         try {
             if (!db.objectStoreNames.contains(storeName)) return out;
             const store = db.transaction(storeName, 'readonly').objectStore(storeName);
-            const values = await Promise.all(keys.map(k => req(store.get(k)).catch(() => undefined)));
+            const values = await Promise.all(keys.map(k => {
+                const read = req(store.get(k));
+                return strict ? read : read.catch(() => undefined);
+            }));
             keys.forEach((key, i) => {
                 if (values[i] !== undefined) out.set(key, values[i]);
             });
             return out;
-        } catch {
+        } catch (error) {
+            if (strict) throw error;
             return out;
         } finally { db.close(); }
     }
 
-    async function mirrorMissingAssets(records: RepoRecord[]): Promise<number> {
+    async function mirrorMissingAssets(records: RepoRecord[], native: boolean): Promise<number> {
         const needed = new Set<string>();
         for (const rec of records) {
             for (const h of collectAssetHashes(rec)) needed.add(h);
         }
         if (!needed.size) return 0;
-        const nativeActive = await detectNative();
-        if (nativeActive) {
+        await assertWritable();
+        if (native) {
             const existingNative = new Set(await nativeListBlobs());
             const missingNative = [...needed].filter(h => !existingNative.has(h));
             if (!missingNative.length) return 0;
@@ -620,10 +654,11 @@ interface WorldRepositoryScope {
     }
 
     async function mirrorRecords(records: RepoRecord[], source = 'mirror'): Promise<number> {
-        const now = await putRecordRows(records);
-        await mirrorMissingAssets(records);
+        const native = await primaryBackend() !== 'none';
+        const now = await putRecordRows(records, native);
+        await mirrorMissingAssets(records, native);
         const metaRow = { source, at: now, worlds: records.length };
-        if (await detectNative()) {
+        if (native) {
             if (!await nativePutKV('meta', 'last-mirror', JSON.stringify(metaRow))) {
                 console.warn('[WorldRepository] 原生镜像时间戳写入失败');
             }
@@ -653,7 +688,8 @@ interface WorldRepositoryScope {
     async function migrateLegacy(records: RepoRecord[]): Promise<{ worlds: number; assets: number; photos: number; cityLayouts: number; drafts: number }> {
         const done = await getOne('meta', MIGRATION_KEY);
         if (done) return { worlds: records.length, assets: 0, photos: 0, cityLayouts: 0, drafts: 0 };
-        await putRecordRows(records);
+        // 这里只建 IndexedDB 的统一仓库。原生账本由 ensureNativePrimary 在独占锁内增量写入和核验。
+        await putRecordRows(records, false);
         const existingContents = new Set((await getAllKeys('contents')).map(String));
         const assetDb = await readLegacyDb('planet-world-assets-1.4.3', 'assets');
         if (assetDb.size) {
@@ -729,7 +765,7 @@ interface WorldRepositoryScope {
         const db = await (G.WorldStore?.openDb('planet-world-snapshots-v1', 1, 'snapshots').catch(() => null) ?? Promise.resolve(null));
         if (!db) return;
         const keys = await req(db.transaction('snapshots', 'readonly').objectStore('snapshots').getAllKeys()) as string[];
-        const doomed = keys.filter(k => typeof k === 'string' && (k === identity || k.startsWith(identity + '|')));
+        const doomed = keys.filter(k => typeof k === 'string' && (k === identity || k.startsWith(identity + '|') || (identity === 'earth-personal' && k.startsWith('1703r9:'))));
         if (!doomed.length) return;
         await new Promise<void>((resolve, reject) => {
             const transaction = db.transaction('snapshots', 'readwrite');
@@ -742,22 +778,51 @@ interface WorldRepositoryScope {
     }
 
     // Cleanup may only infer absence from an intact inventory. Browsing remains best effort.
-    async function referenceRows(store: 'snapshots' | 'drafts' | 'versions') {
+    async function referenceRows(store: 'snapshots' | 'drafts') {
         const rows = await nativeListKVWithValues(store, true);
         for (const { key, value } of rows) {
             const row: unknown = JSON.parse(value);
             const hash = (v: unknown) => typeof v === 'string' && HASH_RE.test(v);
+            const chunkRef = (v: unknown) => isRecord(v) &&
+                typeof v['offset'] === 'number' && v['offset'] >= 0 &&
+                typeof v['length'] === 'number' && v['length'] > 0 &&
+                hash(v['hash']);
+            const validSnapshot = (r: Record<string, unknown>) => {
+                if (r['version'] === 2) {
+                    return hash(r['bundleHash']) && chunkRef(r['body']) &&
+                        Array.isArray(r['packed']) &&
+                        r['packed'].every((item: unknown) => chunkRef(item) && typeof (item as Record<string, unknown>)['type'] === 'string') &&
+                        isRecord(r['archives']) &&
+                        Object.values(r['archives']).every(items => Array.isArray(items) && items.every(chunkRef));
+                }
+                return hash(r['bodyHash']) &&
+                    (r['packed'] === undefined || (Array.isArray(r['packed']) &&
+                        r['packed'].every((item: unknown) => isRecord(item) && hash(item['hash'])))) &&
+                    (r['archives'] === undefined || (isRecord(r['archives']) &&
+                        Object.values(r['archives']).every(items => Array.isArray(items) && items.every(hash))));
+            };
             if (!isRecord(row) ||
-                (store === 'snapshots' && (!hash(row['bodyHash']) ||
-                    (row['packed'] !== undefined && (!Array.isArray(row['packed']) ||
-                        !row['packed'].every((item: unknown) => isRecord(item) && hash(item['hash'])))) ||
-                    (row['archives'] !== undefined && (!isRecord(row['archives']) ||
-                        !Object.values(row['archives']).every(items => Array.isArray(items) && items.every(hash)))))) ||
-                (store === 'drafts' && !hash(row['hash'])) ||
-                (store === 'versions' && (!Array.isArray(row['assets']) || !row['assets'].every(hash))))
+                (store === 'snapshots' && !validSnapshot(row)) ||
+                (store === 'drafts' && !hash(row['hash'])))
                 throw Error('无法核实资源引用，已停止清理：' + store + '/' + key);
         }
         return rows;
+    }
+
+    // 版本行还含完整世界记录。每行只解析一次，校验后仅保留清理所需的编号。
+    async function collectVersionReferences(assets: Set<string>, photos?: Set<string>, drafts?: Set<string>) {
+        const ids = (v: unknown): v is string[] => Array.isArray(v) && v.every(id => typeof id === 'string' && id.length > 0);
+        for (const { key, value } of await nativeListKVWithValues('versions', true)) {
+            const row: unknown = JSON.parse(value);
+            if (!isRecord(row) || !ids(row['assets']) || !row['assets'].every(hash => HASH_RE.test(hash)) ||
+                (row['photos'] !== undefined && !ids(row['photos'])) ||
+                (row['drafts'] !== undefined && !ids(row['drafts']))) {
+                throw Error('无法核实资源引用，已停止清理：versions/' + key);
+            }
+            for (const hash of row['assets']) assets.add(hash);
+            if (photos) for (const id of row['photos'] ?? []) photos.add(id);
+            if (drafts) for (const id of row['drafts'] ?? []) drafts.add(id);
+        }
     }
 
     async function collectNativeProtectedBlobs(excludeSnapKeys?: Set<string>, excludeDraftIds?: Set<string>): Promise<Set<string>> {
@@ -765,6 +830,34 @@ interface WorldRepositoryScope {
         const earthRef = await strictNativeKV('world-store', 'earth-reference-hash');
         if (earthRef !== null && !HASH_RE.test(earthRef)) throw Error('地球档案引用无效，已停止清理');
         if (earthRef) keep.add(earthRef);
+        const worldsRaw = await strictNativeKV('world-store', 'worlds');
+        if (worldsRaw !== null) {
+            let parsedWorlds: unknown;
+            try { parsedWorlds = JSON.parse(worldsRaw); }
+            catch { throw Error('世界清单损坏，已停止清理'); }
+            if (!Array.isArray(parsedWorlds)) throw Error('世界清单格式无效，已停止清理');
+            for (const rec of parsedWorlds) {
+                if (isRecord(rec)) {
+                    for (const h of collectAssetHashes(rec as RepoRecord)) keep.add(h);
+                }
+            }
+        }
+        const earthRaw = await strictNativeKV('world-store', 'earth-world');
+        if (earthRaw !== null) {
+            let parsedEarth: unknown;
+            try { parsedEarth = JSON.parse(earthRaw); }
+            catch { throw Error('个人地球记录损坏，已停止清理'); }
+            if (!isRecord(parsedEarth)) throw Error('个人地球记录格式无效，已停止清理');
+            for (const h of collectAssetHashes(parsedEarth as RepoRecord)) keep.add(h);
+        }
+        const earthPrevRaw = await strictNativeKV('world-store', 'earth-previous');
+        if (earthPrevRaw !== null) {
+            let parsedPrev: unknown;
+            try { parsedPrev = JSON.parse(earthPrevRaw); }
+            catch { throw Error('历史地球备份记录损坏，已停止清理'); }
+            if (!isRecord(parsedPrev)) throw Error('历史地球备份格式无效，已停止清理');
+            for (const h of collectAssetHashes(parsedPrev as RepoRecord)) keep.add(h);
+        }
         const snapItems = await referenceRows('snapshots');
         for (const item of snapItems) {
             if (excludeSnapKeys && excludeSnapKeys.has(item.key)) continue;
@@ -776,22 +869,13 @@ interface WorldRepositoryScope {
             const hash = collectDraftHashFromJson(item.value);
             if (hash) keep.add(hash);
         }
-        const versionItems = await referenceRows('versions');
-        for (const item of versionItems) {
-            try {
-                const parsed: unknown = JSON.parse(item.value);
-                if (isRecord(parsed) && Array.isArray(parsed['assets'])) {
-                    for (const hash of parsed['assets']) {
-                        if (typeof hash === 'string' && HASH_RE.test(hash)) keep.add(hash);
-                    }
-                }
-            } catch { /* 跳过损坏版本行 */ }
-        }
+        await collectVersionReferences(keep);
         return keep;
     }
 
     async function executeDeletion(plan: RepoDeletionPlan): Promise<void> {
-        const nativeActive = await detectNative();
+        await assertWritable();
+        const nativeActive = await primaryBackend() !== 'none';
         const deletionRow: RepoDeletionRow = { plan, at: Date.now(), phase: 'started' };
         let allOk = true;
         const mark = (ok: boolean): void => { if (!ok) allOk = false; };
@@ -824,12 +908,13 @@ interface WorldRepositoryScope {
             await track(deleteFromLegacyDb('planet-evidence-1', 'photos', id));
             if (nativeActive) mark(await nativeDeleteKV('photos', id).catch(() => false));
         }
-        const doomedDraftIds = new Set<string>(draftIds);
+        const nativeDrafts = new Set(nativeActive && draftIds.length ? await strictNativeKeys('drafts') : []);
+        const doomedDraftIds = new Set(draftIds.filter(id => nativeDrafts.has(id)));
         for (const d of draftIds) {
             if (G.indexedDB) await track(deleteKeys('contents', ['draft:' + d]));
-            await track(deleteFromLegacyDb('planet-creation-1', 'drafts', d));
-            if (nativeActive) {
-                const rawDraft = await nativeGetKV('drafts', d).catch(() => null);
+            await track(deleteFromLegacyDb('planet-creation-1', 'drafts', d).then(() => removeDraftIndex(d)));
+            if (doomedDraftIds.has(d)) {
+                const rawDraft = await strictNativeKV('drafts', d);
                 const draftHash = rawDraft ? collectDraftHashFromJson(rawDraft) : null;
                 if (draftHash) candidateBlobs.add(draftHash);
             }
@@ -893,26 +978,37 @@ interface WorldRepositoryScope {
         }
         const nativeSnapKeys = nativeActive ? await strictNativeKeys('snapshots') : [];
         const doomedSnapKeys = new Set<string>();
-        for (const identity of legacyIdentities) {
+        if (plan.worldId === 'earth-personal') {
+            for (const key of ['snapshot', 'signature']) await track(deleteFromLegacyDb('planet-personal-earth', 'world', key));
+        }
+        const snapshotIdentities = plan.worldId === 'earth-personal' ? [...legacyIdentities, plan.worldId] : legacyIdentities;
+        for (const identity of snapshotIdentities) {
             if (G.indexedDB) await track(deleteKeys('snapshots', [identity]));
             await track(deleteSnapshotsByIdentity(identity));
             await track(deleteFromLegacyDb('planet-personal-earth', 'world', identity));
             await track(deleteFromLegacyDb('planet-forge-files', 'h', identity));
             if (nativeActive) {
                 for (const sk of nativeSnapKeys) {
-                    if (sk === identity || sk.startsWith(identity + '|')) {
+                    if (sk === identity || sk.startsWith(identity + '|') || (identity === 'earth-personal' && sk.startsWith('1703r9:'))) {
                         doomedSnapKeys.add(sk);
                     }
                 }
             }
         }
         if (nativeActive) {
+            // 先按引用复核并删除 blob，确认全部读取与删除均成功后再删除 drafts/snapshots 索引，保证续跑不会漏删孤儿块。
+            let blobsOk = true;
             for (const sk of doomedSnapKeys) {
-                const rawSnap = await nativeGetKV('snapshots', sk).catch(() => null);
+                let rawSnap: string | null = null;
+                try {
+                    rawSnap = await strictNativeKV('snapshots', sk);
+                } catch {
+                    blobsOk = false;
+                    allOk = false;
+                    continue;
+                }
                 if (rawSnap) for (const hash of collectSnapshotBlobHashes(rawSnap)) candidateBlobs.add(hash);
             }
-            // 先按引用复核并删除 blob，确认全部删除成功后再删除 drafts/snapshots 索引，保证续跑不会漏删孤儿块。
-            let blobsOk = true;
             if (candidateBlobs.size) {
                 const protectedBlobs = await collectNativeProtectedBlobs(doomedSnapKeys, doomedDraftIds);
                 for (const hash of candidateBlobs) {
@@ -926,8 +1022,13 @@ interface WorldRepositoryScope {
                 }
             }
             if (blobsOk) {
-                for (const d of draftIds) mark(await nativeDeleteKV('drafts', d).catch(() => false));
+                for (const d of doomedDraftIds) mark(await nativeDeleteKV('drafts', d).catch(() => false));
                 for (const sk of doomedSnapKeys) mark(await nativeDeleteKV('snapshots', sk).catch(() => false));
+                // V2 单世界文件夹模式：删除非地球世界时直接把整个 worlds/<世界名>__<worldId>/ 文件夹删掉
+                // （服务端删除前会自动保护并提升任何仍被其他世界复用的共享底图/照片）。
+                if (nativeLayoutV2 && plan.worldId && plan.worldId !== 'earth-personal') {
+                    mark(await nativeDeleteWorldFolder(plan.worldId).catch(() => false));
+                }
             }
         }
         if (!allOk) return;
@@ -935,8 +1036,21 @@ interface WorldRepositoryScope {
         if (nativeActive) await nativeDeleteKV('deletions', plan.worldId).catch(() => false);
     }
 
+    // 仅用键判断能否跳过启动时的整库快照。存在任务或无法确认时在世界锁内重新盘点。
+    async function hasPendingDeletions(): Promise<boolean> {
+        try {
+            const [browser, native] = await Promise.all([
+                G.indexedDB ? getAllKeys('deletions') : [],
+                primaryBackend().then(backend => backend !== 'none' ? strictNativeKeys('deletions') : [])
+            ]);
+            return browser.length > 0 || native.length > 0;
+        } catch {
+            return true;
+        }
+    }
+
     async function resumeDeletions(records: RepoRecord[], links: Record<string,string>): Promise<number> {
-        const native = await detectNative();
+        const native = await primaryBackend() !== 'none';
         const pending = new Map<string,RepoDeletionPlan>();
         if (G.indexedDB) for (const row of await getAll<RepoDeletionRow>('deletions')) {
             if (row?.plan?.worldId) pending.set(row.plan.worldId,row.plan);
@@ -973,23 +1087,42 @@ interface WorldRepositoryScope {
         const usedAssets = new Set<string>();
         const usedPhotos = new Set<string>();
         const usedDrafts = new Set<string>(readActiveCreationDraftIds());
-        for (const rec of records) {
+        function protect(rec: RepoRecord): void {
             for (const h of collectAssetHashes(rec)) usedAssets.add(h);
             for (const id of collectPhotoIds(rec)) usedPhotos.add(id);
             for (const id of collectDraftIds(rec, draftLinks)) usedDrafts.add(id);
         }
+        for (const rec of records) protect(rec);
+        // 原生与浏览器共享同一清理清单，必须先合并两边的地球备份引用。
+        if (G.indexedDB) {
+            const legacy = await readLegacyEntries('planet-worlds-1.4.3', 'state', ['earth-previous'], true);
+            const previous = legacy.get('earth-previous');
+            if (previous !== undefined) {
+                if (!isRecord(previous)) throw Error('浏览器历史地球备份格式无效，已停止清理');
+                protect(previous);
+            }
+        }
         const contentSet = new Set<string>();
         const photoSet = new Set<string>();
         const draftSet = new Set<string>();
-        if (await detectNative()) {
+        if (await primaryBackend() !== 'none') {
             // 原生 contents/ 混合存放原图、快照分块、地球档案和草稿内容块；清理前必须将三类索引全部纳入引用保护集合。
-            const earthRef = await strictNativeKV('world-store', 'earth-reference-hash');
+            const [earthRef, earthPrevRaw] = await readNativeFields('world-store', ['earth-reference-hash', 'earth-previous']);
             if (earthRef !== null && !HASH_RE.test(earthRef)) throw Error('地球档案引用无效，已停止清理');
             if (earthRef) usedAssets.add(earthRef);
+            if (earthPrevRaw !== null) {
+                let parsedPrev: unknown;
+                try { parsedPrev = JSON.parse(earthPrevRaw); }
+                catch { throw Error('历史地球备份记录损坏，已停止清理'); }
+                if (!isRecord(parsedPrev)) throw Error('历史地球备份格式无效，已停止清理');
+                protect(parsedPrev);
+            }
             const snapItems = await referenceRows('snapshots');
             for (const item of snapItems) {
                 for (const hash of collectSnapshotBlobHashes(item.value)) usedAssets.add(hash);
             }
+            // 先合并版本账本的引用，再判定草稿及其内容块是否仍在使用。
+            await collectVersionReferences(usedAssets, usedPhotos, usedDrafts);
             const draftItems = await referenceRows('drafts');
             for (const item of draftItems) {
                 if (usedDrafts.has(item.key)) {
@@ -998,17 +1131,6 @@ interface WorldRepositoryScope {
                 } else {
                     draftSet.add(item.key);
                 }
-            }
-            const versionItems = await referenceRows('versions');
-            for (const item of versionItems) {
-                try {
-                    const parsed: unknown = JSON.parse(item.value);
-                    if (isRecord(parsed) && Array.isArray(parsed['assets'])) {
-                        for (const hash of parsed['assets']) {
-                            if (typeof hash === 'string' && HASH_RE.test(hash)) usedAssets.add(hash);
-                        }
-                    }
-                } catch { /* 忽略损坏版本行 */ }
             }
             const blobs = await nativeListBlobs();
             const photoKeys = await nativeListKV('photos');
@@ -1059,7 +1181,7 @@ interface WorldRepositoryScope {
 
     async function scanOrphans(records: RepoRecord[], draftLinks: Record<string, string> = {}): Promise<RepoOrphanReport> {
         const orphans = await collectOrphans(records, draftLinks);
-        const backendMode = await detectBackend();
+        const backendMode = await primaryBackend();
         let totalBytes = 0;
         for (const hash of orphans.contents) {
             let bytes = G.indexedDB ? estimateValueBytes(await getOne('contents', hash).catch(() => undefined)) : 0;
@@ -1087,22 +1209,15 @@ interface WorldRepositoryScope {
     }
 
     async function purgeOrphans(records: RepoRecord[], draftLinks: Record<string, string> = {}): Promise<RepoOrphanPurgeResult> {
+        await assertWritable();
         // 删除前必须按全部现存世界重新复核引用，确保共享块绝不误删。
         const verified = await scanOrphans(records, draftLinks);
         if (!verified.totalCount) {
             return { contents: 0, photos: 0, drafts: 0, totalCount: 0, freedBytes: 0 };
         }
-        const nativeActive = await detectNative();
-        for (const hash of verified.contents) {
-            if (G.indexedDB) await ignoreFailure(deleteKeys('contents', [hash]));
-            await ignoreFailure(deleteFromLegacyDb('planet-world-assets-1.4.3', 'assets', hash));
-            if (nativeActive) await nativeDeleteBlob(hash).catch(() => false);
-        }
-        for (const photoId of verified.photos) {
-            if (G.indexedDB) await ignoreFailure(deleteKeys('photos', [photoId]));
-            await ignoreFailure(deleteFromLegacyDb('planet-evidence-1', 'photos', photoId));
-            if (nativeActive) await nativeDeleteKV('photos', photoId).catch(() => false);
-        }
+        await assertWritable();
+        const nativeActive = await primaryBackend() !== 'none';
+        // 先删草稿与照片索引，最后删内容块，防止中途异常遗留悬空索引指向已删 blob。
         const draftBlobCandidates = new Set<string>();
         const doomedDraftIds = new Set<string>(verified.drafts);
         for (const draftId of verified.drafts) {
@@ -1114,6 +1229,16 @@ interface WorldRepositoryScope {
                 if (draftHash) draftBlobCandidates.add(draftHash);
                 await nativeDeleteKV('drafts', draftId).catch(() => false);
             }
+        }
+        for (const photoId of verified.photos) {
+            if (G.indexedDB) await ignoreFailure(deleteKeys('photos', [photoId]));
+            await ignoreFailure(deleteFromLegacyDb('planet-evidence-1', 'photos', photoId));
+            if (nativeActive) await nativeDeleteKV('photos', photoId).catch(() => false);
+        }
+        for (const hash of verified.contents) {
+            if (G.indexedDB) await ignoreFailure(deleteKeys('contents', [hash]));
+            await ignoreFailure(deleteFromLegacyDb('planet-world-assets-1.4.3', 'assets', hash));
+            if (nativeActive) await nativeDeleteBlob(hash).catch(() => false);
         }
         if (nativeActive && draftBlobCandidates.size) {
             const protectedBlobs = await collectNativeProtectedBlobs(undefined, doomedDraftIds);
@@ -1145,6 +1270,7 @@ interface WorldRepositoryScope {
     type NativeBackend = 'android' | 'http' | 'none';
     const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
     let nativeBackendPromise: Promise<NativeBackend> | null = null;
+    let nativeLayoutV2 = false;
     let nativeSwitchInFlight: Promise<NativeSwitchResult> | null = null;
 
     function getAndroidBridge(): AndroidWorldDataBridge | null {
@@ -1223,7 +1349,8 @@ interface WorldRepositoryScope {
 
     function detectBackend(): Promise<NativeBackend> {
         if (!nativeBackendPromise) {
-            nativeBackendPromise = (async (): Promise<NativeBackend> => {
+            let probe: Promise<NativeBackend> | null = null;
+            probe = (async (): Promise<NativeBackend> => {
                 const bridge = getAndroidBridge();
                 if (bridge) {
                     try {
@@ -1233,21 +1360,48 @@ interface WorldRepositoryScope {
                     }
                 }
                 if (typeof G.fetch !== 'function') return 'none';
-                try {
+                // 冷启动或高负载下主线程解析脚本可能短时阻塞：使用 3500ms 窗口并在瞬时中断时重试一次，
+                // 明确收到 HTTP 响应（如纯静态托管返回 404）则立刻结束；若因超时/网络错误退回 'none'，清空缓存以便后续重试恢复。
+                for (let attempt = 0; attempt < 2; attempt++) {
                     const ctl = new AbortController();
-                    const timer = setTimeout(() => ctl.abort(), 800);
+                    const timer = setTimeout(() => ctl.abort(), 3500);
                     try {
                         const resp = await G.fetch('/__planet_data__/ping', { signal: ctl.signal, cache: 'no-store' });
-                        return resp.ok && (await resp.text()) === 'ok' ? 'http' : 'none';
+                        const ok = resp.ok && (await resp.text()) === 'ok';
+                        nativeLayoutV2 = ok && resp.headers?.get('X-Planet-Storage-Layout') === 'v2';
+                        if (!ok && nativeBackendPromise === probe && resp.status >= 500) nativeBackendPromise = null;
+                        return ok ? 'http' : 'none';
+                    } catch {
+                        if (attempt === 1) {
+                            if (nativeBackendPromise === probe) nativeBackendPromise = null;
+                            return 'none';
+                        }
                     } finally { clearTimeout(timer); }
-                } catch { return 'none'; }
+                }
+                if (nativeBackendPromise === probe) nativeBackendPromise = null;
+                return 'none';
             })();
+            nativeBackendPromise = probe;
         }
         return nativeBackendPromise;
     }
 
     function detectNative(): Promise<boolean> {
         return detectBackend().then(mode => mode !== 'none');
+    }
+
+    async function isNativeV2Layout(): Promise<boolean> {
+        return (await detectBackend()) === 'http' && nativeLayoutV2;
+    }
+
+    async function nativeDeleteWorldFolder(worldId: string): Promise<boolean> {
+        if ((await detectBackend()) !== 'http' || !nativeLayoutV2) return true;
+        if (!worldId) return false;
+        const headers: Record<string, string> = {};
+        if (directory) headers['X-Planet-Directory'] = encodeURIComponent(directory);
+        const resp = await nativeFetch('/__planet_data__/worlds/' + encodeURIComponent(worldId), { method: 'DELETE', headers });
+        if (resp?.status === 409) throw Error('存档目录已切换，请重新打开游戏');
+        return !!resp && resp.ok;
     }
 
     async function sha256Hex(input: string | Blob | ArrayBuffer): Promise<string> {
@@ -1290,7 +1444,12 @@ interface WorldRepositoryScope {
             } catch { return false; }
         }
         if (mode !== 'http') return false;
-        const resp = await nativeFetch('/__planet_data__/blob/' + hash, { method: 'PUT', body });
+        const headers: Record<string, string> = {};
+        if (directory) headers['X-Planet-Directory'] = encodeURIComponent(directory);
+        // 大文件按慢盘 512 KiB/s 动态放宽超时（最低 30 秒，最高 10 分钟），防止大型导入底稿/快照块被误中止。
+        const timeoutMs = Math.min(600000, Math.max(30000, Math.ceil((body?.size || 0) / (512 * 1024)) * 1000 + 30000));
+        const resp = await nativeFetch('/__planet_data__/blob/' + hash, { method: 'PUT', body, headers }, timeoutMs);
+        if (resp?.status === 409) throw Error('存档目录已切换，请重新打开游戏');
         return !!resp && resp.ok;
     }
 
@@ -1308,7 +1467,9 @@ interface WorldRepositoryScope {
         }
         if (mode !== 'http') return null;
         const resp = await nativeFetch('/__planet_data__/blob/' + hash, { cache: 'no-store' });
-        return resp && resp.ok ? resp.blob() : null;
+        if (!resp || !resp.ok) return null;
+        // 内容寻址存储只保存原始字节，不携带具体 MIME；剥离 HTTP 传输层的 application/octet-stream，与 Android 分支一致。
+        return new Blob([await resp.arrayBuffer()]);
     }
 
     async function nativeHeadBlob(hash: string): Promise<boolean> {
@@ -1334,7 +1495,10 @@ interface WorldRepositoryScope {
             try { return bridge.deleteBlob(hash) === true; } catch { return false; }
         }
         if (mode !== 'http') return false;
-        const resp = await nativeFetch('/__planet_data__/blob/' + hash, { method: 'DELETE' });
+        const headers: Record<string, string> = {};
+        if (directory) headers['X-Planet-Directory'] = encodeURIComponent(directory);
+        const resp = await nativeFetch('/__planet_data__/blob/' + hash, { method: 'DELETE', headers });
+        if (resp?.status === 409) throw Error('存档目录已切换，请重新打开游戏');
         return !!resp && resp.ok;
     }
 
@@ -1382,12 +1546,15 @@ interface WorldRepositoryScope {
             if (!bridge) return null;
             try {
                 const value = bridge.getKV(store, key);
-                return typeof value === 'string' ? value : null;
-            } catch { return null; }
+                if (typeof value !== 'string' || value === '!kv-read-error') return null;
+                return value;
+            } catch {
+                return null;
+            }
         }
         if (mode !== 'http') return null;
         const resp = await nativeFetch('/__planet_data__/kv/' + store + '/' + encodeURIComponent(key), { cache: 'no-store' });
-        if (resp?.status === 404) return null;
+        if (resp?.status === 204 || resp?.status === 404) return null;
         if (!resp?.ok) throw Error('无法读取本机存档，请检查存档位置后重试');
         return resp.text();
     }
@@ -1400,7 +1567,10 @@ interface WorldRepositoryScope {
             try { return bridge.deleteKV(store, key) === true; } catch { return false; }
         }
         if (mode !== 'http') return false;
-        const resp = await nativeFetch('/__planet_data__/kv/' + store + '/' + encodeURIComponent(key), { method: 'DELETE' });
+        const headers: Record<string, string> = {};
+        if (directory) headers['X-Planet-Directory'] = encodeURIComponent(directory);
+        const resp = await nativeFetch('/__planet_data__/kv/' + store + '/' + encodeURIComponent(key), { method: 'DELETE', headers });
+        if (resp?.status === 409) throw Error('存档目录已切换，请重新打开游戏');
         return !!resp && resp.ok;
     }
 
@@ -1467,56 +1637,51 @@ interface WorldRepositoryScope {
         return { worlds: 0, entities: 0, versions: 0, blobs: 0, cityLayouts: 0, photos: 0, drafts: 0 };
     }
 
-    function parseJsonArray<T>(raw: string | null): T[] {
-        if (!raw) return [];
-        try {
-            const parsed: unknown = JSON.parse(raw);
-            return Array.isArray(parsed) ? parsed as T[] : [];
-        } catch { return []; }
-    }
-
     // 首次切换真源：单飞锁 + 增量合并（绝不以空浏览器库覆盖原生已有数据）+ 逐项校验（数量 + SHA-256 摘要）。
     // 校验通过前绝不删除浏览器库，也不落盘完成标记；只有确认尚无完成标记，首次迁移失败时才能回退浏览器库。
-    function ensureNativePrimary(browserState: NativeSwitchBrowserState = {}): Promise<NativeSwitchResult> {
+    function ensureNativePrimary(source: NativeSwitchSource = {}): Promise<NativeSwitchResult> {
         if (nativeSwitchInFlight) return nativeSwitchInFlight;
         const job = (async (): Promise<NativeSwitchResult> => {
             const counts = emptyCounts();
             if (!await detectNative()) {
                 return { active: false, migrated: false, verified: false, counts };
             }
-            // 未能读出真源标记或原生清单时，不能把浏览器备份误当成可写真源。
-            const existingMarker = await strictNativeKV('meta', NATIVE_SOURCE_KEY);
-            const rawWorlds = await strictNativeKV('world-store', 'worlds');
-            if (existingMarker !== null) {
-                counts.worlds = parseJsonArray<RepoRecord>(rawWorlds).length;
+            // 已切换时没有迁移工作。WorldStore 会在同一把锁内读取并核验原生清单。
+            const [marker] = await readNativeFields('meta', [NATIVE_SOURCE_KEY]);
+            if (marker !== null) {
                 return { active: true, migrated: false, verified: true, counts };
             }
-            if (browserState.unreadable) throw Error('无法读取浏览器世界存档，已暂停首次迁移，请关闭占用页面后重试');
+            const [rawWorlds, existingNativeEarth, existingNativeEarthPrev, existingNativeSeed, existingNativeEarthRef] =
+                await readNativeFields('world-store', ['worlds', 'earth-world', 'earth-previous', 'earth-seed', 'earth-reference-hash']);
+            const browserState = typeof source === 'function' ? await source() : source;
             // 日志中的提交凭据仍属于浏览器库，必须在盘点城图、写原生标记之前恢复。
             if (G.indexedDB && await legacyDbExists(DB_NAME)) await resumeSources('none', [false]);
             try {
                 const rows: unknown = rawWorlds === null ? [] : JSON.parse(rawWorlds);
                 if (!Array.isArray(rows) || !rows.every(isRecord)) throw Error('原生世界列表损坏，已取消迁移');
                 const existingNativeWorlds = rows as RepoRecord[];
-                const existingNativeEarth = await strictNativeKV('world-store', 'earth-world');
-                const existingNativeSeed = await strictNativeKV('world-store', 'earth-seed');
-                const existingNativeEarthRef = await strictNativeKV('world-store', 'earth-reference-hash');
-                const existingBlobs = new Set(await nativeListBlobs());
-                const existingEntities = new Set(await strictNativeKeys('entities'));
-                const existingVersions = new Set(await strictNativeKeys('versions'));
-                const existingCities = new Set(await strictNativeKeys('city-layouts'));
-                const existingPhotos = new Set(await strictNativeKeys('photos'));
-                const existingDrafts = new Set(await strictNativeKeys('drafts'));
+                const [existingBlobs, existingEntities, existingVersions, existingCities, existingPhotos, existingDrafts] =
+                    (await Promise.all([
+                        nativeListBlobs(),
+                        strictNativeKeys('entities'),
+                        strictNativeKeys('versions'),
+                        strictNativeKeys('city-layouts'),
+                        strictNativeKeys('photos'),
+                        strictNativeKeys('drafts')
+                    ])).map(keys => new Set(keys));
 
                 const browserWorlds = Array.isArray(browserState.worlds) ? browserState.worlds : [];
                 const browserEarth = browserState.earth ?? null;
+                const browserEarthPrev = browserState.earthPrevious ?? null;
                 const browserSeed = typeof browserState.earthSeed === 'number' ? browserState.earthSeed : null;
                 const browserEarthRef = isBlob(browserState.earthReference) ? browserState.earthReference : null;
 
-                const assetDb = await readLegacyDb('planet-world-assets-1.4.3', 'assets', true);
-                const cityDb = await readLegacyDb('world-atlas-city-layouts-v3', 'layouts', true);
-                const photoDb = await readLegacyDb('planet-evidence-1', 'photos', true);
-                const draftDb = await readLegacyDb('planet-creation-1', 'drafts', true);
+                const [assetDb, cityDb, photoDb, draftDb] = await Promise.all([
+                    readLegacyDb('planet-world-assets-1.4.3', 'assets', true),
+                    readLegacyDb('world-atlas-city-layouts-v3', 'layouts', true),
+                    readLegacyDb('planet-evidence-1', 'photos', true),
+                    readLegacyDb('planet-creation-1', 'drafts', true)
+                ]);
 
                 // 增量合并世界列表：保留原生全部已有项，按 legacyIdentity 补入浏览器库中原生缺失项。
                 const nativeWorldIds = new Set(existingNativeWorlds.map(legacyIdentity));
@@ -1551,8 +1716,7 @@ interface WorldRepositoryScope {
                     return true;
                 };
 
-                const needWorldWrite = missingBrowserWorlds.length > 0 || (!existingMarker && existingNativeWorlds.length === 0 && browserWorlds.length > 0);
-                if (needWorldWrite) {
+                if (missingBrowserWorlds.length > 0) {
                     const ok = await recordKV('world-store', 'worlds', JSON.stringify(mergedWorlds));
                     if (!ok) return { active: false, migrated: false, verified: false, counts, error: '写入原生世界列表失败' };
                     counts.worlds = mergedWorlds.length;
@@ -1563,6 +1727,10 @@ interface WorldRepositoryScope {
                 if (browserEarth && !existingNativeEarth) {
                     const ok = await recordKV('world-store', 'earth-world', JSON.stringify(browserEarth));
                     if (!ok) return { active: false, migrated: false, verified: false, counts, error: '写入原生个人地球失败' };
+                }
+                if (browserEarthPrev && !existingNativeEarthPrev) {
+                    const ok = await recordKV('world-store', 'earth-previous', JSON.stringify(browserEarthPrev));
+                    if (!ok) return { active: false, migrated: false, verified: false, counts, error: '写入原生历史地球记录失败' };
                 }
                 if (browserSeed !== null && !existingNativeSeed) {
                     const ok = await recordKV('world-store', 'earth-seed', JSON.stringify(browserSeed));
@@ -1587,8 +1755,16 @@ interface WorldRepositoryScope {
                         if (isRecord(rawObj)) parsedNativeEarth = rawObj as RepoRecord;
                     } catch { /* 忽略损坏地球 JSON */ }
                 }
-                if (browserEarth) allRecords.push(browserEarth);
-                else if (parsedNativeEarth) allRecords.push(parsedNativeEarth);
+                if (parsedNativeEarth) allRecords.push(parsedNativeEarth);
+                else if (browserEarth) allRecords.push(browserEarth);
+                if (existingNativeEarthPrev) {
+                    try {
+                        const rawPrev: unknown = JSON.parse(existingNativeEarthPrev);
+                        if (isRecord(rawPrev)) allRecords.push(rawPrev as RepoRecord);
+                    } catch { /* 忽略损坏历史地球 JSON */ }
+                } else if (browserEarthPrev) {
+                    allRecords.push(browserEarthPrev);
+                }
                 allRecords.push(...mergedWorlds);
                 if (allRecords.length) {
                     const index = buildEntityIndex(allRecords);
@@ -1685,11 +1861,6 @@ interface WorldRepositoryScope {
                     }
                 }
 
-                const wroteAnything = expectedKV.size > 0 || expectedBlobs.size > 0;
-                if (existingMarker && !wroteAnything) {
-                    return { active: true, migrated: false, verified: true, counts };
-                }
-
                 // 逐项校验（数量 + SHA-256 摘要）：全部通过前绝不写完成标记，也不删浏览器库。
                 if (expectedBlobs.size > 0) {
                     const backendMode = await detectBackend();
@@ -1727,7 +1898,7 @@ interface WorldRepositoryScope {
                 if (!await nativePutKV('meta', NATIVE_SOURCE_KEY, JSON.stringify(marker))) {
                     return { active: false, migrated: false, verified: false, counts, error: '写入原生真源完成标记失败' };
                 }
-                return { active: true, migrated: wroteAnything || !existingMarker, verified: true, counts };
+                return { active: true, migrated: true, verified: true, counts };
             } catch (err: unknown) {
                 const msg = err instanceof Error ? err.message : String(err);
                 return { active: false, migrated: false, verified: false, counts, error: msg };
@@ -1795,28 +1966,43 @@ interface WorldRepositoryScope {
 
     async function listCityLayouts(worldId: string): Promise<{ worldId: string; cityId: string; record: unknown }[]> {
         if (!worldId) return [];
-        const byCityId = new Map<string, { worldId: string; cityId: string; record: unknown; priority: number; revision: number }>();
+        const byCityId = new Map<string, { worldId: string; cityId: string; record: unknown; priority: number; revision: number; updatedAt: number }>();
+        const parseTime = (v: unknown): number => {
+            if (typeof v === 'number' && Number.isFinite(v)) return v;
+            if (typeof v === 'string' && v) {
+                const t = Date.parse(v);
+                if (Number.isFinite(t)) return t;
+            }
+            return 0;
+        };
         const ingest = (raw: unknown, priority: number): void => {
             if (!isRecord(raw)) return;
             if (raw['worldId'] !== worldId || typeof raw['cityId'] !== 'string' || !raw['cityId']) return;
             const cityId = raw['cityId'];
             const revision = typeof raw['revision'] === 'number' && Number.isFinite(raw['revision']) ? raw['revision'] : 0;
+            const updatedAt = parseTime(raw['updatedAt'] ?? raw['savedAt'] ?? raw['at']);
             const existing = byCityId.get(cityId);
-            if (!existing || priority > existing.priority || (priority === existing.priority && revision > existing.revision)) {
-                byCityId.set(cityId, { worldId, cityId, record: raw, priority, revision });
+            const newer =
+                !existing ||
+                revision > existing.revision ||
+                (revision === existing.revision && updatedAt > existing.updatedAt) ||
+                (revision === existing.revision && updatedAt === existing.updatedAt && priority > existing.priority);
+            if (newer) {
+                byCityId.set(cityId, { worldId, cityId, record: raw, priority, revision, updatedAt });
             }
         };
-        if (await detectNative()) {
+        const nativeActive = await detectNative();
+        if (nativeActive) {
             const listed = await nativeListKVWithValues('city-layouts').catch(() => [] as NativeKVListItem[]);
             for (const item of listed) {
-                try { ingest(JSON.parse(item.value), 1); } catch { /* 忽略损坏记录 */ }
+                try { ingest(JSON.parse(item.value), 3); } catch { /* 忽略损坏记录 */ }
             }
         }
         if (G.indexedDB) {
             const repoRows = await getAll<unknown>('cityLayouts').catch(() => [] as unknown[]);
-            for (const row of repoRows) ingest(row, 2);
+            for (const row of repoRows) ingest(row, 1);
             const liveMap = await readLegacyDb('world-atlas-city-layouts-v3', 'layouts').catch(() => new Map<IDBValidKey, unknown>());
-            for (const value of liveMap.values()) ingest(value, 3);
+            for (const value of liveMap.values()) ingest(value, 2);
         }
         return [...byCityId.values()]
             .sort((a, b) => a.cityId.localeCompare(b.cityId))
@@ -1836,6 +2022,15 @@ interface WorldRepositoryScope {
             normalized.push([JSON.stringify([item.worldId, item.cityId]), rec]);
         }
         if (!normalized.length) return 0;
+        await assertWritable();
+        const nativeActive = await detectNative();
+        if (nativeActive) {
+            for (const [k, v] of normalized) {
+                if (!await nativePutKV('city-layouts', k, JSON.stringify(v))) {
+                    throw new Error('写入原生城市布局失败：' + k);
+                }
+            }
+        }
         if (G.indexedDB) {
             const db = await openLegacyCityDb();
             try {
@@ -1852,14 +2047,58 @@ interface WorldRepositoryScope {
             }
             await ignoreFailure(putAll<Record<string, unknown>>('cityLayouts', normalized));
         }
-        if (await detectNative()) {
-            for (const [k, v] of normalized) {
-                if (!await nativePutKV('city-layouts', k, JSON.stringify(v))) {
-                    console.warn('[WorldRepository] 写入原生城市布局失败：', k);
-                }
-            }
-        }
         return normalized.length;
+    }
+
+    // 记录已绑定的模拟线程及 Android 通信端口，终止时经 unbindSnapshotWorker 回收避免内存与端口泄漏。
+    const boundSnapshotWorkers = new Map<Worker, MessagePort | null>();
+    function syncSnapshotWorkerState(worker: Worker): void {
+        try {
+            if (directory !== undefined) worker.postMessage({ type: 'snapshotDirectory', directory, layoutV2: nativeLayoutV2 });
+            if (directoryGeneration !== readGeneration()) worker.postMessage({ type: 'snapshotReadOnly', readOnly: true });
+        } catch {
+            unbindSnapshotWorker(worker);
+        }
+    }
+    function unbindSnapshotWorker(worker: Worker | null | undefined): void {
+        if (!worker) return;
+        const port = boundSnapshotWorkers.get(worker);
+        boundSnapshotWorkers.delete(worker);
+        if (port) {
+            port.onmessage = null;
+            try { port.close(); } catch { /* 忽略已关闭端口 */ }
+        }
+    }
+    function bindSnapshotWorker(worker: Worker): void {
+        unbindSnapshotWorker(worker);
+        let androidPort: MessagePort | null = null;
+        if (getAndroidBridge()) {
+            const { port1, port2 } = new MessageChannel();
+            androidPort = port1;
+            port1.onmessage = async (event: MessageEvent<unknown>) => {
+                const reply = event.ports[0], msg = event.data;
+                if (!reply) return;
+                let result: Blob | string | boolean | null = null;
+                try {
+                    if (!msg || typeof msg !== 'object' || !('key' in msg) || typeof msg.key !== 'string' ||
+                        !('op' in msg)) return;
+                    const { key, op } = msg;
+                    const body = 'body' in msg ? msg.body : null;
+                    if (op === 'putBlob' || op === 'put' || op === 'delete') await assertWritable();
+                    if (op === 'putBlob' && HASH_RE.test(key) && body instanceof Blob && body.size <= 2 ** 30)
+                        result = await nativePutBlob(key, body);
+                    if (op === 'getBlob' && HASH_RE.test(key)) result = await nativeGetBlob(key);
+                    if (op === 'put' && typeof body === 'string' && new Blob([body]).size <= 64 * 2 ** 20)
+                        result = await nativePutKV('snapshots', key, body);
+                    if (op === 'get') result = await nativeGetKV('snapshots', key);
+                    if (op === 'delete') result = await nativeDeleteKV('snapshots', key);
+                } catch { result = null; }
+                finally { reply.postMessage(result); reply.close(); }
+            };
+            worker.postMessage({ type: 'snapshotPort', port: port2 }, [port2]);
+        }
+        boundSnapshotWorkers.set(worker, androidPort);
+        syncSnapshotWorkerState(worker);
     }
 
     // 目录切换广播只用于及时提醒；写入前还要核对代次和服务端真实目录。
@@ -1871,6 +2110,12 @@ interface WorldRepositoryScope {
     const directoryGeneration = readGeneration();
     let directory: string | undefined;
     let verifyLease: (() => Promise<void>) | undefined;
+    if (typeof G.addEventListener === 'function') {
+        G.addEventListener('storage', (event: StorageEvent) => {
+            if (event.key !== generationKey || directoryGeneration === readGeneration()) return;
+            for (const worker of [...boundSnapshotWorkers.keys()]) syncSnapshotWorkerState(worker);
+        });
+    }
     async function currentDirectory() {
         const response = await nativeFetch('/__planet_data__/location', {cache:'no-store',headers:{'X-Planet-Directory-Only':'1'}});
         if (response?.status === 404) return '';
@@ -1880,7 +2125,10 @@ interface WorldRepositoryScope {
         return data['currentDir'];
     }
     async function captureDirectory() {
-        if (directory === undefined && await detectBackend() === 'http') directory = await currentDirectory();
+        if (directory === undefined && await detectBackend() === 'http') {
+            directory = await currentDirectory();
+            for (const worker of [...boundSnapshotWorkers.keys()]) syncSnapshotWorkerState(worker);
+        }
     }
     async function assertWritable() {
         if (directory !== undefined && directory !== await currentDirectory()) throw Error('存档位置已改变，已停止写入，请重新打开游戏');
@@ -1891,6 +2139,17 @@ interface WorldRepositoryScope {
         const text = await nativeGetKV(store, key);
         if (text === '!kv-read-error' || (text === null && (await strictNativeKeys(store)).includes(key))) throw Error('原生记录读取失败：' + key);
         return text;
+    }
+
+    // 一次盘点本次所需的可选字段。只有完整目录才能证明键不存在，已列出的值读取失败不能视为空档。
+    async function readNativeFields(store: 'meta' | 'world-store', keys: readonly string[]): Promise<(string | null)[]> {
+        const present = new Set(await strictNativeKeys(store));
+        return Promise.all(keys.map(async key => {
+            if (!present.has(key)) return null;
+            const text = await nativeGetKV(store, key);
+            if (text === null || text === '!kv-read-error') throw Error('原生记录读取失败：' + key);
+            return text;
+        }));
     }
 
     function storageUUID(): string {
@@ -1909,7 +2168,7 @@ interface WorldRepositoryScope {
         return withStorageLease(run);
     }
 
-    // 同页只允许一个持有者，旧任务即使挂起过期也不能借用下一次的校验函数。
+    // 同页只允许一个持有者（防同页重入死锁），旧任务即使挂起过期也不能借用下一次的校验函数。
     let leaseBusy = false;
     async function withStorageLease<T>(run: () => Promise<T>): Promise<T> {
         if (leaseBusy) throw Error('当前页面或其他窗口正在保存，请稍后重试');
@@ -1936,7 +2195,8 @@ interface WorldRepositoryScope {
                 held = true;
             };
             tx.oncomplete = () => resolve(held);
-            tx.onabort = () => reject(tx.error);
+            tx.onerror = () => reject(tx.error || new Error('目录租约事务失败'));
+            tx.onabort = () => reject(tx.error || new Error('目录租约事务中断'));
         });
         if (!await renew('enter')) throw Error('其他窗口正在保存或切换目录，请稍后重试');
         let lost = false;
@@ -2167,7 +2427,12 @@ interface WorldRepositoryScope {
                     const prefix = importPrefix + j.id + '/';
                     if (key !== prefix + 'manifest' || !j.key || !Array.isArray(j.hashes) || !j.hashes.length ||
                         !j.hashes.every(hash => HASH_RE.test(hash))) throw Error('导入恢复清单损坏');
-                    if (j.directory !== undefined && j.directory !== directory) throw Error('存档位置不符，已保留布局日志');
+                    const normDir = (p: string | undefined) => {
+                        const s = (p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+                        return /^[a-zA-Z]:(?:\/|$)/.test(s) ? s.toLowerCase() : s;
+                    };
+                    if (j.directory !== undefined && normDir(j.directory) !== normDir(directory))
+                        throw Error('存档目录已变更（日志原属 ' + j.directory + '），请切回原目录完成恢复或重新导入原文件');
                     const proof = await readProof(j.key,j.personal,sourceBackend);
                     const saved = proof.ids.includes(j.id);
                     if (!saved && (j.id === requireId || j.backend !== sourceBackend || !j.prior || proof.digest !== j.prior))
@@ -2204,14 +2469,15 @@ interface WorldRepositoryScope {
     }
 
     const api: WorldRepositoryApi = {
-        assertWritable, captureDirectory, strictNativeKV, pendingLayout,
+        bindSnapshotWorker, unbindSnapshotWorker, assertWritable, captureDirectory, strictNativeKV, readNativeFields, pendingLayout,
         withNativeInitLock, withStorageLease, withPackImport, stagePackImport, resumePackImports,
         DB_NAME, HASH_RE,
         worldIdFor, legacyIdentity, collectAssetHashes, collectPhotoIds, collectDraftIds,
-        buildEntityIndex, planDeletion, mirrorRecords, migrateLegacy, ensureNativePrimary, executeDeletion,
-        resumeDeletions, collectOrphans, estimateValueBytes, scanOrphans, purgeOrphans, crawlDatabases, detectNative,
+        buildEntityIndex, planDeletion, mirrorRecords, migrateLegacy, ensureNativePrimary, executeDeletion, removeDraftIndex,
+        hasPendingDeletions, resumeDeletions, collectOrphans, estimateValueBytes, scanOrphans, purgeOrphans, crawlDatabases, detectNative,
         nativePutBlob, nativeGetBlob, nativeHeadBlob, nativeDeleteBlob, nativeListBlobs,
         nativePutKV, nativeGetKV, nativeDeleteKV, nativeListKV, nativeListKVWithValues,
+        nativeDeleteWorldFolder, isNativeV2Layout,
         cityWorldIdForKey, listCityLayouts, putCityLayouts,
         openDb, stats
     };

@@ -242,13 +242,28 @@
             this.dirty = true;
             this.raf = null;
             this.cellPx = 2;
-            new ResizeObserver(() => this.layout()).observe(canvas.parentElement);
-            new MutationObserver(() => { this.pal = palette(); this.invalidate(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-            canvas.addEventListener('pointerdown', e => this.down(e));
-            addEventListener('pointermove', e => this.move(e));
-            addEventListener('pointerup', () => this.up());
-            addEventListener('pointercancel', () => this.up());
+            this._ro = new ResizeObserver(() => this.layout());
+            if (canvas.parentElement) this._ro.observe(canvas.parentElement);
+            this._mo = new MutationObserver(() => { this.pal = palette(); this.invalidate(); });
+            this._mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+            this._onDown = e => this.down(e);
+            this._onMove = e => this.move(e);
+            this._onUp = e => this.up(e);
+            canvas.addEventListener('pointerdown', this._onDown);
+            addEventListener('pointermove', this._onMove);
+            addEventListener('pointerup', this._onUp);
+            addEventListener('pointercancel', this._onUp);
             this.layout();
+        }
+        destroy() {
+            this.stop();
+            this._ro?.disconnect();
+            this._mo?.disconnect();
+            this.canvas.removeEventListener('pointerdown', this._onDown);
+            removeEventListener('pointermove', this._onMove);
+            removeEventListener('pointerup', this._onUp);
+            removeEventListener('pointercancel', this._onUp);
+            this.drag = null;
         }
         setSource(src, realms) {
             const realmKey = realms?.key;
@@ -272,7 +287,9 @@
             this.scanFade = 1; if (!this.reduced)
             this.invalidate(); }
         layout() {
+            if (!this.canvas.parentElement) return;
             const box = this.canvas.parentElement.getBoundingClientRect();
+            if (!(box.width > 0 && box.height > 0)) return;
             const dpr = window.AtlasViewport.pixelRatio();
             const W = Math.max(1, box.width), H = Math.max(1, box.height);
             const pixelWidth = Math.round(W * dpr), pixelHeight = Math.round(H * dpr);
@@ -351,9 +368,9 @@
             return Math.hypot(e.clientX - b.left - this.geo.cx, e.clientY - b.top - this.geo.cy) <= this.geo.R * 1.04;
         }
         down(e) {
-            if (!this.hit(e))
+            if (this.drag || !this.hit(e))
                 return;
-            this.drag = { x: e.clientX, t: performance.now(), rot: this.rot };
+            this.drag = { id: e.pointerId, x: e.clientX, t: performance.now(), rot: this.rot };
             this.canvas.setPointerCapture?.(e.pointerId);
             this.canvas.classList.add('grabbing');
             this.vel = 0;
@@ -363,16 +380,21 @@
                 this.canvas.classList.toggle('grab', this.hit(e));
                 return;
             }
+            if (e.pointerId !== this.drag.id) return;
             const now = performance.now(), dx = e.clientX - this.drag.x;
             const deg = -dx / this.geo.R * 57.3;
-            this.vel = deg / Math.max(8, now - this.drag.t) * 1000 * .5 + this.vel * .5;
+            this.vel = Math.max(-720, Math.min(720, deg / Math.max(8, now - this.drag.t) * 1000 * .5 + this.vel * .5));
             this.rot += deg;
             this.drag.x = e.clientX;
             this.drag.t = now;
             this.invalidate();
         }
-        up() { if (!this.drag)
-            return; this.drag = null; this.canvas.classList.remove('grabbing'); }
+        up(e) {
+            if (!this.drag) return;
+            if (e && e.pointerId !== undefined && e.pointerId !== this.drag.id) return;
+            this.drag = null;
+            this.canvas.classList.remove('grabbing');
+        }
         invalidate() {
             this.dirty = true;
             if (this.onDemand)
@@ -527,8 +549,8 @@
         const sphere = new Sphere(cells, .3);
         const ctx = canvas.getContext('2d');
         const state = { rot: options.rot ?? Math.random() * 360, tex: null, hover: false, raf: 0 };
-        const paint = () => ctx.putImageData(sphere.draw(ctx, state.tex, state.rot, palette()), 0, 0);
-        loadTexture(src).then(tex => { state.tex = tex; paint(); });
+        const paint = () => { if (!canvas.isConnected) return; ctx.putImageData(sphere.draw(ctx, state.tex, state.rot, palette()), 0, 0); };
+        loadTexture(src).then(tex => { state.tex = tex; if (canvas.isConnected) paint(); });
         paint();
         const spin = () => { if (!state.hover || !canvas.isConnected) {
             state.hover = false;
@@ -537,7 +559,7 @@
         const host = options.host || canvas;
         if (!options.onDemand) {
             host.addEventListener('pointerenter', () => { state.hover = true; cancelAnimationFrame(state.raf); spin(); });
-            host.addEventListener('pointerleave', () => { state.hover = false; });
+            host.addEventListener('pointerleave', () => { state.hover = false; cancelAnimationFrame(state.raf); state.raf = 0; });
         }
         for (const entry of painters)
             if (!entry[0].isConnected)

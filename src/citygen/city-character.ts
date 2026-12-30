@@ -282,7 +282,7 @@ interface Window {
             "vernacular-mixed": { court: false, shrink: 0.17, temple: "cloister" },
             nomadic: { roof: ["#e4d7b7", "#d2c39e", "#c6b898"], court: false, shrink: 0.48, temple: "pavilion" }
         };
-        const materials: Record<string, any> = {
+        const materials: Record<string, { roof: string[]; palace: string[] }> = {
             tile: { roof: ["#b0684b", "#bd7858", "#a45e45", "#c68a68", "#b3735a"], palace: ["#a85f44", "#b9785a", "#94553e"] },
             slate: { roof: ["#7f8d8e", "#a9654b", "#8a9695", "#b5765a", "#9d5f47"], palace: ["#76878a", "#8b9894", "#68797d"] },
             timber: { roof: ["#b39462", "#c2a46f", "#a5885a", "#a9654c", "#bd9b66"], palace: ["#a98b5c", "#b9996a", "#93794f"] },
@@ -402,7 +402,7 @@ interface Window {
             const inhabitedDensity = household ? 5e3 : burgageTown ? 17e3 : 1e4;
             const settlementRadiusKm = recipe.localSite?.schema === "city-local-site-v1" ? recipe.urban.radiusKm : compact ? Math.min(recipe.urban?.radiusKm || 1, Math.max(military ? 0.11 : 0.06, Math.sqrt(population / inhabitedDensity / inhabitedAreaFactor))) : null;
             const eraAdjust = window.WorldAtlasCityEra?.adjustProfile || ((value: any) => value);
-            return eraAdjust({
+            const result = eraAdjust({
                 ...styles[style],
                 morphology: morphology[style],
                 roof: material.roof,
@@ -431,8 +431,11 @@ interface Window {
                 ...settlementRadiusKm !== null ? { settlementRadiusKm } : {},
                 defence: { layers, barbicans },
                 prefix: Array.from(recipe.name || "\u5F53\u5730").slice(0, 3).join(""),
-                buildingCount: Math.max(small ? 6 : 18, Math.round(population / (mobile ? 10 : small ? 6 : recipe.era === "contemporary" ? 26 : recipe.era === "industrial" ? 17 : ["medieval", "early-modern", "preindustrial"].includes(recipe.era) && ["timber-frame", "stone-masonry", "terraced", "canal-side", "vernacular-mixed"].includes(layout.architecture) ? 6.5 : 11)))
+                buildingCount: Math.min(40000, Math.max(small ? 6 : 18, Math.round(population / (mobile ? 10 : small ? 6 : recipe.era === "contemporary" ? 26 : recipe.era === "industrial" ? 17 : ["medieval", "early-modern", "preindustrial"].includes(recipe.era) && ["timber-frame", "stone-masonry", "terraced", "canal-side", "vernacular-mixed"].includes(layout.architecture) ? 6.5 : 11))))
             }, recipe, { openGround, layout, population });
+            if (Number.isFinite(result.buildingCount))
+                result.buildingCount = Math.min(40000, result.buildingCount);
+            return result;
         }
         const rect = (x: number, y: number, w: number, h: number): number[][] => [[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]];
         const circle = (x: number, y: number, r: number): number[][] => Array.from({ length: 16 }, (_, i) => [x + Math.cos(i * Math.PI / 8) * r, y + Math.sin(i * Math.PI / 8) * r]);

@@ -81,7 +81,14 @@
                 if (GWor.Hydro.bindRunoffFallback) GWor.Hydro.bindRunoffFallback();
                 nativeReady = Promise.resolve();
             }
-            handle(data, (m, t) => self.postMessage(m, t || []));
+            try {
+                handle(data, (m, t) => self.postMessage(m, t || []));
+            } catch (err) {
+                const msg = err instanceof Error ? err.message : String(err);
+                const id = data && typeof data === 'object' ? data.id : undefined;
+                const reqType = data && typeof data === 'object' ? data.type : undefined;
+                self.postMessage({ type: 'error', id, requestType: reqType, message: msg, stack: err instanceof Error ? String(err.stack || msg) : msg });
+            }
         };
     }
     else

@@ -81,7 +81,10 @@
         };
         function plateData() {
             // 板块信息
-            const plates: any[] = [];
+            const plates: {
+                id: number; n: number; cont: number; sx: number; sy: number; sz: number; speed: number;
+                lat?: number; lon?: number; ve?: number; vn?: number; continental?: boolean; area?: number;
+            }[] = [];
             for (let p = 0; p < PPl; p++)
                 plates.push({ id: p, n: 0, cont: 0, sx: 0, sy: 0, sz: 0, speed: 0 });
             for (let y = 0; y < cH; y++)
@@ -97,7 +100,7 @@
             for (const p of plates) {
                 const l = Math.hypot(p.sx, p.sy, p.sz) || 1;
                 const c: [number, number, number] = [p.sx / l, p.sy / l, p.sz / l];
-                p.lat = Math.asin(c[2]) / D2RPl;
+                p.lat = Math.asin(Math.max(-1, Math.min(1, c[2]))) / D2RPl;
                 p.lon = Math.atan2(c[1], c[0]) / D2RPl;
                 const v = vel(p.id, ...c);
                 // 速度投影到当地东/北
@@ -136,6 +139,6 @@
                         }
                     }
                 }
-            return { plate, crust, plates, bSegs: bSegs.map(a => Float32Array.from(a)), bMarks: Float32Array.from(bMarks),
+            return { plate, crust, tectonic: tectonicPl, uplift, plates, bSegs: bSegs.map(a => Float32Array.from(a)), bMarks: Float32Array.from(bMarks),
                 volcanoes: volcanoes.map((i: number) => [((i % cW) + 0.5) * f, (((i / cW) | 0) + 0.5) * f]) };
         }

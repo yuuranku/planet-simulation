@@ -62,12 +62,14 @@ self.RegionLandscape = (() => {
                 const along=Math.abs(p.x)>Math.abs(p.y)?'y':'x';
                 const i=Math.round((p.x+H)/cf),j=Math.round((p.y+H)/cf);
                 const stride=along==='x'?1:nf;
-                const k=i+j*nf;
+                const k=i+j*nf, axis=along==='x'?i:j;
+                // 只量当前边上连续的河床，不能跨过角点把下一行的水也算进来。
+                if(kind[k]!==3)continue;
                 let a=0,b=0;
-                while(kind[k+(a-1)*stride]===3 && a>-nf/4)a--;
-                while(kind[k+(b+1)*stride]===3 && b<nf/4)b++;
+                while(a>-axis && kind[k+(a-1)*stride]===3)a--;
+                while(b<nf-1-axis && kind[k+(b+1)*stride]===3)b++;
                 if(b-a<2)continue;
-                p[along]+=(a+b)*cf/2;
+                p[along]=(axis+(a+b)*.5)*cf-H;
                 const normal=along==='x'?p.ty:p.tx;
                 p.w=(b-a+1)*cf*Math.max(.48,Math.abs(normal));
             }
@@ -141,6 +143,133 @@ self.RegionLandscape = (() => {
             c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();
         }
     }
+    // 城址常为避水而偏离采样窗中心。以实际建成区限定过渡带，河流两岸分别保留。
+    function builtDistance(ctx,sk,half,lfDist) {
+        if(!half || sk.sitePlan?.kind!=='city')return null;
+        const n=ctx.canvas.width, scale=n/(2*half);
+        ctx.save();
+        ctx.setTransform(scale,0,0,scale,n/2,n/2);
+        ctx.lineJoin=ctx.lineCap='round';
+        function mark(points,width=0) {
+            if(!points || points.length<4)return;
+            ctx.beginPath();
+            ctx.moveTo(points[0],points[1]);
+            for(let i=2;i<points.length;i+=2)ctx.lineTo(points[i],points[i+1]);
+            if(!width) {ctx.closePath();ctx.fill();}
+            ctx.lineWidth=Math.max(width,1/scale);
+            ctx.stroke();
+        }
+        for(const block of sk.blocks)if(!block.village || block.suburb)mark(block.poly);
+        for(const wall of sk.fort?.walls||[])mark(wall.pts,wall.w);
+        for(const bridge of sk.bridges)mark(bridge.pts,bridge.w);
+        for(const dock of sk.docks)mark(dock.poly);
+        // 临水奇观独立占地。屋顶和栈桥伸到城郊过渡带时仍须保留完整的岸线与建筑。
+        for(const plot of sk.wonderPrecincts)mark(plot.ring);
+        ctx.restore();
+        const ink=ctx.getImageData(0,0,n,n).data;
+        const occupied=Uint8Array.from({length:n*n},(_,k)=>ink[4*k+3]>0?1:0);
+        return lfDist(occupied,n,n,1);
+    }
+    // 沿法向延续岸坡。只外推短程，防止把窗口边缘的沙嘴拉成长条。
+    function shoreJoin(f,H,noise,lfDist,deltaAngle) {
+        const {nf,cf,kind,wd}=f;
+        // 靠海一侧的分汊是开口水域。内陆河由河网续接，池塘不向外延伸。
+        // 距离也要重新量到海湖，否则河床附近的低值会被岸线扰动打穿。
+        let distance=wd;
+        if(kind.includes(3) || kind.includes(4)) {
+            const cs=deltaAngle==null ? 0 : Math.cos(deltaAngle), sn=deltaAngle==null ? 0 : Math.sin(deltaAngle);
+            const sea=kind.map((type,k)=>type===1 || type===2 ||
+                type===3 && cs*((k%nf)*cf-H)+sn*((k/nf|0)*cf-H)>0 ? 1 : 0);
+            distance=lfDist(sea,nf,nf,cf);
+            for(let k=0;k<sea.length;k++)if(sea[k])distance[k]=wd[k];
+        }
+        const read=(x,y)=>{
+            const u=Math.min(nf-1.00001,Math.max(0,(x+H)/cf)), v=Math.min(nf-1.00001,Math.max(0,(y+H)/cf));
+            const k=(u|0)+(v|0)*nf;
+            return mix(mix(distance[k],distance[k+1],u%1),mix(distance[k+nf],distance[k+nf+1],u%1),v%1);
+        };
+        return (x,y,outer)=>{
+            const a=Math.max(-H,Math.min(H,x)), b=Math.max(-H,Math.min(H,y));
+            const d=Math.hypot(x-a,y-b);
+            if(!d)return read(a,b);
+            const width=Math.min(1450,.76*H)*(1+.24*noise(x/610+2,y/620));
+            if(d>=width)return outer;
+            const edge=read(a,b), span=Math.max(42,5*cf);
+            const slope=(edge-read(a+(a-x)*span/d,b+(b-y)*span/d))/span;
+            const bend=noise(x/236,y/257)*72+noise(x/89-2,y/96)*22+noise(x/34,y/41)*6;
+            const drift=Math.max(-1,Math.min(1,slope))*105*Math.tanh(d/105);
+            const local=edge+drift+bend*step(0,175,d);
+            const t=step(0,width,d);
+            return mix(Math.max(-1200,Math.min(1200,local)),Math.max(-1200,Math.min(1200,outer)),t);
+        };
+    }
+
+    // 追到河口前方的实际海域。入海岬角向两侧后退，在陆架上逐渐转回世界岸线。
+    function deltaBay(H,R,cell,angle,land,noise) {
+        const cs=Math.cos(angle), sn=Math.sin(angle);
+        let end=0, turn=0;
+        for(let d=H;d<.72*R && !end;d+=cell*.5) {
+            for(const t of [0,-.24,.24,-.5,.5,-.84,.84,-1.25,1.25]) {
+                if(land(d*(cs-t*sn),d*(sn+t*cs))<=0){end=d;turn=t;break;}
+            }
+        }
+        const mouth=Math.max(H*2.6,end);
+        return (x,y,outer)=>{
+            const along=x*cs+y*sn, across=y*cs-x*sn;
+            const radial=Math.hypot(x,y);
+            if(radial>mouth*1.7+5*H)return outer;
+            // 主槽从分流口向外海转弯，末端用到轴线端点的距离收口，不能按纵向坐标截断。
+            const run=Math.max(0,Math.min(mouth,along));
+            const bend=turn*run*step(.72*H,mouth,run);
+            const side=Math.abs(across-bend);
+            const bar=noise(x/1310,y/1710)*263+noise(x/636,y/810)*152+
+                noise(x/288+3,y/275)*79+noise(x/128,y/137)*32;
+            const shore=H*(.38-.76*step(.18*H,2.66*H,side))-along+bar;
+            const width=1.85*H+.88*H*step(.65*H,4.4*H,run)+.24*H*noise(run/1520,4);
+            const flank=Math.hypot(side,along-run)-width+bar;
+            const bay=.5*(shore+flank+Math.hypot(shore-flank,H*.84));
+            const world=1450*Math.tanh(outer/1450);
+            const round=Math.max(0,H*.82-Math.abs(world-bay));
+            const joined=Math.min(world,bay)-round*round/(4*H*.82);
+            return mix(bay,joined,step(1.14*H,2.68*H,radial));
+        };
+    }
+
+    // 水域以闭环传给近景。轴线穿过精细图的四边，向外逐步变疏，
+    // 任意倍率下浅滩都取决于距岸距离，不会被区域图的像素宽度拉成黑带。
+    function waterRings(level,res,unit,H,join,tools) {
+        const R=res*.5*unit;
+        const ticks=[];
+        if(join) {
+            const count=Math.ceil(H/Math.max(5,H/224)), cell=H/count;
+            for(let i=0;i<=count;i++)ticks.push(i*cell);
+            for(let a=H,d=cell;a<H+unit*3;d=Math.min(unit,d*1.18))ticks.push(a+=d);
+        }
+        for(let i=0;i<res/2;i++){
+            const x=(i+.5)*unit;
+            if(!join || x>ticks.at(-1)+unit*.5)ticks.push(x);
+        }
+        ticks.push(R+unit*.5);
+        const axis=[...ticks.slice(join?1:0).reverse().map(x=>-x),...ticks];
+        const n=axis.length, field=new Float32Array(n*n).fill(1);
+        const pos=axis.map(v=>Math.max(0,Math.min(res-1.00001,(v+R)/unit-.5)));
+        for(let j=1;j<n-1;j++) {
+            const v=pos[j], row=(v|0)*res, y=axis[j];
+            for(let i=1;i<n-1;i++) {
+                const u=pos[i], k=row+(u|0), x=axis[i];
+                let z=mix(mix(level[k],level[k+1],u%1),mix(level[k+res],level[k+res+1],u%1),v%1);
+                if(join) {
+                    const d=radius(x,y)-H;
+                    if(d<unit*3)z=mix(join(x,y,z),z,step(0,unit*3,d));
+                }
+                field[i+j*n]=z;
+            }
+        }
+        const world=t=>mix(axis[t|0],axis[Math.min(n-1,(t|0)+1)],t%1);
+        return tools.marching(field,n,0).filter(line=>line.length>=6)
+            .map(line=>Float32Array.from(tools.chaikin(line.map(world),1)));
+    }
+
     function paint(region,state,tools,surface) {
         // 大湖、远古地貌和远离胜景核心的地表只有世界采样，不挖出城图窗口。
         if(surface)state={site:{half:0,rivers:[]},skeleton:{
@@ -159,7 +288,8 @@ self.RegionLandscape = (() => {
         const at=(x,y)=>Math.min(res-1,Math.max(0,Math.floor((x+R)/unit)))+
                          res*Math.min(res-1,Math.max(0,Math.floor((y+R)/unit)));
         const sample=(a,x,y)=>{
-            const u=(x+R)/cell, v=(y+R)/cell,i=u|0,j=v|0,k=i+j*n;
+            const u=Math.max(0,Math.min(n-1.0001,(x+R)/cell)), v=Math.max(0,Math.min(n-1.0001,(y+R)/cell));
+            const i=u|0,j=v|0,k=i+j*n;
             return mix(mix(a[k],a[k+1],u-i),mix(a[k+n],a[k+n+1],u-i),v-j);
         };
         function mask(lines) {
@@ -175,8 +305,20 @@ self.RegionLandscape = (() => {
         const open=new Uint8Array(wet.length), suitable=new Uint8Array(wet.length);
         const upland=self.RegionBiomes.dryRelief(region,noise,seed,tools);
         const natural=site.input?.city.naturalSite;
+        const survey=natural && sk.cityMesh;
+        const lake=surface?.natural==='nat-greatlake';
+        const deltaSite=natural?.proto==='nat-delta';
         const strait=natural?.proto==='nat-strait';
+        // 仅延续这四处有外海开口的近景。海向与精细地形一致，向外量至世界海岸。
+        const fjord=natural?.proto==='nat-icefjord';
+        const inlet=fjord || ['nat-arches','nat-mangrove','magic-tidemeadow'].includes(natural?.proto);
+        const bearing=inlet ? natural.geoMeta.seaHeading : 0;
+        const seaX=Math.cos(bearing), seaY=Math.sin(bearing);
+        let mouth=H;
+        if(inlet)while(mouth<R*.72 && sample(region.land,seaX*mouth,seaY*mouth)>0)mouth+=cell*.5;
         const heading=natural?.geoMeta.heading || 0, cs=Math.cos(heading), sn=Math.sin(heading);
+        const bay=deltaSite && deltaBay(H,R,cell,heading,(x,y)=>sample(region.land,x,y),noise);
+        const join=site.fine && shoreJoin(site.fine,H,noise,lfDist,deltaSite ? heading : undefined);
         let low=Infinity;
         for(let j=0,k=0;j<res;j++) for(let i=0;i<res;i++,k++) {
             const x=(i+.5)*unit-R, y=(j+.5)*unit-R;
@@ -184,26 +326,45 @@ self.RegionLandscape = (() => {
             const coast=sample(region.land,x,y);
             const r=radius(x,y);
             let shore=coast*320;
+            if(lake && Math.abs(shore)<1350) {
+                const inlet=noise(x/920,y/1690+4);
+                const bay=noise(x/1640+5,y/1510)*325+noise(x/470,y/460)*116+
+                    225*step(.21,.72,inlet)-86*step(.12,.48,noise(x/290,y/650));
+                shore+=bay*(1-step(270,1350,Math.abs(shore)))*(1-step(9500,18000,r));
+            }
+            if(bay)shore=bay(x,y,shore);
             // 海峡两岸从实景的岬角向真实海岸方向延伸，沿水道方向的两头始终开口。
             // 陆架与深海的海拔相差很大，按距岸的米数过渡，避免深海把两岸切成方块。
             if(strait && r<22000) {
                 const u=x*cs+y*sn, v=y*cs-x*sn, side=Math.sign(v);
                 const arc=u+side*310+.20*v+noise(x/1590,y/2200)*520;
-                const bank=Math.abs(v)-H*.17-.29*Math.abs(arc)+155*noise(x/790,y/760);
+                const mouth=step(.65*H,3.5*H,Math.abs(u));
+                const bend=H*.087*Math.sin(u/(H*.34))+130*noise(x/650,y/510);
+                const throat=site.input._siteStyle?.throat ?? H*.12;
+                const headland=H*.27*step(0,H*.74,Math.abs(u+(v>0?H*.11:-H*.08)));
+                const bank=Math.abs(v+bend)-throat-headland-mouth*(.33*Math.abs(arc)-145*noise(x/790,y/760));
                 const point=H*1.21+Math.abs(v)*.78-Math.abs(arc)+600*noise(x/1200,y/830);
                 const reach=15200+3900*noise(x/6000+23,y/4200)-Math.abs(v);
                 const cape=Math.min(bank,point,reach)+noise(x/295,y/340)*103;
                 shore=mix(cape,Math.max(-1400,Math.min(1400,shore)),step(10500,21600,r));
             }
-            // 海岸从精细海陆距离场向外续接，海湾的形状随距离逐渐服从世界地形。
-            if(r<H+1700 && site.fine) {
-                const f=site.fine, a=H/Math.max(H,r);
-                const q=Math.round((a*y+H)/f.cf)*f.nf+Math.round((a*x+H)/f.cf);
-                const shoreLocal=f.kind[q]===3 || f.kind[q]===4 ? Math.abs(f.wd[q]) : f.wd[q];
-                const waves=noise(x/270,y/270)*58+noise(x/740,y/740)*102;
-                const outer=Math.max(-1350,Math.min(1350,shore));
-                shore=mix(shoreLocal+waves*step(H,H+600,r),outer,step(H,H+1700,r));
+            // 海岸从精细海陆距离场向外续接，海湾的形状随距离逐渐服从世界地形，并在城外补充多尺度自然海岸微弯曲。
+            if(!strait && Math.abs(shore)<1800) {
+                const outerFade=step(H,H+1100,Math.hypot(x,y));
+                const microCoast=(noise(x/520+11,y/520-7)*96+noise(x/185-5,y/185+9)*38)*(1-step(350,1750,Math.abs(shore)));
+                shore+=microCoast*outerFade;
             }
+            if(inlet && r>H && r<mouth+4800) {
+                const v=x*seaX+y*seaY, u=x*seaY-y*seaX;
+                const bend=247*noise(v/1900,3.1)+98*noise(x/870,y/710);
+                const section=Math.abs(u+bend);
+                const lead=fjord ? section-.151*H-.184*v :
+                    Math.max(section-1.93*H-1.16*v,-v+343*noise(u/1820,v/1040));
+                const bank=lead+94*noise(x/360,y/440)+176*noise(x/1200,y/990);
+                const reach=1-step(mouth+1150,mouth+4800,Math.hypot(x,y));
+                shore=Math.min(shore,mix(Math.min(1400,shore),bank,reach));
+            }
+            if(join && r<H+1850)shore=join(x,y,shore);
             shoreLevel[k]=shore;
             if(shore<=0) {open[k]=1;wet[k]=1;}
             const h=relief+noise(x/1250,y/1250)*19+noise(x/360,y/360)*5;
@@ -282,6 +443,210 @@ self.RegionLandscape = (() => {
         }
         const channels=toCoast(rivers),tracks=landRoads(roads);
         const waterDist=lfDist(wet,res,res,unit);
+        // At the survey boundary continue the same spurs in metres, then taper into the world terrain.
+        if(state.townSurface) {
+            const limit=Math.min(res/2,Math.ceil((H+12400)/unit));
+            for(let j=res/2-limit;j<res/2+limit;j++)for(let i=res/2-limit;i<res/2+limit;i++){
+                const k=j*res+i;
+                if(wet[k] || open[k])continue;
+                const x=(i+.5)*unit-R, y=(j+.5)*unit-R;
+                const blend=1-step(H+3200,H+12400,Math.hypot(x,y));
+                const land=step(12,525,waterDist[k]);
+                if(blend>0)terrain[k]=Math.max(0,terrain[k])+state.townSurface.townHills(x,y)*blend*land;
+            }
+        }
+        // 当前打开的是自然奇观实景时，将城内塑造的峡谷、裂谷、海峡岬角、火山裙坡、雪峰余脉等真实地貌
+        // 沿主轴与河道无缝延展至城外数公里，彻底消除 ±half 处的高程方糕台座与河道截断。
+        const siteStyle=site.input?._siteStyle;
+        if(natural && H>0 && site.fine) {
+            const proto=siteStyle?.proto || natural.proto;
+            const ang=siteStyle?.heading ?? heading;
+            const ca=Math.cos(ang), sa=Math.sin(ang);
+            const drop=siteStyle?.relief || natural.geoMeta?.reliefM || 150;
+            const isCanyon=proto==='nat-canyon', isRift=proto==='nat-rift';
+            const isWaterfall=proto==='nat-waterfall' || proto==='magic-fall';
+            const summit=proto==='nat-summit';
+            const isPeak=proto==='nat-volcano' || summit || proto==='nat-mesa';
+            // Align the regional divide to the measured foot of the summit. Spread
+            // the height difference along the ridgeline, well beyond the site grid.
+            const foot=summit ? siteStyle.baseZ : 0;
+            const isGlacier=proto==='nat-glacier' || proto==='magic-frost';
+            const isOasis=proto==='nat-oasis';
+            if(isCanyon || isRift || isWaterfall || isPeak || isGlacier || isOasis || strait) {
+                const riverOnly=isCanyon || isWaterfall ? lfDist(mask(channels),res,res,unit) : null;
+                const reachOut=isCanyon || isRift ? H+5800 : strait ? H+5200 : isPeak || isGlacier ? H+4600 : H+3800;
+                for(let j=0,k=0;j<res;j++) for(let i=0;i<res;i++,k++) {
+                    if(open[k])continue;
+                    const x=(i+.5)*unit-R, y=(j+.5)*unit-R;
+                    const rr=Math.hypot(x,y);
+                    if((!summit && rr<H*.32) || rr>reachOut)continue;
+                    const fadeOut=(1-step(H*.92,reachOut,rr))*step(.32*H,.85*H,rr);
+                    const u=x*ca+y*sa, v=y*ca-x*sa;
+                    if(isCanyon && riverOnly) {
+                        // 沿出城河道继续下切峡谷谷槽，向外平滑收浅回归世界河谷，保证河流畅通无阻。
+                        const rd=riverOnly[k];
+                        const cutDepth=Math.min(drop*.72,Math.max(48,(siteStyle?.baseZ ?? terrain[k])-14));
+                        const fan=step(H*.68,H+2800,rr);
+                        const ravine=1-step(.015,.21,Math.abs(noise(x/680+7,y/740)+.19*noise(x/241,y/217)));
+                        const wallSpan=246+144*fan+83*noise(x/560,y/560)+179*ravine;
+                        const t=sat((rd-22)/wallSpan);
+                        const canyonWall=1-(t*.65+(Math.floor(t*3)+step(.15,.85,(t*3)%1))/3*.35);
+                        const rim=drop*(.24-.21*ravine)*Math.exp(-(((rd-wallSpan*1.18)/(wallSpan*.88))**2));
+                        terrain[k]=Math.max(2,terrain[k]+(rim-cutDepth*canyonWall)*fadeOut);
+                    } else if(isRift) {
+                        const a=u/H, out=step(.72,2.9,Math.abs(a));
+                        const axis=H*(.085*Math.sin(3.7*a+(siteStyle?.phase??0))+.055*Math.sin(6*a))
+                            +out*(.12*u+198*noise(u/1400,2));
+                        const b=(v-axis)/H;
+                        const side=.11*noise(u/640,v/390)*out;
+                        const left=-.17-.08*Math.sin(4*a+.2)+side;
+                        const right=.23+.07*Math.cos(3*a-1)-side;
+                        const trench=step(left-.14,left+.085,b)*(1-step(right-.11,right+.27,b));
+                        const ledge=Math.exp(-(((b-right+.06)/.21)**2));
+                        const spur=Math.exp(-(((b-left+.22)/.19)**2))*(.5+.46*noise(u/510,v/490));
+                        terrain[k]=Math.max(2,terrain[k]+drop*(-.56*trench+.09*ledge+.22*spur)*fadeOut);
+                    } else if(strait) {
+                        // 海峡两岸岬角向外延伸平缓递减的高地丘陵，告别出框秒塌平滩。
+                        const cape=step(0,260,shoreLevel[k])*(1-step(H*.55,reachOut,Math.abs(v)));
+                        const hill=(52+28*noise(x/620,y/620)+14*noise(x/210,y/210))*cape*fadeOut;
+                        terrain[k]+=hill;
+                    } else if(summit) {
+                        const a=u/H, b=v/H;
+                        const bend=.25*noise(u/1370,v/1240)+.12*Math.sin(2.2*a);
+                        const across=b-bend;
+                        const shoulder=Math.exp(-.167*a*a-.407*across*across);
+                        const ridge=Math.exp(-2.1*Math.abs(across))*(.84+.34*noise(u/530,v/750));
+                        const branch=a+.45*across+.19*noise(v/820,u/760);
+                        const spur=Math.exp(-2.6*Math.abs(branch-.68))*Math.exp(-.38*across*across);
+                        const rib=Math.exp(-2.9*Math.abs(branch+.86))*Math.exp(-.51*across*across);
+                        const flank=step(38,400,waterDist[k])*(1-step(H*1.65,reachOut,rr));
+                        const outcrop=Math.exp(-2.6*Math.abs(across+.19*Math.sin(3.1*a)))*
+                            (Math.exp(-(((a-1.37)/.36)**2))+.8*Math.exp(-(((a+1.57)/.43)**2)));
+                        terrain[k]+=flank*((foot-terrain[k])*shoulder+H*(.15*ridge+.106*spur+.091*rib+.125*outcrop));
+                    } else if(proto==='nat-volcano') {
+                        // The breached rim feeds a sinuous lava tongue and smaller vents on the same fault.
+                        const angle=siteStyle.breach, c=Math.cos(angle), s=Math.sin(angle);
+                        const a=(u*c+v*s)/H, b=(v*c-u*s)/H+.13*noise(u/810,v/950);
+                        const lobe=step(.12,.88,a)*(1-step(1.44,3.3,a))*Math.exp(-((b/(.19+.09*Math.max(0,a)))**2));
+                        const neck=Math.hypot((a-1.54)/.6,(b+.46)/.51);
+                        const cone=Math.exp(-neck*neck*1.62)-.26*Math.exp(-neck*neck*27);
+                        const spur=Math.hypot((a+1.36)/.87,(b-.32+.16*a)/.42);
+                        const vent=Math.exp(-spur*spur*1.27)*(.84+.41*noise(u/420,v/370));
+                        const slope=Math.exp(-.68*rr/H)*(.63+.37*noise(u/630,v/610));
+                        const foot=step(2.65*H,.48*H,rr);
+                        const lift=siteStyle.height*(.56*slope+.16*lobe+.49*cone+.34*vent);
+                        terrain[k]+=(lift+.6*(siteStyle.baseZ-terrain[k])*foot)*fadeOut*step(0,230,waterDist[k]);
+                    } else if(proto==='nat-mesa') {
+                        const a=u/H, b=v/H-siteStyle.skew*a+.09*noise(u/480,v/530);
+                        const bed=.58-Math.abs(b+.17*Math.sin(a*2.1))+.24*noise(u/790,v/430);
+                        const edge=bed-.43*Math.abs(noise(u/875,v/740))+.085*noise(u/371,v/265);
+                        const talus=.19*step(-.41,.14,edge)+.23*step(-.04,.09,edge)+.22*step(.19,.27,edge);
+                        // Isolated caps follow the bedding plane where erosion spared the hard layer.
+                        const outcrop=Math.min(Math.hypot((a-1.48)/.51,(b+.48)/.33),
+                            Math.hypot((a+1.28)/.42,(b-.4)/.29))+.21*noise(u/325,v/211);
+                        const remnant=.21*step(1.57,.6,outcrop)+.39*step(.83,.47,outcrop);
+                        const bench=(siteStyle.topZ-siteStyle.baseZ)*Math.max(talus,remnant);
+                        const foot=step(2.26*H,.58*H,rr);
+                        terrain[k]+=(bench+.52*(siteStyle.baseZ-terrain[k])*foot)*fadeOut*step(0,205,waterDist[k]);
+                    } else if(isGlacier) {
+                        const axis=.14*H*Math.sin(2.6*u/H)+121*noise(u/1100,2);
+                        const bank=Math.abs(v-axis)/H;
+                        const wall=step(.16,.65,bank)*(1-step(.72,2.4,bank));
+                        const trough=(1-step(.18,.52,bank))*Math.tanh(u/H);
+                        terrain[k]+=(wall*(126+60*noise(x/610,y/685))-52*trough)*fadeOut;
+                    } else if(isWaterfall) {
+                        const along=u+step(70,730,Math.abs(v))*180*noise(x/583,y/623);
+                        const shelf=.57-step(-140,183,along);
+                        const valley=1-step(120,1270,riverOnly[k]);
+                        const terrace=1-step(170,1970,Math.abs(v));
+                        const shift=drop*shelf*(.59*terrace+.41*valley);
+                        terrain[k]=Math.max(2,terrain[k]+shift*fadeOut);
+                    } else if(isOasis) {
+                        const drift=v/64+u/182+2.5*noise(u/540,v/370);
+                        const dune=(18+11*noise(u/470,v/410))*Math.pow(.5+.5*Math.cos(drift+.45*Math.sin(drift)),2);
+                        terrain[k]+=dune*fadeOut;
+                    }
+                }
+            }
+        }
+        // 主脊、支脉、冲沟都使用米制世界坐标，距离只控制强度，不沿实景的四条边造山。
+        if(survey){
+            const proto=siteStyle?.proto||natural.proto;
+            const mountain=fjord || ['nat-summit','nat-volcano','nat-glacier','magic-frost'].includes(proto);
+            const broken=['nat-rift','nat-mesa','nat-canyon','nat-waterfall','magic-fall','magic-rift'].includes(proto);
+            const lowland=['nat-delta','nat-reef','nat-oasis','magic-maelstrom','magic-storm'].includes(proto);
+            const strength=proto==='nat-summit'?165:mountain?134:broken?83:strait?91:lowland?10:57;
+            const angle=siteStyle?.heading??heading;
+            const ca=Math.cos(angle),sa=Math.sin(angle);
+            const ridges=(a,b)=>.36-Math.hypot(.09,noise(a,b));
+            const count=Math.ceil((H+13500)/unit);
+            for(let j=Math.max(0,res/2-count);j<Math.min(res,res/2+count);j++)
+            for(let i=Math.max(0,res/2-count);i<Math.min(res,res/2+count);i++){
+                const k=i+j*res;
+                if(open[k])continue;
+                const x=(i+.5)*unit-R, y=(j+.5)*unit-R, r=Math.hypot(x,y);
+                if(r>H+13500)continue;
+                const a=x*ca+y*sa,b=y*ca-x*sa;
+                const u=a+440*noise(x/1270,y/930+17),v=b+310*noise(y/860,x/1120-4);
+                const crest=ridges(u/1700,v/810);
+                const branch=ridges((v+.53*u)/425,(u-.2*v)/930);
+                const crag=ridges((a+v*.68)/206,(b-u*.45)/182);
+                const banks=step(10,strait?420:260,waterDist[k]);
+                const blend=step(.25*H,1.18*H,r)*(1-step(H+4500,H+13500,r));
+                const elevation=terrain[k];
+                const amp=strength*banks*blend;
+                const ridge=1.24*crest+.55*branch+.21*crag+.07*noise(a/125,b/146);
+                terrain[k]=Math.max(1,elevation+amp*(ridge+.19));
+                // 岬角高地从水线向内渐升，不受原先洋底的负高程影响。
+                if(strait)terrain[k]=Math.max(terrain[k],banks*(110+54*branch+31*crag+68*noise(u/920,v/700))*blend);
+            }
+        }
+        if(lake) {
+            for(let k=0;k<terrain.length;k++){
+                if(open[k] || waterDist[k]>4100)continue;
+                const x=(k%res+.5)*unit-R,y=(Math.floor(k/res)+.5)*unit-R;
+                const bank=step(28,840,waterDist[k])*(1-step(1700,4100,waterDist[k]));
+                const ridge=.53-Math.abs(noise(x/1480,y/970+noise(x/740,y/910)*.61));
+                const marsh=step(-.22,.31,noise(x/1350+6,y/1180)+.29*noise(x/430,y/675));
+                terrain[k]+=bank*(1-.76*marsh)*Math.max(0,71+167*ridge+31*noise(x/354,y/410));
+            }
+        }
+        if(survey) {
+            // 在混合区内量出实景高程与区域地形的差值。只把宽脊和谷肩带到外侧，
+            // 由区域地形保留远处细节。水下点和岸边都不参与抬升。
+            const f=site.fine, count=72, tau=2*Math.PI;
+            const delta=new Float32Array(count), smooth=new Float32Array(count);
+            const limit=Math.min(520,.38*H);
+            for(let i=0;i<count;i++) {
+                const a=tau*i/count;
+                let total=0, weight=0;
+                for(const t of [.51,.6,.69,.78]) {
+                    const x=H*t*Math.cos(a), y=H*t*Math.sin(a), k=at(x,y);
+                    const q=Math.round((y+H)/f.cf)*f.nf+Math.round((x+H)/f.cf);
+                    if(open[k] || f.kind[q] || f.wd[q]<32)continue;
+                    const w=step(32,185,f.wd[q])*step(0,235,waterDist[k]);
+                    total+=w*Math.max(-limit,Math.min(limit,f.dem[q]-terrain[k]));
+                    weight+=w;
+                }
+                delta[i]=total/Math.max(1,weight);
+            }
+            for(let i=0;i<count;i++) {
+                for(let j=-3;j<=3;j++)smooth[i]+=delta[(i+j+count)%count]*(4-Math.abs(j))/16;
+            }
+            const reach=Math.min(H*3.2,H+3700), span=Math.min(res/2,Math.ceil(reach/unit));
+            for(let j=res/2-span;j<res/2+span;j++)for(let i=res/2-span;i<res/2+span;i++) {
+                const k=j*res+i;
+                if(open[k] || waterDist[k]<24)continue;
+                const x=(i+.5)*unit-R, y=(j+.5)*unit-R, r=Math.hypot(x,y);
+                if(r<.35*H || r>=reach)continue;
+                const outer=step(.68*H,reach,r);
+                const angle=Math.atan2(y,x)+.31*outer*noise(x/1170,y/1140);
+                const p=count*(1+angle/tau), index=Math.floor(p);
+                const offset=mix(smooth[index%count],smooth[(index+1)%count],p-index);
+                const fade=step(.35*H,.74*H,r)*(1-outer)*step(24,230,waterDist[k]);
+                terrain[k]=Math.max(1,terrain[k]+.74*offset*fade);
+            }
+        }
         // 局部路网的出口先找可达的终点，再沿地势回溯。这里与城市街道共用寻路和曲线细分。
         const paths=[],streams=[],springs=[],outlets=[];
         const arch=[1,-1,res,-res,res+1,res-1,-res+1,-res-1];
@@ -406,8 +771,11 @@ self.RegionLandscape = (() => {
                 const x=X(k),y=Y(k),a=at(x,y);
                 if(radius(x,y)<H || wet[a]) {cost[k]=Infinity;continue;}
                 const dx=x-p.x,dy=y-p.y,d=Math.hypot(dx,dy),dot=(dx*p.tx+dy*p.ty)/Math.max(d,1);
-                const h=terrain[a],slope=Math.hypot(terrain[a+1]-terrain[a-1],terrain[a+res]-terrain[a-res])/(2*unit);
-                const hollow=(terrain[a+2]+terrain[a-2]+terrain[a+2*res]+terrain[a-2*res]-4*h)/4;
+                const ai=a%res, aj=(a/res)|0;
+                const h=terrain[a];
+                const tAt=(ci,cj)=>terrain[Math.max(0,Math.min(res-1,cj))*res+Math.max(0,Math.min(res-1,ci))];
+                const slope=Math.hypot(tAt(ai+1,aj)-tAt(ai-1,aj),tAt(ai,aj+1)-tAt(ai,aj-1))/(2*unit);
+                const hollow=(tAt(ai+2,aj)+tAt(ai-2,aj)+tAt(ai,aj+2)+tAt(ai,aj-2)-4*h)/4;
                 const wood=noise(x/1700-19,y/1700)+.48*noise(x/510,y/510);
                 const climb=(h-base)/Math.max(200,d);
                 cost[k]=1+.7*(.5+.5*noise(x/410,y/410))+Math.min(9,slope*(creek?3:17))+.38*(1-dot)+
@@ -464,11 +832,9 @@ self.RegionLandscape = (() => {
         for(const p of heads)extend(p,true);
         for(const p of exits)extend(p,false);
         let roadDist=lfDist(mask([...tracks,...paths]),res,res,unit);
-        const coastlines=[];
-        if(open.includes(1))for(const line of tools.marching(shoreLevel,res,0)) {
-            if(line.length<6)continue;
-            coastlines.push(Float32Array.from(line,v=>(v+.5)*unit-R));
-        }
+        const hasOpenWater=open.includes(1);
+        const localShore=join && (site.fine.kind.includes(1) || site.fine.kind.includes(2));
+        const coastlines=hasOpenWater ? waterRings(shoreLevel,res,unit,H,localShore && join,tools) : [];
         for(const run of channels) {
             const p=run.at(-1), prev=run.at(-2);
             if(!prev || radius(p.x,p.y)>=R || coastValue(p)<-unit)continue;
@@ -509,6 +875,10 @@ self.RegionLandscape = (() => {
         const reclaimed=sk.fields.off.length>0 && cl.agri>.45 && cl.precipMm>550;
         const edge=H-unit*.85;
         const sea=[84,128,156], shelf=[146,186,184], snow=[233,233,221], sand=[218,202,160];
+        const waterCanvas=hasOpenWater ? new OffscreenCanvas(res,res) : null;
+        const waterCtx=waterCanvas ? waterCanvas.getContext('2d',{willReadFrequently:true}) : null;
+        const waterImg=waterCtx ? waterCtx.createImageData(res,res) : null;
+        const waterData=waterImg ? waterImg.data : null;
         for(let j=0,k=0;j<res;j++) for(let i=0;i<res;i++,k++) {
             const x=(i+.5)*unit-R,y=(j+.5)*unit-R;
             const h=terrain[k], z=Math.max(0,h-low), river=waterDist[k];
@@ -519,7 +889,7 @@ self.RegionLandscape = (() => {
             const grain=(random()-.5)*6;
             const pasture=step(50,1300,roadDist[k]);
             const ice=step(snowline-80,snowline+90,h);
-            const shade=Math.max(-37,Math.min(36,(dx+dy)*94))+grain+variation*7;
+            const shade=(survey?0:Math.max(-37,Math.min(36,(dx+dy)*94)))+grain+variation*7;
             const treeless=[0,1,12].includes(cl.biome);
             let woodland=treeless ? 0 : step(.12,.76,variation+.22*pasture+.3*vegetation-.17+slope*.8) *
                 (arid ? .1 + .75*(1-step(60,420,river)) : 1) * (1-ice)*step(0,85,roadDist[k])*step(0,95,river);
@@ -534,15 +904,26 @@ self.RegionLandscape = (() => {
                 const a=edge/Math.max(edge,d);
                 const q=at(x*a,y*a);
                 const mass=(4*canopyDensity[q]+canopyDensity[q-1]+canopyDensity[q+1]+canopyDensity[q-res]+canopyDensity[q+res])/8;
-                const f=step(-.55*H,Math.min(980,H*.36)+variation*Math.min(H*.2,350),dist);
-                woodland=mix(sat(mass/55),woodland,f)*step(0,75,river);
+                const f=step(-.55*H,Math.min(1150,H*.48)+variation*Math.min(H*.24,380),dist);
+                const edgeMass=sat(mass/(natural ? 26 : 55));
+                woodland=mix(Math.max(edgeMass,woodland*.55),woodland,f)*step(0,75,river);
             }
             if(upland && !open[k] && !wet[k] && !treeless && !barren) {
                 // 干沟的背阴处留灌丛，迎风坡露出砾石。稀树草原不再整片默认为裸地。
-                const hollow=(terrain[k+3]+terrain[k-3]+terrain[k+3*res]+terrain[k-3*res]-4*h)*.25;
+                const hL=terrain[j*res+Math.max(0,i-3)], hR=terrain[j*res+Math.min(res-1,i+3)];
+                const hU=terrain[Math.max(0,j-3)*res+i], hD=terrain[Math.min(res-1,j+3)*res+i];
+                const hollow=(hR+hL+hD+hU-4*h)*.25;
                 const brush=noise(x/680-21,y/680+5)+.58*noise(x/193,y/193)+.48*sat(hollow/10);
                 woodland=Math.max(woodland,.47*step(.49,1.1,brush)*step(0,130,roadDist[k])*
                     step(.21,.045,slope)*(1-ice)*step(300,1100,Math.hypot(x,y)));
+            }
+            if(survey && (natural.proto==='nat-forest' || natural.proto==='magic-grove') &&
+                !natural.geoMeta?.isIce && !open[k] && !wet[k] && d<4*H) {
+                const u=x*cs+y*sn, v=y*cs-x*sn;
+                const valley=noise(u/1100,v/460+.71*noise(u/690,v/780));
+                const mass=step(-.49,.41,valley+.38*noise(x/277,y/315));
+                const trail=1-step(.55,3.8,Math.hypot(u*.87,v*1.22)/H);
+                woodland=Math.max(woodland,mass*trail*step(15,118,river)*(1-ice));
             }
             forest[k]=woodland;
             if(!nomad && !barren && !wet[k] && slope<.12 && h<snowline-65 && woodland<.66 &&
@@ -561,7 +942,7 @@ self.RegionLandscape = (() => {
             }
             const high=step(115,750,z), mid=step(0,270,z);
             const beach=open[k]?0:.32*(1-step(0,100,river));
-            const contour=slope>.075 && (h%55+55)%55 < Math.min(5,slope*unit*.9)?8:0;
+            const contour=!survey && slope>.075 && (h%55+55)%55 < Math.min(5,slope*unit*.9)?8:0;
             // 仅在实际跨越海陆零线的单元内计算岸线覆盖率。
             const margin=open[k]!==open[k+1] || open[k]!==open[k-1] || open[k]!==open[k+res] || open[k]!==open[k-res];
             let coast=1-open[k];
@@ -579,7 +960,17 @@ self.RegionLandscape = (() => {
                 data[k*4+q]=mix(ocean,color+shade-contour,coast);
             }
             data[k*4+3]=255;
+            if(waterData) {
+                const wAlpha=Math.round((1-coast)*255);
+                if(wAlpha>0) {
+                    waterData[k*4]=255;
+                    waterData[k*4+1]=255;
+                    waterData[k*4+2]=255;
+                    waterData[k*4+3]=wAlpha;
+                }
+            }
         }
+        if(waterCtx && waterImg) waterCtx.putImageData(waterImg,0,0);
         // 从已有地块和有人居住的地点扩展。水面、陡坡与不宜种植的土壤切断传播。
         const queue=origins;
         for(let i=0;i<queue.length;i++) {
@@ -598,6 +989,30 @@ self.RegionLandscape = (() => {
         const land={region,state,tools,upland,at,terrain,forest,wet,open,unit,res,noise,seed,art,image,suitable,roadDist,waterDist,dryDist,snowline,arid};
         self.RegionBiomes.paint(land);
         self.RegionNaturals.paint(land);
+        // Extend the damp margins of the travertine terraces down the outlet.
+        // Preserve the pools and let small shaded groves break up the clearing.
+        if(survey && natural.proto==='magic-spring' && siteStyle) {
+            const {cx,cy,heading}=siteStyle, ca=Math.cos(heading), sa=Math.sin(heading);
+            const span=Math.min(res/2,Math.ceil(H*4/unit));
+            for(let j=res/2-span;j<res/2+span;j++)for(let i=res/2-span;i<res/2+span;i++) {
+                const k=j*res+i;
+                if(wet[k])continue;
+                const x=(i+.5)*unit-R-cx, y=(j+.5)*unit-R-cy;
+                const u=x*ca+y*sa,v=y*ca-x*sa;
+                const glade=noise(u/721+5,v/508)+.48*noise(x/267,y/325);
+                const outlet=v+.22*H*noise(u/810,5)+.34*H*glade;
+                const patch=Math.hypot(u/(u>0?2.84:1.69),outlet/.91)/H-.46*glade;
+                const cover=step(1.36,.23,patch)*step(15,148,waterDist[k]);
+                if(!cover)continue;
+                const grove=step(-.64,.27,glade);
+                forest[k]=mix(forest[k],.21+.47*grove,cover);
+                const shade=13*noise(x/163,y/182)-38*grove;
+                const pixels=image.data, p=k*4;
+                pixels[p]=mix(pixels[p],142+shade,cover);
+                pixels[p+1]=mix(pixels[p+1],160+shade,cover);
+                pixels[p+2]=mix(pixels[p+2],129+shade,cover);
+            }
+        }
         // 先按实际面积筛选连片耕区，避免噪声在荒地和路旁生成几块孤田。
         // 只按共边相连，同一片的底色和条田共用筛选结果。城图原田仍由城图绘制。
         for(let k=0;k<suitable.length;k++)if(suitable[k]===1) {
@@ -688,14 +1103,15 @@ self.RegionLandscape = (() => {
             subdivideFurlong(poly,x,y,h,r,angle,false,style,arable,fields);
         }
         // 林冠尺寸直接取城图，密度则来自连续的地形场。整张图共享这一份分布。
-        const grove=new OffscreenCanvas(res,res), cg=grove.getContext('2d');
+        // 所有 Worker 离屏画布统一使用 CPU 位图，避免 3D 模式终止 Worker 后导致跨线程 GPU ImageBitmap 句柄失效。
+        const grove=new OffscreenCanvas(res,res), cg=grove.getContext('2d',{willReadFrequently:true});
         const density=cg.createImageData(res,res);
         for(let k=0;k<forest.length;k++) {
             const value=step(.02,.84,forest[k])*(sk.siteGeo?.dam ? .74 : 1);
             density.data[4*k+3]=(open[k]||!forest[k] && barren)?0:Math.round(255*(.034+.96*value));
         }
         cg.putImageData(density,0,0);
-        const canopy=new OffscreenCanvas(768,768), tc=canopy.getContext('2d');
+        const canopy=new OffscreenCanvas(768,768), tc=canopy.getContext('2d',{willReadFrequently:true});
         const rs=rng(hash32(seed,'crowns')), radii=sk.trees;
         tc.scale(.5,.5);
         for(let j=0;j<1536;j+=10)for(let i=0;i<1536;i+=10) {
@@ -705,23 +1121,37 @@ self.RegionLandscape = (() => {
             tc.fillStyle=art.wood;tc.beginPath();tc.arc(x,y,r,0,2*Math.PI);tc.fill();
         }
         // 用同一地貌噪声控制高精度细节的有效范围，跨出窗口前去掉所有裁切痕迹。
-        const detail=new OffscreenCanvas(384,384), dc=detail.getContext('2d');
-        const delta=natural?.proto==='nat-delta' ? site.fine : null;
+        const mineral=['nat-volcano','nat-rift','nat-mesa','nat-canyon','nat-waterfall'].includes(siteStyle?.proto);
+        const detail=new OffscreenCanvas(384,384), dc=detail.getContext('2d',{willReadFrequently:true});
+        const riverBed=site.rivers.length && !sk.siteGeo?.dam ? site.fine : null;
+        const built=builtDistance(dc,sk,H,lfDist);
         const maskData=dc.createImageData(384,384);
         for(let i=0;i<384;i++)for(let j=0;j<384;j++) {
             const x=i/191.5-1,y=j/191.5-1;
             const v=noise(x*3,y*3)*.14+noise(x*11,y*11)*.045;
             let a=sk.siteGeo?.dam ? step(.975,.38+v,Math.hypot(x,y)) :
                 step(.985,.45+v,Math.pow(x**4+y**4,.25));
+            if(natural && site.fine) {
+                const r=Math.hypot(x,y);
+                a=1-step((mineral ? .33 : .49)+v*.62,1.01+v*.49,r);
+                a*=1-step(.91,1,Math.max(Math.abs(x),Math.abs(y)));
+                const f=site.fine, q=Math.round((x+1)*H/f.cf)+Math.round((y+1)*H/f.cf)*f.nf;
+                const protect=(1-step(2,95,Math.abs(f.wd[q])))*step(1,.89,Math.max(Math.abs(x),Math.abs(y)));
+                a=Math.max(a,protect);
+            }
             // 树洞城负责整片低枝和门道。只在枝梢之外的林地与区域图交接。
             if(sk.treeGates)a=Math.max(a,step(1870,1510,Math.hypot(x,y)*H));
-            // 三角洲的海面与河道共用水面轮廓。只让实际河床接到框外干流，
-            // 入海后的延长线不参与遮罩，避免把海面切成块。
-            if(delta) {
-                const {nf,cf,rd}=delta;
+            // 城图与外圈的河道在方形图框处交接。只保留河床和窄岸带，
+            // 避免树林透过河面，也不将入湖后的延长线盖在湖面上。
+            if(riverBed) {
+                const {nf,cf,rd}=riverBed;
                 const k=Math.round((x+1)*H/cf)+Math.round((y+1)*H/cf)*nf;
-                a=Math.max(a,step(5*cf,cf,rd[k]));
+                const edge=Math.max(cf,2*H/384);
+                const core=natural ? step(1,.87,Math.max(Math.abs(x),Math.abs(y))) : 1;
+                a=Math.max(a,core*step(5*edge,2*edge,rd[k]));
             }
+            // 扩两像素保护墙垛和屋檐，余下四像素向郊野平滑过渡，避免城郊方框。
+            if(built)a=Math.max(a,step(6,2,built[i+j*384]));
             maskData.data[4*(i+j*384)+3]=Math.round(a*255);
         }
         dc.putImageData(maskData,0,0);
@@ -734,10 +1164,126 @@ self.RegionLandscape = (() => {
                 self.TreeGround.walks(walks,read,a.x,a.y,b.x,b.y,a.w||3.5);
             }
         }
+        // 为城外开放水域按连通分量区分外海（基准 0）与高地内陆湖（保留真实湖面标高），
+        // 避免 cityHinterland 把高原内陆湖误压到 0 海拔，从而在城框和湖岸拉出垂直水墙与尖刺山峰。
+        let waterLevel=null;
+        const wk=region.waterKind;
+        const hasLakeSource=(wk && wk.includes(2)) || (site.fine && site.fine.kind.includes(2));
+        if(hasOpenWater && hasLakeSource) {
+            waterLevel=new Float32Array(wet.length);
+            const seen=new Uint8Array(wet.length);
+            const compQueue=new Int32Array(wet.length);
+            const bankQueue=new Int32Array(wet.length);
+            const bankDist=new Uint8Array(wet.length);
+            const fine=site.fine;
+            const worldWaterKind=(x,y)=>{
+                if(!wk)return 0;
+                const u=Math.max(0,Math.min(n-1.0001,(x+R)/cell)), v=Math.max(0,Math.min(n-1.0001,(y+R)/cell));
+                const i0=u|0, j0=v|0, k0=i0+j0*n;
+                const a=wk[k0], b=wk[k0+1], c=wk[k0+n], d=wk[k0+n+1];
+                if(a===1 || b===1 || c===1 || d===1)return 1;
+                if(a===2 || b===2 || c===2 || d===2)return 2;
+                return 0;
+            };
+            for(let start=0;start<wet.length;start++) {
+                if(!open[start] || seen[start])continue;
+                let head=0, tail=0;
+                compQueue[tail++]=start;
+                seen[start]=1;
+                let seaHits=0, lakeHits=0, innerLakeSum=0, innerLakeCount=0;
+                let reliefSum=0, reliefCount=0;
+                const shoreHeights=[];
+                let bankTail=0;
+                while(head<tail) {
+                    const p=compQueue[head++];
+                    const px=p%res, py=(p/res)|0;
+                    const x=(px+.5)*unit-R, y=(py+.5)*unit-R;
+                    const rr=radius(x,y);
+                    let tagged=0;
+                    if(fine && rr<=H+unit) {
+                        const fi=Math.max(0,Math.min(fine.nf-1,Math.round((x+H)/fine.cf)));
+                        const fj=Math.max(0,Math.min(fine.nf-1,Math.round((y+H)/fine.cf)));
+                        const fq=fj*fine.nf+fi;
+                        if(fine.kind[fq]===1) { tagged=1; seaHits++; }
+                        else if(fine.kind[fq]===2 && fine.depth[fq]>0) {
+                            tagged=2; lakeHits++;
+                            innerLakeSum+=fine.dem[fq]+fine.depth[fq];
+                            innerLakeCount++;
+                        }
+                    }
+                    if(!tagged) {
+                        if(strait && rr<22000) seaHits++;
+                        else {
+                            const wType=worldWaterKind(x,y);
+                            if(wType===1) seaHits++;
+                            else if(wType===2) lakeHits++;
+                        }
+                    }
+                    const relZ=sample(region.elevation,x,y);
+                    reliefSum+=relZ;
+                    reliefCount++;
+                    for(let d=0;d<4;d++) {
+                        if((d===0 && px===res-1) || (d===1 && px===0) || (d===2 && py===res-1) || (d===3 && py===0))continue;
+                        const nb=p+arch[d];
+                        if(open[nb]) {
+                            if(!seen[nb]) { seen[nb]=1; compQueue[tail++]=nb; }
+                        } else if(bankDist[nb]===0) {
+                            bankDist[nb]=1;
+                            bankQueue[bankTail++]=nb;
+                            if(rr>H && (shoreHeights.length<4096 || (nb&7)===0)) shoreHeights.push(terrain[nb]);
+                        }
+                    }
+                }
+                const isLake=innerLakeCount>0 ? (seaHits===0 || innerLakeCount>=seaHits*4) : (seaHits===0 && lakeHits>0);
+                if(!isLake) {
+                    for(let b=0;b<bankTail;b++) bankDist[bankQueue[b]]=0;
+                    continue;
+                }
+                let level=0;
+                if(innerLakeCount>0) {
+                    level=Math.max(0,innerLakeSum/innerLakeCount);
+                } else {
+                    const meanRelief=reliefSum/Math.max(1,reliefCount);
+                    if(shoreHeights.length) {
+                        shoreHeights.sort((a,b)=>a-b);
+                        const p10=shoreHeights[Math.floor(shoreHeights.length*.1)];
+                        level=Math.max(0,Math.min(meanRelief,p10-.3));
+                    } else {
+                        level=Math.max(0,meanRelief);
+                    }
+                }
+                if(level>0) {
+                    for(let c=0;c<tail;c++) waterLevel[compQueue[c]]=level;
+                    // 仅对紧邻内陆湖的窄岸带做噪声托底，防止噪声把平缓湖岸压到湖面以下。
+                    const bankReach=5;
+                    for(let bHead=0;bHead<bankTail;bHead++) {
+                        const bp=bankQueue[bHead], distStep=bankDist[bp];
+                        const minBank=level+.25;
+                        if(terrain[bp]<minBank) {
+                            const f=1-(distStep-1)/bankReach;
+                            terrain[bp]=mix(terrain[bp],minBank,f*f*(3-2*f));
+                        }
+                        if(distStep>=bankReach)continue;
+                        const bx=bp%res, by=(bp/res)|0;
+                        for(let d=0;d<4;d++) {
+                            if((d===0 && bx===res-1) || (d===1 && bx===0) || (d===2 && by===res-1) || (d===3 && by===0))continue;
+                            const nb=bp+arch[d];
+                            if(!open[nb] && bankDist[nb]===0) {
+                                bankDist[nb]=distStep+1;
+                                bankQueue[bankTail++]=nb;
+                            }
+                        }
+                    }
+                }
+                for(let b=0;b<bankTail;b++) bankDist[bankQueue[b]]=0;
+            }
+        }
         const relief=upland ? self.RegionBiomes.contours(terrain,wet,res,unit,tools) : [];
         const texture={half:R,res,colors:data,wet,ember:land.ember,rift:land.rift,
-            angle:region.naturals.find(n=>n.metrics.region===2)?.heading || .48, seed:region.seed};
-        return {texture,relief,buttress:land.buttress,detail:detail.transferToImageBitmap(),image:grid.transferToImageBitmap(),density:grove.transferToImageBitmap(),
+            angle:(region.naturals || []).find(n=>n?.metrics?.region===2)?.heading || .48, seed:region.seed};
+        return {texture,terrain,open,waterLevel,meshFault:land.meshFault,relief,buttress:land.buttress,
+            water:waterCanvas ? waterCanvas.transferToImageBitmap() : null,
+            detail:detail.transferToImageBitmap(),image:grid.transferToImageBitmap(),density:grove.transferToImageBitmap(),
             crowns:canopy.transferToImageBitmap(),plots:fields.ftone.length,
             fields:{pts:Float32Array.from(fields.fp),off:Uint32Array.from(fields.foff),tone:Uint8Array.from(fields.ftone)},
             roads:tracks,paths,rivers:channels,streams,springs,coastlines};

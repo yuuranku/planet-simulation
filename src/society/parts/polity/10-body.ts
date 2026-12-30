@@ -57,6 +57,9 @@
                 if (s === -1 || crownOf.has(s) || q.n < top.get(s))
                     continue; // 须是本文化圈首屈一指的大国
                 const nom = nomadAt(q, y);
+                // 严酷荒漠、极寒带或重度湿热密林带难以支撑起常设跨洲大一统帝国
+                if (!nom && ((q.harshNow || 0) >= 0.42 || (q.jungleNow || 0) >= 0.48))
+                    continue;
                 if (nom ? !(cs[p] >= 3 && q.horde !== undefined && q.n >= 0.33 * EMPN) : !(cs[p] >= 5 && q.n >= EMPN))
                     continue; // 游牧帝国：大汗号令诸部即可称尊
                 cand.push(p);
@@ -76,7 +79,7 @@
         // existing states change through recorded political or military actions.
         const rndFrontier = mulberry32Pol((h.seed | 0) + 79147);
         const rndFoundOrder = mulberry32Pol((h.seed | 0) + 81473), rndFound = mulberry32Pol((h.seed | 0) + 81479);
-        function incorporatePockets(y: any, cap: any) {
+        function incorporatePockets(y: number, cap: ArrayLike<number>) {
             const countryArea = new Float64Array(PPol.length);
             let totalArea = 0;
             for (let r = 1; r <= nR; r++) {
@@ -116,7 +119,7 @@
                 return capitalReach.get(p).get(r) ?? Infinity;
             };
             const candidates = G.HistoryTerritory.pockets({ R: RPol, owner,
-                eligible: (r: any) => RPol.area[r] > 0,
+                eligible: (r: number) => RPol.area[r] > 0 && habitable(r) && human.total(r) > 0,
                 live: (p: any) => PPol[p].died === null && !PPol[p].rebel && PPol[p].n > 0,
                 maxRegions: (p: any) => Math.min(8, Math.max(1, Math.floor(PPol[p].n * .15))),
                 maxArea: (p: any) => Math.max(totalArea / Math.max(1, nR), countryArea[p] * .15),
@@ -151,8 +154,28 @@
                     const days = entryDays(p, a) + edgeDays(edge, RPol.eid[k]);
                     if (days > administration.budget)
                         continue;
-                    const chance = cult[r] === rulingCultureAtPol(PPol[p], y) ? .80 : cult[r] === -1 ? .32 : .06;
-                    const score = chance / (1 + days / administration.budget);
+                    // 优先归附与本国多面相邻的凹角无主地，抑制沿无人区边界单格拉出细长飘带
+                    let ownNb = 0, ownDegA = 0;
+                    for (let k2 = RPol.off[r]; k2 < RPol.off[r + 1]; k2++) {
+                        if (!RPol.edges[RPol.eid[k2]].sea && owner[RPol.nbr[k2]] === p) ownNb++;
+                    }
+                    for (let k2 = RPol.off[a]; k2 < RPol.off[a + 1]; k2++) {
+                        if (!RPol.edges[RPol.eid[k2]].sea && owner[RPol.nbr[k2]] === p) ownDegA++;
+                    }
+                    let chance = cult[r] === rulingCultureAtPol(PPol[p], y) ? .80 : cult[r] === -1 ? .32 : .06;
+                    let shapeFactor = ownNb >= 2 ? (1 + 0.35 * Math.min(3, ownNb - 1)) : 1;
+                    if (ownNb === 1 && PPol[p].n >= 5 && !looseAt(PPol[p], y)) {
+                        const extending = kmBetween(PPol[p].cap, r) > kmBetween(PPol[p].cap, a) * 1.02;
+                        if (ownDegA <= 1 && extending && PPol[p].n >= 7)
+                            continue;
+                        if (ownDegA <= 2 && extending) {
+                            chance *= 0.35;
+                            shapeFactor *= 0.25;
+                        } else {
+                            shapeFactor *= 0.65;
+                        }
+                    }
+                    const score = chance * shapeFactor / (1 + days / administration.budget);
                     let list = offers.get(p);
                     if (!list)
                         offers.set(p, list = []);

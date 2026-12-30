@@ -1,10 +1,11 @@
         // ================= 9. 国家 =================
         progressSoc('人文 · 国家形成', 0.92);
-        const urban = settlements.filter((s: any) => s.tier !== 'site');
+        const urban = settlements.filter((s: {tier: string}) => s.tier !== 'site');
+        const mayFound = (cell: number) => civLib[civ[cell] - 1]?.social?.canFound !== false;
         const byCiv = new Map();
         for (const s of urban) {
             const c = civ[s.cell];
-            if (c > 0) {
+            if (c > 0 && mayFound(s.cell)) {
                 if (!byCiv.has(c))
                     byCiv.set(c, []);
                 byCiv.get(c).push(s);
@@ -417,7 +418,7 @@
                     break;
                 }
             }
-            if (!attached && regSize[r] >= 2)
+            if (!attached && regSize[r] >= 2 && mayFound(s.cell))
                 extraCores.push({ s, civ: civ[s.cell], strength: 0.8, island: true });
         }
         if (extraCores.length) {
@@ -602,7 +603,7 @@
                 }
             }
         }
-        function countryRows(cityCounts: any) {
+        function countryRows(cityCounts: ArrayLike<number>) {
             const kPop = new Float64Array(nK), kArea = new Float64Array(nK), kRegions = new Int32Array(nK);
             const grassArea = new Float64Array(nK), forestArea = new Float64Array(nK);
             for (let i = 0; i < N; i++)
@@ -627,7 +628,8 @@
                 const pasture = 0.65 * grassArea[st] / area + 0.35 * pastureOf(k.s.cell);
                 const woods = 0.65 * forestArea[st] / area + 0.35 * woodland[k.s.cell] / 255;
                 const autonomy = cfg.nomadShare / 0.25;
-                if (cities <= 6 && nr() < Math.min(0.93, smoothstep(0.21, 0.73, pasture) * (sub === 'pastoral' ? 1 : 0.78) * autonomy))
+                const nomadProb = sub === 'pastoral' ? smoothstep(0.32, 0.72, pasture) : smoothstep(0.42, 0.78, pasture) * 0.72;
+                if (cities <= 6 && nr() < Math.min(0.93, nomadProb * autonomy))
                     form = 'nomadic';
                 else if (sub === 'new-world' || sub === 'tribal' || (cities <= 3 && nr() < smoothstep(0.33, 0.75, woods) * 0.8 * autonomy))
                     form = cities <= 2 ? 'chiefdom' : 'league';
@@ -642,7 +644,7 @@
                 const duchy = form === 'monarchy' && lib.t.duchy && lib.t.duchy.length && (cities <= 3 || kPop[st] < (maxPopByCiv.get(k.civ) || 0) * 0.25) ? lib.t.duchy : null;
                 const base = drawSoc(lib, 'states'), r0 = nr(), title = duchy ? duchy[Math.floor(r0 * duchy.length)] : titles[Math.floor(r0 * titles.length)];
                 const FORM: Record<string, string> = { monarchy: '君主制王国', empire: '帝国', republic: '共和国', cityRepublic: '城邦', nomadic: '游牧政权', chiefdom: '酋邦', league: '联盟' };
-                return { name: base + title, short: base, bare: G.CultureExt && G.CultureExt.bareName ? G.CultureExt.bareName(base) : base, form, formLabel: FORM[form], capital: settlements.indexOf(k.s), civ: k.civ - 1, culture: k.civ - 1, language: Math.max(0, language[k.s.cell] - 1), religion: Math.max(0, religionRaw[k.s.cell] - 1), pop: Math.round(kPop[st]), area: Math.round(kArea[st]), cities: cities, strength: k.strength };
+                return { name: base + title, short: base, bare: G.CultureExt && G.CultureExt.bareName ? G.CultureExt.bareName(base) : base, form, formLabel: FORM[form], capital: settlements.indexOf(k.s), civ: k.civ - 1, culture: k.civ - 1, language: Math.max(0, language[k.s.cell] - 1), religion: originRules[k.civ - 1]?.faith === 'none' ? -1 : Math.max(0, religionRaw[k.s.cell] - 1), pop: Math.round(kPop[st]), area: Math.round(kArea[st]), cities: cities, strength: k.strength };
             });
         }
         if (theme === 'country') {
@@ -652,7 +654,7 @@
                     cityCounts[stateSoc[site.cell]]++;
             attachNearshoreIslands(null, null);
             const countries = countryRows(cityCounts);
-            const religions = siteReligion ? siteReligion.seeds.map((s: any) => ({ ...s.row, creation: s.row.id })) : religionRows();
+            const religions = siteReligion ? siteReligion.seeds.map((s: { row: Record<string, unknown> & { id?: number } }) => ({ ...s.row, creation: s.row.id })) : religionRows();
             progressSoc('人文 · 山川形便', 0.97);
             const countryF = G.Borders.countryBoundaries(PSoc, Hy, Cl, stateSoc, land, cfg.seed, urban);
             void countries;

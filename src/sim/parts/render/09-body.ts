@@ -181,6 +181,31 @@
                         }
                     }
             }
+            // 1d) 国家/省份/治理图：清亮精致紧致包边（微提纯色度、极轻收亮），绝不发灰或晕染做旧
+            if (polLabelBuf) {
+                const w2 = w * 2;
+                for (let py = 1; py < hRen - 1; py++) {
+                    const row = py * w;
+                    for (let px = 1; px < w - 1; px++) {
+                        const o = row + px, L0 = polLabelBuf[o];
+                        if (L0 < 0 || !(cs[o] > 0)) continue;
+                        const oo = o * 4;
+                        if (polLabelBuf[o - 1] !== L0 || polLabelBuf[o + 1] !== L0 || polLabelBuf[o - w] !== L0 || polLabelBuf[o + w] !== L0) {
+                            const r0 = outRen[oo], g0 = outRen[oo + 1], b0 = outRen[oo + 2];
+                            const lum = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+                            outRen[oo] = Math.max(0, Math.min(255, (lum + (r0 - lum) * 1.20) * 0.95));
+                            outRen[oo + 1] = Math.max(0, Math.min(255, (lum + (g0 - lum) * 1.20) * 0.95));
+                            outRen[oo + 2] = Math.max(0, Math.min(255, (lum + (b0 - lum) * 1.20) * 0.95));
+                        } else if (px >= 2 && px < w - 2 && py >= 2 && py < hRen - 2 && (polLabelBuf[o - 2] !== L0 || polLabelBuf[o + 2] !== L0 || polLabelBuf[o - w2] !== L0 || polLabelBuf[o + w2] !== L0)) {
+                            const r0 = outRen[oo], g0 = outRen[oo + 1], b0 = outRen[oo + 2];
+                            const lum = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+                            outRen[oo] = Math.max(0, Math.min(255, (lum + (r0 - lum) * 1.08) * 0.98));
+                            outRen[oo + 1] = Math.max(0, Math.min(255, (lum + (g0 - lum) * 1.08) * 0.98));
+                            outRen[oo + 2] = Math.max(0, Math.min(255, (lum + (b0 - lum) * 1.08) * 0.98));
+                        }
+                    }
+                }
+            }
             // 2) 抗锯齿海岸线与湖岸线：按到等值线的像素距离着色
             const CWID = compo ? 0.85 + 0.55 * dprK : 1.1 * LINEK, LWID = compo ? 1 : LINEK, CAA = compo ? 0.92 : COASTA, CCOL = compo ? CCOAST : COASTC, LEC2 = compo ? CCOAST : LEC, LEA2 = compo ? 0.55 : LEA;
             if (aux.coast !== false)
@@ -270,8 +295,8 @@
             for (let y = 0; y < req.h; y++) {
                 const from = ((y + pad) * w + pad) * 4, to = from + req.w * 4, at = y * req.w * 4;
                 crop.set(outRen.subarray(from, to), at);
-                if (mask)
-                    mask.set((surfaceRen as any).subarray(from, to), at);
+                if (mask && surfaceRen)
+                    mask.set(surfaceRen.subarray(from, to), at);
             }
             if (mask)
                 crop.surfaceMask = mask;

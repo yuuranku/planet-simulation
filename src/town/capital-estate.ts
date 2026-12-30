@@ -36,7 +36,7 @@
     if(!city.formerCapital)return null;
     const scale=seatScale("palace",city.realm,city.population,p.builtArea);
     const target=Math.max(41000+17000*scale.power,scale.targetArea);
-    const reach=Math.min(site.half*.91,Math.max(930,builtR*1.65)),roads:any[]=[];
+    const reach=Math.min(site.half*.91,Math.max(930,builtR*1.65)),roads:{x:number;y:number;tx:number;ty:number;e:number;cost:number}[]=[];
     for(let e=0;e<g.ea.length;e++){
       if(!g.alive[e] || g.ebridge[e] || g.ecls[e]>2)continue;
       const a=g.ea[e],b=g.eb[e],dx=g.x[b]-g.x[a],dy=g.y[b]-g.y[a],len=Math.hypot(dx,dy);
@@ -75,7 +75,7 @@
             const score=r.cost+site.slopeAt(x,y)*1.6+(inside ? .21 : 0)+Math.abs(aspect-.86)*.3;
             if(best && score>=best.score)continue;
             if(precinctOverlap(precincts,ring,bounds) || estate && polysOverlap(ring,estate.ring,6))continue;
-            if(g.edgesNear(bounds[0]-28,bounds[1]-28,bounds[2]+28,bounds[3]+28).some((e: any)=>{
+            if(g.edgesNear(bounds[0]-28,bounds[1]-28,bounds[2]+28,bounds[3]+28).some((e: number)=>{
               const i=g.ea[e],j=g.eb[e];
               return distPolySeg(ring,g.x[i],g.y[i],g.x[j],g.y[j])<g.ew[e]*.5+2;
             }))continue;
@@ -226,15 +226,20 @@
     if (ratio < 1) {
       const gx = best.x + best.uy * best.b, gy = best.y - best.ux * best.b;
       const reduction = best.b * (1 - ratio);
-      best.x += best.uy * reduction;
-      best.y -= best.ux * reduction;
-      best.a *= ratio;
-      best.b *= ratio;
-      best.ring = best.ring.map((v: any, i: any) => {
+      const shrunkRing = best.ring.map((v: number, i: number) => {
         const origin = i % 2 ? gy : gx;
         return origin + (v - origin) * ratio;
       });
-      best.street = around(best.ring, setback);
+      const shrunkStreet = around(shrunkRing, setback);
+      const shrunkInset = shrunkStreet ? insetEdges(shrunkRing, Array(shrunkRing.length / 2).fill(best.wallW / 2 + 3)) : null;
+      if (shrunkStreet && shrunkInset) {
+        best.x += best.uy * reduction;
+        best.y -= best.ux * reduction;
+        best.a *= ratio;
+        best.b *= ratio;
+        best.ring = shrunkRing;
+        best.street = shrunkStreet;
+      }
     }
     best.bounds = bbox(best.ring);
     const { street, rx, ry, sx, sy } = best;
@@ -290,9 +295,9 @@
   }
   function reserveWonderPrecincts(c: any, g: any, fort: any, inner: any, estate: any): any[] {
     const { CP, input, site, p, M, builtR, urbanAt, axisAng } = c;
-    const wonders = (input.city.wonders || []).filter((w: any) => w.base !== "city")
-      .sort((a: any, b: any) => b.prestige - a.prestige || a.id.localeCompare(b.id));
-    const precincts: any[] = [];
+    const wonders = (input.city.wonders || []).filter((w: {base: string}) => w.base !== "city")
+      .sort((a: {prestige: number; id: string}, b: {prestige: number; id: string}) => b.prestige - a.prestige || a.id.localeCompare(b.id));
+    const precincts: any[] = [...(c.precincts || [])];
     if (!wonders.length) return precincts;
     const walled = fort && fort.wall !== "open";
     const wall = walled ? fort : null;
@@ -358,9 +363,10 @@
       }
       return null;
     }
-    function candidates(shore: boolean): any[] {
+    function candidates(shore: boolean) {
       // 未连到城内路网的孤立街段会在清理时移除，不能作为奇观正门的接入点。
-      const connected = connectedNodes(g, c.marketNode), out: any[] = [];
+      const connected = connectedNodes(g, c.marketNode);
+      const out: { e:number; x:number; y:number; d:number; tx:number; ty:number; main:boolean }[] = [];
       for (let e = 0; e < g.ea.length; e++) {
         if (!g.alive[e] || g.ebridge[e] || g.ecls[e] > 1 || !connected.has(g.ea[e])) continue;
         const a = g.ea[e], b = g.eb[e], dx = g.x[b] - g.x[a], dy = g.y[b] - g.y[a];
@@ -375,11 +381,253 @@
           out.push({ e, x, y, d, tx: dx / len, ty: dy / len, main: g.ecls[e] === 0 });
         }
       }
-      const align = (s: any): number => Math.abs(Math.sin(2 * (Math.atan2(s.ty, s.tx) - axisAng)));
+      const align = (s: typeof out[number]): number => Math.abs(Math.sin(2 * (Math.atan2(s.ty, s.tx) - axisAng)));
       return out.sort((a, b) => a.d - b.d || Number(b.main) - Number(a.main) || align(a) - align(b));
     }
     const junctions = g.x.flatMap((x: any, i: any) => g.adj[i].filter((e: any) => g.alive[e] && g.ecls[e] === 0).length >= 3 ? [[x, g.y[i]]] : []);
-    const crossesWall = (ax: number, ay: number, bx: number, by: number): any => wall?.crosses(ax, ay, bx, by) || inner?.crosses(ax, ay, bx, by);
+    const crossesWall = (ax: number, ay: number, bx: number, by: number): boolean =>
+      !!(wall?.crosses(ax, ay, bx, by) || inner?.crosses(ax, ay, bx, by));
+    // Keep the shore around the plot inside the detailed survey when viewed
+    // obliquely. Rank edge sites last, without losing a town's only real berth.
+    const hasShoreView = (x: number, y: number, width: number, depth: number) =>
+      site.half - Math.max(Math.abs(x), Math.abs(y)) >= Math.max(135, 1.25 * Math.hypot(width, depth));
+    // Salt pans and windmills follow the bank but stand entirely on land.
+    // The sampled shoreline supplies the tangent and its local +Y points inland.
+    function bankSlot(w: { proto: string; size: { w: number; d: number } }) {
+      if (!site.fine) return null;
+      const salt = w.proto === 'harbor-salt';
+      const streetW = clamp(p.wStreet, 4, 8), pad = streetW / 2 + 1;
+      const connected = connectedNodes(g, c.marketNode);
+      const banks = shoreFrontages(site).filter(({ x, y, ux, uy }) =>
+        !salt || site.waterKindAt(x + uy * site.fine.cf, y - ux * site.fine.cf) === 1);
+      const distance = (s: ShoreFrontage) => Math.hypot(s.x - M[0], s.y - M[1]);
+      banks.sort((a, b) => distance(a) - distance(b));
+      for (const open of [true, false]) for (const scale of [1, 0.8, 0.61, 0.46, 0.34, 0.24, 0.17]) {
+        const bw = w.size.w * scale, bd = w.size.d * scale;
+        if (Math.min(bw, bd) < 22) break;
+        // A continuous waterfront street may already occupy the first strip.
+        for (const setback of [3, streetW + 11]) for (const bank of banks) {
+          const { ux, uy } = bank, nx = -uy, ny = ux;
+          const x = bank.x + nx * (bd / 2 + setback), y = bank.y + ny * (bd / 2 + setback);
+          if (hasShoreView(x, y, bw, bd) !== open) continue;
+          const px = x + nx * bd / 2, py = y + ny * bd / 2;
+          const ring = box(x, y, ux, uy, bw, bd), bb = bbox(ring);
+          if (bb.some(v => Math.abs(v) + pad >= site.half) || !site.polyDry(ring, 1, 3) ||
+              precinctOverlap(precincts, ring, bb) || (palaceLot && polysOverlap(ring, palaceLot)) ||
+              (estate && polysOverlap(ring, estate.ring))) continue;
+          if (g.edgesNear(bb[0] - 16, bb[1] - 16, bb[2] + 16, bb[3] + 16).some((e: number) => {
+            const a = g.ea[e], b = g.eb[e];
+            return distPolySeg(ring, g.x[a], g.y[a], g.x[b], g.y[b]) < g.ew[e] / 2 + 1;
+          })) continue;
+          let clear = true;
+          for (let i = 0; i < 8 && clear; i += 2) {
+            const ax = ring[i], ay = ring[i + 1], bx = ring[(i + 2) % 8], by = ring[(i + 3) % 8];
+            clear = !crossesWall(ax, ay, bx, by) && moatOK(ax, ay, bx, by, pad);
+          }
+          const cols = Math.ceil(bw / 6), rows = Math.ceil(bd / 6);
+          for (let i = 0; i <= cols && clear; i++) for (let j = 0; j <= rows; j++) {
+            const u = (i / cols - 0.5) * bw, v = (j / rows - 0.5) * bd;
+            const sx = x + ux * u + nx * v, sy = y + uy * u + ny * v;
+            if (site.wet(sx, sy, 1) || site.snowAt(sx, sy) || site.slopeAt(sx, sy) > p.maxSlope) {
+              clear = false;
+              break;
+            }
+          }
+          if (!clear) continue;
+          // Set the street mouth back from the gate to admit a cross street
+          // without letting a diagonal approach cut through the working yard.
+          const mx = px + nx * (pad + 2), my = py + ny * (pad + 2);
+          if (!site.segDry(mx, my, px, py, pad) || crossesWall(mx, my, px, py) ||
+              !moatOK(mx, my, px, py, pad) || !wonderClear(precincts, mx, my, px, py, pad) ||
+              (g.roadClear && !g.roadClear(mx, my, px, py, streetW / 2))) continue;
+          const approach = { site, g, fort, clearOfMoat(ax: number, ay: number, bx: number, by: number) {
+            return distPolySeg(ring, ax, ay, bx, by) >= pad && !crossesWall(ax, ay, bx, by) &&
+              moatOK(ax, ay, bx, by, pad) && estateClear(estate, ax, ay, bx, by, pad) &&
+              wonderClear(precincts, ax, ay, bx, by, pad) &&
+              (!g.roadClear || g.roadClear(ax, ay, bx, by, streetW / 2));
+          } };
+          const road = roadConnection(approach, connected, mx, my, 320, streetW);
+          if (!road) continue;
+          if (g.roadClear && typeof road.gate === 'object' &&
+              (!g.roadClear(road.x, road.y, road.gate.x, road.gate.y, streetW / 2) ||
+               !g.roadClear(road.gate.x, road.gate.y, mx, my, streetW / 2))) continue;
+          const joint = attach(approach, road, mx, my, streetW);
+          const end = g.addSegment(joint, px, py, streetW, 1, false, 0.03);
+          if (Math.hypot(g.x[end] - px, g.y[end] - py) > 0.1) continue;
+          g.nodeKeep[end] = 1;
+          const plot = pack(w, 'harbor', x, y, Math.atan2(uy, ux), bw, bd, [nx, ny], [px, py]);
+          if (salt) {
+            // Survey the dry strip for a feeder race. Stop both lips at the
+            // shoreline, even where it curves across the inlet at an angle.
+            const width = Math.min(5, bw * 0.041);
+            const ax = x - nx * bd / 2, ay = y - ny * bd / 2;
+            let length = 0;
+            for (let step = 0.5; step <= setback; step += 0.5) {
+              const tx = ax - nx * step, ty = ay - ny * step;
+              if (!site.segDry(tx - ux * width / 2, ty - uy * width / 2, tx + ux * width / 2, ty + uy * width / 2, 0.1, 1) ||
+                  crossesWall(ax, ay, tx, ty) || !moatOK(ax, ay, tx, ty, width / 2) ||
+                  !wonderClear(precincts, ax, ay, tx, ty, width / 2)) break;
+              length = step;
+            }
+            plot.intake = { width, length };
+          }
+          return plot;
+        }
+      }
+      return null;
+    }
+    // A slip needs a dry approach and water under its outer fingers. Measure the
+    // signed shore distance along connected streets before reserving any block.
+    function tidalSlot(w: { size: { w: number; d: number } }, layout: 'coast' | 'river' | 'floating') {
+      const floating = layout === 'floating',
+        streetW = clamp(p.wStreet, 4, 8),
+        pad = streetW / 2 + 1;
+      const depth = (x: number, y: number) =>
+        site.fine ? site.fbil(site.fine.wd, x, y) : Math.min(site.bil(site.shoreD, x, y), site.riverDist(x, y, 600));
+      const span = clamp(w.size.d, 44, Math.min(site.half * 0.48, 255));
+      const frontage = clamp(w.size.w, 44, Math.min(site.half * 0.51, 284));
+      const reach = 420;
+      const stations = candidates(true);
+      const banks: { e: number; rx: number; ry: number; x: number; y: number; dx: number; dy: number }[] = [];
+      for (const { e, x: rx, y: ry } of stations) {
+        const dist = depth(rx, ry);
+        if (dist < 10 || dist > reach) continue;
+        const h = Math.max(5, site.cell * 0.42);
+        const nx = depth(rx - h, ry) - depth(rx + h, ry),
+          ny = depth(rx, ry - h) - depth(rx, ry + h);
+        const norm = Math.hypot(nx, ny);
+        if (norm < 0.01) continue;
+        const dx = nx / norm,
+          dy = ny / norm;
+        let d = 0;
+        while (d <= 440 && !site.wet(rx + d * dx, ry + d * dy)) d += clamp(depth(rx + d * dx, ry + d * dy) * 0.75, 2, 22);
+        if (d > 440) continue;
+        let lo = Math.max(0, d - 22);
+        for (let i = 0; i < 8; i++) {
+          const mid = (lo + d) / 2;
+          if (site.wet(rx + dx * mid, ry + dy * mid)) d = mid;
+          else lo = mid;
+        }
+        const x = rx + dx * d,
+          y = ry + dy * d;
+        const kind = site.waterKindAt(x + dx * 6, y + dy * 6);
+        if (layout === 'coast' ? kind !== 1 : !kind || kind === 4) continue;
+        // Use the local normal at the quay itself. A river can turn sharply
+        // between the approach road and the actual bank.
+        const ux = depth(x - h, y) - depth(x + h, y),
+          uy = depth(x, y - h) - depth(x, y + h);
+        const mag = Math.hypot(ux, uy);
+        if (mag > 0.01) banks.push({ e, rx, ry, x, y, dx: ux / mag, dy: uy / mag });
+      }
+      // Several streets may all project onto the same busy quay. Also survey
+      // the coast along its length and connect from the nearest clear street.
+      if (layout === 'coast' && site.fine) {
+        const distance = (b: ShoreFrontage) => Math.hypot(b.x - M[0], b.y - M[1]);
+        const coast = shoreFrontages(site).filter(({ x, y, ux, uy }) => site.waterKindAt(x + uy * 6, y - ux * 6) === 1);
+        coast.sort((a, b) => distance(a) - distance(b));
+        for (const { x, y, ux, uy } of coast) {
+          const dx = uy, dy = -ux;
+          const px = x - dx * (pad + 0.25), py = y - dy * (pad + 0.25);
+          let best = reach * reach, approach: typeof banks[number] | undefined;
+          for (const { e, x: rx, y: ry } of stations) {
+            const u = px - rx, v = py - ry, d2 = u * u + v * v;
+            if (d2 >= best || u * dx + v * dy < 7 + g.ew[e] / 2 ||
+                crossesWall(rx, ry, px, py) || !site.segDry(rx, ry, px, py, streetW / 2, 3) ||
+                !moatOK(rx, ry, px, py, pad) || !landingAccess(fort, rx, ry, px, py)) continue;
+            best = d2;
+            approach = { e, rx, ry, x, y, dx, dy };
+          }
+          if (approach) banks.push(approach);
+        }
+      }
+      // The outer barges and the pier ends both reach 0.4665 of the plot.
+      // Keep the whole strip wet through the bend, including a fairway beyond
+      // the pier heads for two inland boats (up to 5.6 m beam apiece).
+      // On larger sites leave at least one third of the channel clear.
+      const outer = floating ? -0.24 : -0.09;
+      function marketClear(x: number, y: number, dx: number, dy: number, width: number, side: number, advance: number) {
+        const tip = 0.47 * side;
+        const fairway = Math.max(12, (advance + tip) / 2);
+        const from = outer * side, to = tip + fairway, strip = 0.94 * width;
+        const cols = Math.ceil(strip / 4), rows = Math.ceil((to - from) / 4);
+        for (let i = 0; i <= cols; i++) {
+          const u = (i / cols - 0.5) * strip;
+          const sx = x + dy * u, sy = y - dx * u;
+          if (Math.max(Math.abs(sx + dx * to), Math.abs(sy + dy * to)) >= site.half) return false;
+          for (let j = 0; j <= rows; j++) {
+            const v = to - (to - from) * j / rows;
+            if (!site.wet(sx + dx * v, sy + dy * v, -0.35)) return false;
+          }
+        }
+        return true;
+      }
+      // Local +Y points seaward. Try all regular berths before turning the
+      // market into a single bank-parallel row with short boarding fingers.
+      const sizes = [1, 0.8, 0.61, 0.46, 0.34, 0.24, 0.17]
+        .map(factor => ({ side: span * factor, width: frontage * factor }))
+        .filter(({ side }) => side >= 22);
+      if (floating) for (const side of [20, 16, 12]) sizes.push({ side, width: Math.min(frontage, 3 * side) });
+      for (const open of [true, false]) for (const { side, width } of sizes) {
+        for (const bank of banks) {
+          const { e, rx, ry, dx, dy } = bank;
+          // Waterfront streets follow the shore at a small, fixed setback. Put
+          // the rear apron there and project the remaining deck over the water.
+          const advance = side * 0.5 - Math.min(pad + 0.25, side * 0.22);
+          const x = bank.x + dx * advance,
+            y = bank.y + dy * advance;
+          if (hasShoreView(x, y, width, side) !== open) continue;
+          const px = x - dx * side * 0.5,
+            py = y - dy * side * 0.5;
+          if ((px - rx) * dx + (py - ry) * dy < 7 + g.ew[e] / 2 || site.snowAt(px, py)) continue;
+          if (
+            site.slopeAt(px, py) > p.maxSlope ||
+            !site.segDry(rx, ry, px, py, 1, 3) ||
+            crossesWall(rx, ry, px, py) ||
+            !moatOK(rx, ry, px, py, pad) ||
+            !wonderClear(precincts, rx, ry, px, py, pad)
+          )
+            continue;
+          const bounds = box(x, y, dy, -dx, width, side),
+            bb = bbox(bounds);
+          if (
+            bb.some((v) => Math.abs(v) + pad >= site.half) ||
+            precinctOverlap(precincts, bounds, bb) ||
+            (palaceLot && polysOverlap(bounds, palaceLot)) ||
+            (estate && polysOverlap(bounds, estate.ring))
+          )
+            continue;
+          if (
+            g.edgesNear(bb[0] - 16, bb[1] - 16, bb[2] + 16, bb[3] + 16).some((q: number) => {
+              const a = g.ea[q],
+                b = g.eb[q];
+              return distPolySeg(bounds, g.x[a], g.y[a], g.x[b], g.y[b]) < g.ew[q] * 0.5;
+            })
+          )
+            continue;
+          let legal = true;
+          for (const t of [-0.37, -0.18, 0, 0.18, 0.37]) {
+            const sx = x + dy * t * width,
+              sy = y - dx * t * width;
+            if (
+              !site.wet(sx + dx * outer * side, sy + dy * outer * side) ||
+              !site.wet(sx + dx * 0.38 * side, sy + dy * 0.38 * side) ||
+              crossesWall(sx - dx * side * 0.5, sy - dy * side * 0.5, sx + dx * side * 0.5, sy + dy * side * 0.5) ||
+              !moatOK(sx - dx * side * 0.5, sy - dy * side * 0.5, sx + dx * side * 0.5, sy + dy * side * 0.5, pad)
+            ) {
+              legal = false;
+              break;
+            }
+          }
+          if (!legal || (floating && !marketClear(x, y, dx, dy, width, side, advance))) continue;
+          const portal = [px, py].map(Math.fround);
+          const from = g.splitEdge(e, rx, ry),
+            end = g.addSegment(from, ...portal, streetW, 1, false, 0.03);
+          g.nodeKeep[from] = g.nodeKeep[end] = 1;
+          return pack(w, 'harbor', x, y, Math.atan2(-dx, dy), width, side, [-dx, -dy], portal);
+        }
+      }
+      return null;
+    }
     function fit(w: any, slot: string, stations: any[], mode: string, limit: number, capacity: number, compact: boolean, remote: boolean = false, minFraction: number = 0): any {
       const urban = mode !== "suburban";
       let rawD = Math.max(44,w.size.d || w.size.w || 80);
@@ -471,6 +719,8 @@
             g.nodeKeep[joint] = g.nodeKeep[from] = 1;
             const end = g.addSegment(joint, ...portal, streetW, 1, false, 0.03);
             g.nodeKeep[end] = 1;
+            // 深层城从大街接到院门即可，预留的施工边界不沿四周再铺一圈方路。
+            if (input.city.deep) return pr;
             // box() orders corners around the footprint, with local +Y on the edge 2→3.
             let node = joint;
             for (const i of [6, 0, 2, 4]) {
@@ -485,11 +735,21 @@
       return null;
     }
     for (const wonder of wonders) {
-      const def = self.DataWonders.PROTO_BY_ID[wonder.proto];
+      const def = self.DataWonders.PRECINCT_BY_ID[wonder.proto];
       if (!def || def.urbanSlot === "city-wide") continue;
       if(wonder.proto==="fort-sea"){
         const seat=input.fortIslet;
         if(seat){const {cx,cy,angle:a}=seat;precincts.push(pack(wonder,"offshore",cx,cy,a,1.32*wonder.size.w,1.32*wonder.size.d,[Math.cos(a),Math.sin(a)],null));}
+        continue;
+      }
+      if (wonder.proto === 'harbor-salt' || wonder.proto === 'monument-mills') {
+        const bank = bankSlot(wonder);
+        if (bank) precincts.push(bank);
+        continue;
+      }
+      if (def.waterfront) {
+        const berth = tidalSlot(wonder, def.waterfront);
+        if (berth) precincts.push(berth);
         continue;
       }
       const slot = wonderPlotSlot(def);
@@ -542,7 +802,9 @@
     });
     for (let i = 0; i < ring.length; i += 2) F.towers.push(ring[i], ring[i + 1], wallW * 1.35, 0, angle);
     if (role === "castle") F.features.push({ kind: "keep", seatKeep: true, x, y, s: Math.min(50, Math.sqrt(area(ring)) * 0.18), ang: angle });
-    const courtyard = insetEdges(ring, Array(ring.length / 2).fill(wallW / 2 + 3))!.inner;
+    const courtyardInset = insetEdges(ring, Array(ring.length / 2).fill(wallW / 2 + 3));
+    if (!courtyardInset) return;
+    const courtyard = courtyardInset.inner;
     const form = capitalCourtForm(c.p.axes, c.p.seed);
     const courts = role === "palace" ? planCapitalCourts(courtyard, facing, blocks.length, scale.imperial, c.p.axes.culture, form, [gateX, gateY]) : null;
     if (courts) {

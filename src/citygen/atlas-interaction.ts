@@ -38,7 +38,7 @@ interface Window {
         let wheelFrame = 0, motionFrame = 0, wheelExponent = 0, wheelX = 0, wheelY = 0, wheelCommit = 0;
         let gestureMoved = false, gestureMultiple = false, tapTarget: EventTarget | null = null, destroyed = false;
         const now = () => root.performance.now();
-        const listen = (target: EventTarget, name: string, callback: (event: any) => void, options?: any) => {
+        const listen = (target: EventTarget, name: string, callback: (event: any) => void, options?: AddEventListenerOptions) => {
             target.addEventListener(name, callback, options);
             listeners.push(() => target.removeEventListener(name, callback, options));
         };
@@ -224,7 +224,8 @@ interface Window {
                 try { viewport.setPointerCapture(event.pointerId); } catch (_err) { /* ignore */ }
             }
             const camera = getCamera(), bounds = viewport.getBoundingClientRect();
-            const ratio = before.distance > 0 && after.distance > 0 ? after.distance / before.distance : 1;
+            const rawRatio = before.distance >= 10 && after.distance >= 10 ? after.distance / before.distance : 1;
+            const ratio = Math.max(0.5, Math.min(2, rawRatio));
             const nextScale = Math.max(camera.minimumScale, Math.min(camera.maximumScale, camera.scale * ratio));
             const x = (before.x - bounds.left - camera.translateX) / camera.scale;
             const y = (before.y - bounds.top - camera.translateY) / camera.scale;
@@ -250,7 +251,6 @@ interface Window {
         };
         for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
             listen(viewport, name, finishPointer);
-        listen(root, 'blur', () => { if (pointers.size) stop(); });
         listen(viewport, 'selectstart', event => { if (!editable(event.target))
             event.preventDefault(); });
         listen(viewport, 'dragstart', event => event.preventDefault());

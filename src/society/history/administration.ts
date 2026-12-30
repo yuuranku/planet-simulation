@@ -63,7 +63,14 @@
     }
     // 航运、山道和集市使本区乡民向港口集中。通商后逐步形成，战乱断航就收缩。
     // 只在未分配的城镇人口额度内转移，从不新增区块居民。
-    function settleHarbor(port: any, year: number, rural: number) {
+    interface PortTown {
+        idx: number; r: number; founded: number; ruined: number | null;
+    }
+    interface TradingPort {
+        city: PortTown;
+        links: readonly { year: number; other: PortTown; sea: boolean }[];
+    }
+    function settleHarbor(port: TradingPort, year: number, rural: number) {
         const alive=G.HistoryCities.cityExists;
         if(rural<=0 || !alive(port.city,year)) return 0;
         let activity=0;
@@ -73,24 +80,35 @@
         }
         return Math.round(rural*Math.min(.15,activity));
     }
-    function cityPopulations(h: any, R: any, population: any, ports: any, year: number) {
+    interface UrbanDistrict {
+        cell: number;
+        treeCity?: boolean;
+        pop: number;
+    }
+    function cityPopulations(h: { geoV?: number; popTotal: number; settlements: UrbanDistrict[] },
+        R: GeoRegions & { weight: ArrayLike<number>; nature: { oasisTowns: number[] } },
+        population: ArrayLike<number>, ports: readonly TradingPort[], year: number,
+        cities?: readonly { idx: number; final: number }[]) {
         const limits = Float64Array.from(population, townCapacity);
         const total = new Float64Array(R.nR + 1), exact = new Float64Array(R.nR + 1), assigned = new Float64Array(R.nR + 1), out = new Float64Array(h.settlements.length);
+        // 城市史给出当年资源可支持的城镇需求。乡村实际转入量仍受本区户口上限约束。
+        const demand = (s: UrbanDistrict, i: number) =>
+            (h.geoV ?? 1) >= 2 && cities?.[i]?.idx === i ? cities[i].final : s.pop || 0;
         // 先从本区可入城人口中划出树中城居民，余量再按原有比例分给其他城镇。
-        h.settlements.forEach((s: any,i: any) => {
+        h.settlements.forEach((s,i) => {
             const r = R.regionOf[s.cell];
             if (!r) return;
             if (s.treeCity) {
                 out[i] = Math.min(s.pop, limits[r]);
                 limits[r] -= out[i];
-            } else total[r] += s.pop || 0;
+            } else total[r] += demand(s, i);
         });
-        h.settlements.forEach((s: any, i: any) => {
+        h.settlements.forEach((s, i) => {
             const r = R.regionOf[s.cell];
             if (!r || s.treeCity)
                 return;
             const baseline = R.weight[r] * h.popTotal, factor = baseline > 0 ? population[r] / baseline : 0;
-            exact[r] += (s.pop || 0) * Math.min(factor, limits[r] / Math.max(1, total[r]));
+            exact[r] += demand(s, i) * Math.min(factor, limits[r] / Math.max(1, total[r]));
             const n = Math.min(limits[r], Math.round(exact[r]));
             out[i] = n - assigned[r];
             assigned[r] = n;
@@ -120,7 +138,8 @@
                 deadlines[city] = Math.min(deadlines[city], year); }
     function landDays(edge: any, admin: any, road: boolean, speedMul: any) {
         const walk = G.HumanAnchors.travelDays(edge, null, null);
-        const base = road ? Math.min(walk, edge.km / (admin.road || 90) * (1 + .05 * Math.max(0, edge.rough || 0))) : walk;
+        const arid = Math.max(0, edge.arid || 0);
+        const base = road ? Math.min(walk, edge.km / (admin.road || 90) * (1 + .08 * Math.max(0, edge.rough || 0) + .55 * arid)) : walk;
         return speedMul && speedMul < 1 ? base * speedMul : base;
     }
     const control = (days: number, budget: number) => Number.isFinite(days) ? Math.round(255 * Math.max(.12, Math.min(1, 1.1 - days / budget))) : 0;
@@ -143,18 +162,19 @@
             return wantDays ? Infinity : 0;
         return wantDays ? end.adminDays[region] : regionControl(end)[region];
     }
-    function create({ h, R, D, C, admin, workEdgeSpeed }: any) {
-        const roadYear = new Float64Array(R.edges.length).fill(Infinity), sea: any[] = Array.from({ length: R.nR + 1 }, () => []), seaChanges = new Map();
+    function create({ h, R, C, admin, workEdgeSpeed, routes }: any) {
+        // 按道路实际经过的地区记录最早通车年份。
+        const roadYear = new Float64Array(R.edges.length).fill(Infinity);
+        const waterways: WaterRoute[][] = Array.from({ length: R.nR + 1 }, () => []);
+        const seaChanges = new Map<number, Set<number>>();
         const edgeAt = (a: number, b: number) => { for (let k = R.off[a]; k < R.off[a + 1]; k++)
             if (R.nbr[k] === b && !R.edges[R.eid[k]].sea)
                 return R.eid[k]; return -1; };
         const regionAt = (x: number, y: number) => { if (y < 0 || y >= h.H * 2)
             return 0; const w = h.W * 2; return R.regionOf[Math.floor(y / 2) * h.W + Math.floor((((x % w) + w) % w) / 2)] || 0; };
-        for (const rd of C.roads) {
-            const source = h.roads[rd.id];
-            if (!source || !Number.isFinite(rd.year))
-                continue;
-            for (const line of source.lines || []) {
+        function addRoad(rd: { year: number; lines: readonly Float32Array[] }) {
+            if (!Number.isFinite(rd.year)) return;
+            for (const line of rd.lines) {
                 let previous = 0;
                 for (let i = 2; i < line.length; i += 2) {
                     const x = line[i - 2], y = line[i - 1], dx = line[i] - x, dy = line[i + 1] - y;
@@ -174,56 +194,55 @@
                         if (cuts[k + 1] - cuts[k] < 1e-12)
                             continue;
                         const t = (cuts[k] + cuts[k + 1]) / 2, r = regionAt(x + dx * t, y + dy * t);
-                        if (r && previous && r !== previous) {
-                            const edge = edgeAt(previous, r);
-                            if (edge >= 0)
-                                roadYear[edge] = Math.min(roadYear[edge], rd.year);
+                        if (r !== previous) {
+                            const edge = r && previous ? edgeAt(previous, r) : -1;
+                            if (edge >= 0 && rd.year < roadYear[edge]) {
+                                roadYear[edge] = rd.year;
+                            }
                         }
                         previous = r;
                     }
                 }
             }
         }
+        for (const rd of C.roads) addRoad(rd);
         const citiesByRegion: any[] = Array.from({ length: R.nR + 1 }, () => []);
-        C.cities.forEach((c: any, i: any) => {
+        C.cities.forEach((c: any, i: number) => {
             if (!c.fort && c.idx >= 0 && h.settlements[c.idx] && c.r > 0)
                 citiesByRegion[c.r].push(i);
         });
         const alive = G.HistoryCities.cityExists;
-        const adminLanes: any[] = [];
-        for (const lane of C.lanes) {
-            if (lane.kind !== 'sea' || !(lane.km > 0) || D.NAV < 0)
-                continue;
-            const ca = C.cities[lane.sa], cb = C.cities[lane.sb], a = ca.r, b = cb.r;
-            if (a === b)
-                continue;
-            const nav = D.NAV * D.NN, year = Math.max(lane.year, D.ideaA[nav + a], D.ideaA[nav + b]);
-            if (year > D.E || !alive(ca, year) || !alive(cb, year))
-                continue;
-            const link = { a, b, ca, cb, year, days: lane.km / (admin.sea || 160) };
-            sea[a].push(link);
-            sea[b].push(link);
-            adminLanes.push(lane);
-            for (const c of [ca, cb])
-                if (Number.isFinite(c.ruined)) {
-                    if (!seaChanges.has(c.ruined))
-                        seaChanges.set(c.ruined, new Set());
-                    seaChanges.get(c.ruined).add(a);
-                    seaChanges.get(c.ruined).add(b);
+        // 同一批有向航段用于货运、治所响应和迁都。远洋发现后整批更新，不能沿用未开通的回程。
+        const ports = new Set<WaterPort>();
+        function setRoutes(links: readonly WaterRoute[]) {
+            ports.clear();
+            seaChanges.clear();
+            for (const list of waterways) list.length = 0;
+            for (const link of links) {
+                waterways[link.a].push(link);
+                if (!link.oneWay) waterways[link.b].push(link);
+                for (const city of [link.start, link.end]) {
+                    ports.add(city);
+                    const year = city.ruined;
+                    if (year == null || !Number.isFinite(year)) continue;
+                    const affected = seaChanges.get(year) ?? new Set<number>();
+                    affected.add(link.a);
+                    affected.add(link.b);
+                    seaChanges.set(year, affected);
                 }
+            }
         }
-        function protectTransportCities(deadlines: any) {
+        setRoutes(routes);
+        function protectTransportCities(deadlines: Float64Array) {
             for (const road of C.roads) {
                 for (const c of [road.sa, road.sb])
                     if (c >= 0)
                         deadlines[c] = Math.min(deadlines[c], road.year);
             }
-            for (const lane of adminLanes) {
-                // Retiming cannot delay an existing link already used by the province simulation.
-                const deadline = Math.floor((lane.year - lane.delay) * 12 + 1e-7) / 12;
-                for (const c of [lane.sa, lane.sb])
-                    deadlines[c] = Math.min(deadlines[c], deadline);
-            }
+            // 已参加通航计算的港镇不能事后延迟建城，否则同一条航道在回放中会晚于首次调运。
+            C.cities.forEach((city: WaterPort, i: number) => {
+                if (ports.has(city)) deadlines[i] = Math.min(deadlines[i], city.founded);
+            });
         }
         const budget = admin.response;
         function city(r: number, year: number, popAt: (i: number, year: number) => number) { let best = -1, bp = 0; for (const i of citiesByRegion[r] || []) {
@@ -265,11 +284,11 @@
                         continue;
                     add(R.nbr[k], v + landDays(ed, admin, roadYear[eid] <= year, workEdgeSpeed ? workEdgeSpeed[eid] : 1));
                 }
-                for (const link of sea[a]) {
+                for (const link of waterways[a]) {
                     const b = link.a === a ? link.b : link.a;
-                    if (link.year > year || !alive(link.ca, year) || !alive(link.cb, year))
-                        continue;
-                    add(b, v + link.days);
+                    if (link.year > year || !alive(link.start, year) || !alive(link.end, year)) continue;
+                    const days = link.daysAt ? link.daysAt(year) : link.days;
+                    if (days !== undefined && Number.isFinite(days) && days >= 0) add(b, v + days);
                 }
             }
             return dist;
@@ -324,7 +343,7 @@
             }
             return winner;
         }
-        return { city, seat, rollbackLimit, reachable, capital, budget, roadYear, seaChanges, protectTransportCities };
+        return { city, seat, rollbackLimit, reachable, capital, budget, roadYear, addRoad, setRoutes, seaChanges, protectTransportCities };
     }
     G.HistoryAdministration = { create, tradingPorts, settleHarbor, townCapacity, residentsNeeded, populationTier, minTownPopulation, seatResidents, townSites, seatLand, cityPopulations, protectSeatCities, landDays, control, regionControl, presentValue };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -9,6 +9,11 @@ interface WorldStoreRecord {
     [key: string]: unknown;
 }
 
+interface WorldStoreSaveOptions {
+    lockHeld?: boolean;
+    source?: WorldStoreRecord;
+}
+
 interface WorldStoreOpenOpts {
     errorMessage?: string;
     blockedMessage?: string;
@@ -18,6 +23,8 @@ interface WorldStoreBuiltinEarth {
     record: WorldStoreRecord;
     matches(key: unknown): boolean;
     newSeed(): number;
+    needsSurvey(saved: WorldStoreRecord): boolean;
+    survey(saved: WorldStoreRecord): WorldStoreRecord;
     state(seed: number): unknown;
 }
 
@@ -31,19 +38,22 @@ interface WorldStoreScope {
     localStorage?: Storage;
     indexedDB?: IDBFactory;
     BroadcastChannel?: typeof BroadcastChannel;
+    dispatchEvent?: (event: Event) => boolean;
     crypto?: Crypto;
     BuiltinEarth?: WorldStoreBuiltinEarth;
     WorldRepository?: WorldRepositoryApi;
     WorldStore?: {
         init(): Promise<void>;
         list(): WorldStoreRecord[];
-        save(list: WorldStoreRecord[]): Promise<void>;
-        saveEarth(rec: WorldStoreRecord, archive?: Blob | null): Promise<boolean>;
+        save(list: WorldStoreRecord[], opts?: WorldStoreSaveOptions): Promise<void>;
+        previousEarth(): Promise<WorldStoreRecord | null>;
+        saveEarth(rec: WorldStoreRecord, archive?: Blob | null, opts?: { lockHeld?: boolean }): Promise<boolean>;
         earthArchive(blob?: Blob): Promise<unknown>;
         openDb(name: string, version: number, store: string, opts?: WorldStoreOpenOpts): Promise<IDBDatabase>;
         moveFileHandle(from: string, to: string): Promise<void>;
         isNative(): boolean;
-        withWorldSnapshot<T>(fn:(list:WorldStoreRecord[])=>Promise<T>):Promise<T>;
+        withWorldLock<T>(fn: () => Promise<T>): Promise<T>;
+        withWorldSnapshot<T>(fn:(list:WorldStoreRecord[])=>Promise<T>, opts?: { lockHeld?: boolean }):Promise<T>;
     };
 }
 
@@ -57,8 +67,11 @@ interface WorldStoreScope {
     }
     let earth: WorldRec | null = null, initialSeed = 0;
     let db: IDBDatabase | null = null, initialized = false, useNative = false;
-    let cache: WorldRec[] = [], committed: WorldRec[] = [], revision = 0, pendingWorldsWrites = 0, pendingEarthWrites = 0;
+    // 对外读写都复制，内部只替换列表，不就地修改。已提交态和显示态相同时共享快照。
+    let cache: WorldRec[] = [], committed: WorldRec[] = [], revision = 0, committedRevision = 0, earthRevision = 0, committedEarthRevision = 0, pendingWorldsWrites = 0, pendingEarthWrites = 0;
     let initPromise: Promise<void> | null = null, writes: Promise<unknown> = Promise.resolve();
+    let localLockQueue: Promise<unknown> = Promise.resolve();
+    const deletedTombstones = new Map<string, number>();
 
     const syncChannel: BroadcastChannel | null = typeof G.BroadcastChannel === 'function' ? (() => {
         try {
@@ -66,13 +79,20 @@ interface WorldStoreScope {
             ch.onmessage = (ev: MessageEvent<unknown>) => {
                 const msg = ev?.data as WorldStoreBroadcastMsg | null | undefined;
                 if (!msg || typeof msg !== 'object') return;
-                if (msg.type === 'worlds' && Array.isArray(msg.worlds)) {
+                if (msg.type === 'worlds' && validRows(msg.worlds)) {
                     if (pendingWorldsWrites > 0) return;
-                    cache = copy(userRecords(msg.worlds as WorldRec[]));
-                    committed = copy(cache);
+                    cache = copy(userRecords(msg.worlds));
+                    committed = cache;
+                    for (const w of cache) deletedTombstones.delete(recId(w));
+                    if (typeof G.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                        try { G.dispatchEvent(new CustomEvent('planet-worlds-changed', { detail: { type: 'worlds' } })); } catch (_e) {}
+                    }
                 } else if (msg.type === 'earth' && msg.earth && typeof msg.earth === 'object') {
                     if (pendingEarthWrites > 0) return;
                     earth = copy(msg.earth as WorldRec);
+                    if (typeof G.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                        try { G.dispatchEvent(new CustomEvent('planet-worlds-changed', { detail: { type: 'earth' } })); } catch (_e) {}
+                    }
                 }
             };
             return ch;
@@ -141,23 +161,27 @@ interface WorldStoreScope {
         return { added, updated, promoted, removed, nextList: next };
     }
 
-    function applyDelta(latest: WorldRec[], delta: ReturnType<typeof computeDelta>, committedMap: Map<string, string>): WorldRec[] {
+    function applyDelta(latest: WorldRec[], delta: ReturnType<typeof computeDelta>, committedMap: Map<string, string>, opRevision: number): WorldRec[] {
         const out: WorldRec[] = [];
         const seen = new Set<string>();
         const latestIdSet = new Set<string>(latest.map(recId));
         const nextMap = new Map<string, WorldRec>();
+        const isDeletedLater = (id: string): boolean => {
+            const tombRev = deletedTombstones.get(id);
+            return tombRev !== undefined && tombRev > opRevision;
+        };
         for (const w of delta.nextList) nextMap.set(recId(w), w);
         for (const w of delta.added) {
             const id = recId(w);
-            if (seen.has(id)) continue;
+            if (seen.has(id) || isDeletedLater(id)) continue;
             seen.add(id);
             out.push(copy(w));
         }
         // Upsert 守卫：本次明确修改过（delta.updated）或前序乐观写入尚未落盘（!committedMap.has(id)）的记录，
-        // 若因另一窗口删旧或前序保存瞬时失败而不在 latest 中，必须补入而不静默丢弃。
+        // 若因另一窗口删旧或前序保存瞬时失败而不在 latest 中，必须补入而不静默丢弃；但已被本窗口显式删除且未经重新添加的墓碑记录不得复活。
         for (const w of delta.nextList) {
             const id = recId(w);
-            if (seen.has(id) || latestIdSet.has(id)) continue;
+            if (seen.has(id) || latestIdSet.has(id) || deletedTombstones.has(id)) continue;
             if (delta.updated.has(id) || !committedMap.has(id)) {
                 seen.add(id);
                 out.push(copy(w));
@@ -166,7 +190,7 @@ interface WorldStoreScope {
         const latestMap = new Map<string, WorldRec>();
         for (const w of latest) {
             const id = recId(w);
-            if (delta.removed.has(id) || seen.has(id)) continue;
+            if (delta.removed.has(id) || isDeletedLater(id) || seen.has(id)) continue;
             if (delta.updated.has(id)) {
                 latestMap.set(id, copy(delta.updated.get(id)!));
             } else {
@@ -188,7 +212,7 @@ interface WorldStoreScope {
         }
         for (const w of latest) {
             const id = recId(w);
-            if (delta.removed.has(id) || seen.has(id)) continue;
+            if (delta.removed.has(id) || isDeletedLater(id) || seen.has(id)) continue;
             seen.add(id);
             out.push(latestMap.get(id)!);
         }
@@ -198,6 +222,7 @@ interface WorldStoreScope {
     interface IdbBootSnapshot {
         worlds: WorldRec[];
         earth: WorldRec | null;
+        earthPrevious: WorldRec | null;
         seed: number | null;
         earthRef: Blob | null;
     }
@@ -233,21 +258,29 @@ interface WorldStoreScope {
                     opened.close();
                     return;
                 }
-                if (!allowMissing) db = opened;
                 opened.onversionchange = () => { opened.close(); if (db === opened) db = null; if (initPromise === pendingRef.p) initPromise = null; };
                 opened.onclose = () => { if (db === opened) db = null; if (initPromise === pendingRef.p) initPromise = null; };
-                if (allowMissing && !opened.objectStoreNames.contains('state')) {
+                let tx: IDBTransaction;
+                try {
+                    tx = opened.transaction('state', allowMissing ? 'readonly' : 'readwrite');
+                } catch (error) {
                     opened.close();
-                    resolve(null);
+                    reject(error);
                     return;
                 }
-                const tx = opened.transaction('state', allowMissing ? 'readonly' : 'readwrite'), store = tx.objectStore('state');
+                const store = tx.objectStore('state');
                 const get = store.get('worlds');
                 const personal = store.get('earth-world');
                 const seedReq = store.get('earth-seed');
-                const refReq = store.get('earth-reference');
-                const snap: IdbBootSnapshot = { worlds: [], earth: null, seed: null, earthRef: null };
+                const snap: IdbBootSnapshot = { worlds: [], earth: null, earthPrevious: null, seed: null, earthRef: null };
                 personal.onsuccess = () => { snap.earth = (personal.result as WorldRec | undefined) || null; };
+                // 只有首次迁移需要连同历史地球和原件一起读取。平时按需访问。
+                if (allowMissing) {
+                    const previous = store.get('earth-previous');
+                    const reference = store.get('earth-reference');
+                    previous.onsuccess = () => { snap.earthPrevious = previous.result ?? null; };
+                    reference.onsuccess = () => { snap.earthRef = isBlob(reference.result) ? reference.result : null; };
+                }
                 seedReq.onsuccess = () => {
                     if (seedReq.result == null) {
                         if (!allowMissing) {
@@ -259,15 +292,26 @@ interface WorldStoreScope {
                         snap.seed = Number(seedReq.result);
                     }
                 };
-                refReq.onsuccess = () => { snap.earthRef = isBlob(refReq.result) ? refReq.result : null; };
-                get.onsuccess = () => { snap.worlds = Array.isArray(get.result) ? userRecords(get.result as WorldRec[]) : []; };
-                tx.oncomplete = () => { if (allowMissing) opened.close(); resolve(snap); };
-                tx.onerror = () => {
+                get.onsuccess = () => {
+                    if (get.result === undefined) return;
+                    if (!validRows(get.result)) {
+                        reject(new Error('浏览器世界清单已损坏，已暂停写入'));
+                        tx.abort();
+                        return;
+                    }
+                    snap.worlds = userRecords(get.result);
+                };
+                tx.oncomplete = () => {
                     if (allowMissing) opened.close();
+                    else db = opened;
+                    resolve(snap);
+                };
+                tx.onerror = () => {
+                    opened.close();
                     reject(tx.error || new Error('无法读取世界记录'));
                 };
                 tx.onabort = () => {
-                    if (allowMissing) opened.close();
+                    opened.close();
                     reject(new Error('读取世界记录中断'));
                 };
             };
@@ -283,29 +327,23 @@ interface WorldStoreScope {
             if (nativeDetected && repo) {
                 await repo.captureDirectory();
                 await repo.assertWritable();
-            }
-            // 旧库不存在可以首次迁移，读取失败则只允许打开已确认的原生真源。
-            let unreadable = false;
-            const idbSnap = await openBrowserStore(nativeDetected, ref).catch((error: unknown) => {
-                if (!nativeDetected) throw error;
-                unreadable = true;
-                return null;
-            });
-
-            if (nativeDetected && repo) {
-                const switched = await repo.ensureNativePrimary({
-                    unreadable,
-                    worlds: idbSnap?.worlds ?? [],
-                    earth: idbSnap?.earth ?? null,
-                    earthSeed: idbSnap?.seed ?? null,
-                    earthReference: idbSnap?.earthRef ?? null
+                const switched = await repo.ensureNativePrimary(async () => {
+                    const snap = await openBrowserStore(true, ref).catch((cause: unknown) => {
+                        throw new Error('无法读取浏览器世界存档，已暂停首次迁移，请关闭占用页面后重试', { cause });
+                    });
+                    if (!snap) return {};
+                    return {
+                        worlds: snap.worlds,
+                        earth: snap.earth,
+                        earthPrevious: snap.earthPrevious,
+                        earthSeed: snap.seed,
+                        earthReference: snap.earthRef
+                    };
                 });
                 await repo.assertWritable();
                 if (switched.active && switched.verified) {
-                    const [rawWorlds, rawEarth, rawSeed] = await Promise.all([
-                        (repo.strictNativeKV ?? repo.nativeGetKV)('world-store', 'worlds'),
-                        (repo.strictNativeKV ?? repo.nativeGetKV)('world-store', 'earth-world'),
-                        (repo.strictNativeKV ?? repo.nativeGetKV)('world-store', 'earth-seed')
+                    const [rawWorlds, rawEarth, rawSeed] = await repo.readNativeFields('world-store', [
+                        'worlds', 'earth-world', 'earth-seed'
                     ]);
                     const parsedWorlds = parseJson<WorldRec[]>(rawWorlds);
                     const parsedEarth = parseJson<WorldRec>(rawEarth);
@@ -313,12 +351,12 @@ interface WorldStoreScope {
                     if (rawWorlds !== null && !validRows(parsedWorlds)) throw Error('本机世界清单已损坏，已暂停写入');
                     if (rawEarth !== null && (!parsedEarth || typeof parsedEarth !== 'object' || Array.isArray(parsedEarth))) throw Error('个人地球记录损坏');
                     cache = Array.isArray(parsedWorlds) ? userRecords(parsedWorlds) : [];
-                    committed = copy(cache);
+                    committed = cache;
                     earth = parsedEarth && typeof parsedEarth === 'object' ? parsedEarth : null;
                     if (typeof parsedSeed === 'number' && Number.isFinite(parsedSeed)) {
                         initialSeed = parsedSeed;
                     } else {
-                        initialSeed = idbSnap?.seed ?? builtinEarth().newSeed();
+                        initialSeed = builtinEarth().newSeed();
                         await repo.assertWritable();
                         const seedOk = await repo.nativePutKV('world-store', 'earth-seed', JSON.stringify(initialSeed));
                         if (!seedOk) console.warn('[WorldStore] 原生地球种子写入失败，本次暂用内存值');
@@ -333,7 +371,7 @@ interface WorldStoreScope {
             }
 
             if (usedNative()) throw Error('未能确认原生存档，已暂停使用浏览器备份，请重新打开游戏');
-            const fallbackSnap = idbSnap && db ? idbSnap : await openBrowserStore(false, ref);
+            const fallbackSnap = await openBrowserStore(false, ref);
             if (!fallbackSnap) {
                 throw new Error('当前环境不支持 IndexedDB');
             }
@@ -341,7 +379,7 @@ interface WorldStoreScope {
             earth = fallbackSnap.earth;
             initialSeed = fallbackSnap.seed ?? builtinEarth().newSeed();
             cache = fallbackSnap.worlds;
-            committed = copy(cache);
+            committed = cache;
             initialized = true;
         }
         const p = (async () => {
@@ -357,45 +395,114 @@ interface WorldStoreScope {
         return initPromise;
     }
 
+    function reopenBrowserDb(): Promise<IDBDatabase> {
+        return new Promise<IDBDatabase>((resolve, reject) => {
+            if (!G.indexedDB) {
+                reject(new Error('当前环境不支持 IndexedDB'));
+                return;
+            }
+            const request = G.indexedDB.open('planet-worlds-1.4.3', 1);
+            let rejectedByBlock = false;
+            request.onupgradeneeded = () => {
+                if (!request.result.objectStoreNames.contains('state'))
+                    request.result.createObjectStore('state');
+            };
+            request.onerror = () => reject(request.error || new Error('无法打开世界存储'));
+            request.onblocked = () => {
+                rejectedByBlock = true;
+                reject(new Error('世界存储被其他页面占用'));
+            };
+            request.onsuccess = () => {
+                const opened = request.result;
+                if (rejectedByBlock) {
+                    opened.close();
+                    return;
+                }
+                db = opened;
+                opened.onversionchange = () => { opened.close(); if (db === opened) db = null; };
+                opened.onclose = () => { if (db === opened) db = null; };
+                resolve(opened);
+            };
+        });
+    }
+
     async function ensureDb(): Promise<IDBDatabase> {
         if (db) return db;
         if (!initialized)
             throw new Error('世界存储尚未初始化');
-        await init();
-        if (!db)
-            throw new Error('世界存储连接已关闭');
-        return db;
+        return reopenBrowserDb();
     }
 
     function list(): WorldRec[] {
         if (!db && !initialized)
             throw new Error('世界存储尚未初始化');
         const be = builtinEarth();
-        return copy([earth || { ...be.record, state: be.state(initialSeed) }, ...cache]);
+        const active = earth ? be.survey(earth) : { ...be.record, state: be.state(initialSeed) };
+        return copy([active, ...cache]);
+    }
+
+    function replacesEarth(previous: WorldRec, next: WorldRec): boolean {
+        return recId(previous) !== recId(next) || builtinEarth().needsSurvey(previous);
+    }
+
+    // 推演成功才替换活动记录。重演前的完整原件可独立导出，不交给当前规则执行。
+    async function previousEarth(): Promise<WorldRec | null> {
+        if (earth && replacesEarth(earth, builtinEarth().record)) return copy(earth);
+        if (useNative && G.WorldRepository) {
+            const [previous] = await G.WorldRepository.readNativeFields('world-store', ['earth-previous']);
+            return parseJson<WorldRec>(previous);
+        }
+        const store = (await ensureDb()).transaction('state').objectStore('state');
+        return new Promise((resolve, reject) => {
+            const read = store.get('earth-previous');
+            read.onsuccess = () => resolve(read.result ?? null);
+            read.onerror = () => reject(read.error);
+        });
     }
 
     function validRows(data: unknown): data is WorldRec[] {
         return Array.isArray(data) && data.every(row => !!row && typeof row === 'object' && typeof row.key === 'string');
     }
-    async function nativeRows(repo: WorldRepositoryApi) {
-        const raw = await (repo.strictNativeKV ?? repo.nativeGetKV)('world-store', 'worlds');
-        if (raw === null && !committed.length) return {raw,rows:[]};
+    function nativeRows(raw: string | null) {
+        if (raw === null && !committed.length) return [];
         const rows: unknown = parseJson(raw);
         if (!validRows(rows)) throw Error('读取最新世界清单失败，已停止保存');
-        return {raw,rows:userRecords(rows)};
+        return userRecords(rows);
     }
-    async function withWorldSnapshot<T>(fn:(list:WorldRec[])=>Promise<T>):Promise<T> {
+    async function acquireWorldLock<T>(fn: () => Promise<T>): Promise<T> {
+        if (typeof navigator !== 'undefined' && navigator?.locks) {
+            return navigator.locks.request('planet-storage', { mode: 'shared' }, () =>
+                navigator.locks.request('planet-world-save', fn)
+            );
+        }
+        const prev = localLockQueue;
+        let release!: () => void;
+        localLockQueue = new Promise<void>(resolve => { release = resolve; });
+        await prev;
+        try {
+            return await fn();
+        } finally {
+            release();
+        }
+    }
+
+    function withWorldLock<T>(fn: () => Promise<T>): Promise<T> {
+        return acquireWorldLock(fn);
+    }
+
+    async function withWorldSnapshot<T>(fn:(list:WorldRec[])=>Promise<T>, opts?: { lockHeld?: boolean }):Promise<T> {
         await init();
         const repo = G.WorldRepository;
         if (!repo) throw Error('世界存储尚未就绪');
+        // 排队的保存也要取得世界锁。只能在拿锁前等，否则稍后入队的保存会与本次快照互等。
+        if (!opts?.lockHeld) await writes;
         const run = async () => {
             await repo.assertWritable();
-            await writes;
             let rows: unknown, personal: unknown;
             if (useNative) {
-                rows = (await nativeRows(repo)).rows;
-                const raw = await repo.strictNativeKV('world-store', 'earth-world');
-                personal = raw === null ? undefined : JSON.parse(raw);
+                const [raw, rawEarth] = await repo.readNativeFields('world-store', ['worlds', 'earth-world']);
+                rows = nativeRows(raw);
+                personal = rawEarth === null ? undefined : JSON.parse(rawEarth);
             } else {
                 const active = await ensureDb();
                 const tx = active.transaction('state');
@@ -403,9 +510,10 @@ interface WorldStoreScope {
                 const all = store.get('worlds'), one = store.get('earth-world');
                 await new Promise<void>((resolve,reject) => {
                     tx.oncomplete = () => resolve();
-                    tx.onabort = () => reject(tx.error);
+                    tx.onerror = () => reject(tx.error || new Error('读取世界存储失败'));
+                    tx.onabort = () => reject(tx.error || new Error('读取世界存储中断'));
                 });
-                rows = all.result ?? [];
+                rows = all.result === undefined ? [] : all.result;
                 personal = one.result;
             }
             if (!validRows(rows)) throw Error('世界引用不可读');
@@ -416,31 +524,63 @@ interface WorldStoreScope {
             await repo.assertWritable();
             return fn(rows);
         };
-        return navigator.locks ? navigator.locks.request('planet-storage',{mode:'shared'}, () =>
-            navigator.locks.request('planet-world-save',run)) : repo.withStorageLease(run);
+        if (opts?.lockHeld) return run();
+        return typeof navigator !== 'undefined' && navigator?.locks ? acquireWorldLock(run) : repo.withStorageLease(() => acquireWorldLock(run));
     }
 
-    function save(listArg: WorldRec[]): Promise<void> {
+    function withSaveLock<T>(fn: () => Promise<T>, lockHeld = false): Promise<T> {
+        if (lockHeld) return fn();
+        if (typeof navigator !== 'undefined' && navigator?.locks) return acquireWorldLock(fn);
+        const repo = G.WorldRepository;
+        return repo?.withStorageLease ? repo.withStorageLease(() => acquireWorldLock(fn)) : acquireWorldLock(fn);
+    }
+
+    // 播报更新的是存档清单，不是另一个窗口正在编辑的地图。只比较持久内容，重新打开产生的计时与缩略图不算编辑。
+    function checkSource(rows: WorldRec[], source?: WorldRec): void {
+        if (!source || source.builtin) return;
+        const id = recId(source);
+        const latest = rows.find(row => recId(row) === id);
+        if (!latest) throw Error('此世界已在其他窗口被替换或删除，请先导出当前修改，再打开最新存档');
+        const content = (row: WorldRec) => JSON.stringify([
+            row['created'], row.state, row['name'], row['names'], row['people'], row['markers'], row['customLabels'], row['evidence']
+        ]);
+        if (content(latest) !== content(source))
+            throw Error('其他窗口已更改此世界，请先导出当前修改，再打开最新存档');
+    }
+
+    function save(listArg: WorldRec[], opts?: WorldStoreSaveOptions): Promise<void> {
         if (!db && !initialized)
             return Promise.reject(new Error('世界存储尚未初始化'));
-        if (!Array.isArray(listArg))
-            return Promise.reject(new Error('世界记录必须是数组'));
-        const prevSnapshot = copy(cache);
+        if (!validRows(listArg))
+            return Promise.reject(new Error('世界记录必须是含世界键的数组'));
+        const lockHeld = !!opts?.lockHeld;
         const value = copy(userRecords(listArg)), current = ++revision;
-        const delta = computeDelta(prevSnapshot, value);
+        const delta = computeDelta(cache, value);
+        for (const w of delta.added) deletedTombstones.delete(recId(w));
+        for (const id of delta.removed) {
+            deletedTombstones.set(id, current);
+            if (deletedTombstones.size > 512) {
+                const oldest = deletedTombstones.keys().next().value;
+                if (oldest !== undefined) deletedTombstones.delete(oldest);
+            }
+        }
         cache = value;
         pendingWorldsWrites++;
-        const op = writes.then(async (): Promise<WorldRec[]> => {
+        const runWrite = (): Promise<WorldRec[]> => withSaveLock(async (): Promise<WorldRec[]> => {
             if (useNative && G.WorldRepository) {
                 const repo = G.WorldRepository;
                 const base = new Map<string,string>(committed.map(w=>[recId(w),JSON.stringify(w)]));
                 const touched = new Set([...delta.added.map(recId), ...delta.updated.keys(), ...delta.removed]);
                 // 独立浏览器不共享 Web Locks。异键并发重读合并，同键变化不能覆盖。
                 for (let attempt=0; attempt<2; attempt++) {
-                    const {raw,rows} = await nativeRows(repo);
+                    // 首次保存前查完整目录，避免把空库当成请求错误；仍以最新原文作条件写入。
+                    const raw = committed.length ? await repo.strictNativeKV('world-store', 'worlds')
+                        : (await repo.readNativeFields('world-store', ['worlds']))[0];
+                    const rows = nativeRows(raw);
+                    checkSource(rows, opts?.source);
                     const actual = new Map(rows.map(w=>[recId(w),JSON.stringify(w)]));
                     if ([...touched].some(id=>actual.get(id)!==base.get(id))) break;
-                    const merged = applyDelta(rows,delta,base);
+                    const merged = applyDelta(rows,delta,base,current);
                     await repo.assertWritable?.();
                     if (await repo.nativePutKV('world-store','worlds',JSON.stringify(merged),raw)) return merged;
                 }
@@ -455,9 +595,16 @@ interface WorldStoreScope {
                 let merged: WorldRec[] = value;
                 get.onerror = () => reject(get.error || new Error('无法读取最新世界记录'));
                 get.onsuccess = () => {
-                    const latest = Array.isArray(get.result) ? userRecords(get.result as WorldRec[]) : [];
+                    if (get.result !== undefined && !validRows(get.result)) {
+                        reject(new Error('浏览器世界清单已损坏，已停止保存'));
+                        tx.abort();
+                        return;
+                    }
+                    const latest = userRecords(get.result ?? []);
+                    try { checkSource(latest, opts?.source); }
+                    catch (error) { reject(error); tx.abort(); return; }
                     const committedMap = new Map<string, string>(committed.map(w => [recId(w), JSON.stringify(w)]));
-                    merged = applyDelta(latest, delta, committedMap);
+                    merged = applyDelta(latest, delta, committedMap, current);
                     try {
                         const put = store.put(merged, 'worlds');
                         if (put) put.onerror = () => reject(put.error || tx.error || new Error('无法保存世界记录'));
@@ -471,38 +618,83 @@ interface WorldStoreScope {
                 tx.onerror = () => reject(tx.error || new Error('无法保存世界记录'));
                 tx.onabort = () => reject(tx.error || new Error('保存世界记录中断'));
             });
-        }).then((merged) => {
+        }, lockHeld);
+        // 持锁调用不再排在外部未持锁 writes 之后，避免锁序反转导致的死锁；通过单调 committedRevision 防止早发起写回退已提交态。
+        const op = (lockHeld ? runWrite() : writes.then(runWrite)).then((merged) => {
             pendingWorldsWrites = Math.max(0, pendingWorldsWrites - 1);
-            committed = copy(merged);
-            if (current === revision)
-                cache = copy(merged);
-            broadcast({ type: 'worlds', worlds: merged });
+            if (current >= committedRevision) {
+                committedRevision = current;
+                committed = merged;
+                if (current === revision)
+                    cache = merged;
+                broadcast({ type: 'worlds', worlds: merged });
+            }
         }, (error: unknown) => {
             pendingWorldsWrites = Math.max(0, pendingWorldsWrites - 1);
+            for (const id of delta.removed) {
+                if (deletedTombstones.get(id) === current) deletedTombstones.delete(id);
+            }
             if (current === revision)
-                cache = copy(committed);
+                cache = committed;
             throw error;
         });
-        writes = op.then(() => { }, () => { });
+        if (!lockHeld) writes = op.then(() => { }, () => { });
         return op;
     }
 
-    function saveEarth(rec: WorldRec, archive?: Blob | null): Promise<boolean> {
+    function saveEarth(rec: WorldRec, archive?: Blob | null, opts?: { lockHeld?: boolean }): Promise<boolean> {
         if (!db && !initialized)
             return Promise.reject(new Error('世界存储尚未初始化'));
+        const lockHeld = !!opts?.lockHeld;
         const value = copy({ ...rec, builtin: true, key: builtinEarth().record.key });
+        const currentEarth = ++earthRevision;
         pendingEarthWrites++;
-        const op = writes.then(async (): Promise<boolean> => {
+        const runWrite = (): Promise<boolean> => withSaveLock(async (): Promise<boolean> => {
             if (useNative && G.WorldRepository) {
                 await G.WorldRepository.assertWritable?.();
-                const ok = await G.WorldRepository.nativePutKV('world-store', 'earth-world', JSON.stringify(value));
-                if (!ok) throw new Error('无法保存个人地球到原生存储');
+                const raw = earth ? await G.WorldRepository.strictNativeKV('world-store', 'earth-world')
+                    : (await G.WorldRepository.readNativeFields('world-store', ['earth-world']))[0];
+                const previous = parseJson<WorldRec>(raw);
+                if (raw !== null && (!previous || typeof previous !== 'object' || Array.isArray(previous)))
+                    throw new Error('个人地球记录损坏，已停止保存');
+                let archiveHash: string | null = null;
                 if (isBlob(archive)) {
-                    const hash = await digestBlob(archive);
-                    const blobOk = await G.WorldRepository.nativePutBlob(hash, archive);
+                    archiveHash = await digestBlob(archive);
+                    const blobOk = await G.WorldRepository.nativePutBlob(archiveHash, archive);
                     if (!blobOk) throw new Error('无法保存个人地球档案块到原生存储');
-                    const refOk = await G.WorldRepository.nativePutKV('world-store', 'earth-reference-hash', hash);
-                    if (!refOk) throw new Error('无法保存个人地球档案索引到原生存储');
+                }
+                // 先保留可导出的原件；若后续主记录写入因 412 冲突失败，则撤回对 earth-previous 的覆写避免污染旧备份。
+                const needBackup = raw !== null && !!previous && replacesEarth(previous, value);
+                let prevBackupRaw: string | null = null;
+                if (needBackup) {
+                    [prevBackupRaw] = await G.WorldRepository.readNativeFields('world-store', ['earth-previous']);
+                    if (!await G.WorldRepository.nativePutKV('world-store', 'earth-previous', raw))
+                        throw new Error('无法保留原地球存档');
+                }
+                const ok = await G.WorldRepository.nativePutKV('world-store', 'earth-world', JSON.stringify(value), raw);
+                if (!ok) {
+                    if (needBackup) {
+                        try {
+                            if (prevBackupRaw !== null) await G.WorldRepository.nativePutKV('world-store', 'earth-previous', prevBackupRaw);
+                            else await G.WorldRepository.nativeDeleteKV('world-store', 'earth-previous');
+                        } catch { /* 回滚旧备份尽力而为 */ }
+                    }
+                    throw new Error('个人地球存档已被其他窗口修改，请重新打开后再保存');
+                }
+                if (archiveHash !== null) {
+                    const refOk = await G.WorldRepository.nativePutKV('world-store', 'earth-reference-hash', archiveHash);
+                    if (!refOk) {
+                        // 索引写失败时回滚主记录与旧备份，防止磁盘落入半落盘错配态。
+                        try {
+                            if (raw !== null) await G.WorldRepository.nativePutKV('world-store', 'earth-world', raw);
+                            else await G.WorldRepository.nativeDeleteKV('world-store', 'earth-world');
+                            if (needBackup) {
+                                if (prevBackupRaw !== null) await G.WorldRepository.nativePutKV('world-store', 'earth-previous', prevBackupRaw);
+                                else await G.WorldRepository.nativeDeleteKV('world-store', 'earth-previous');
+                            }
+                        } catch { /* 回滚尽力而为 */ }
+                        throw new Error('无法保存个人地球档案索引到原生存储');
+                    }
                 }
                 return true;
             }
@@ -510,42 +702,57 @@ interface WorldStoreScope {
             await G.WorldRepository?.assertWritable?.();
             return await new Promise<boolean>((resolve, reject) => {
                 const tx = activeDb.transaction('state', 'readwrite');
-                tx.objectStore('state').put(value, 'earth-world');
+                const store = tx.objectStore('state');
+                const read = store.get('earth-world');
+                read.onsuccess = () => {
+                    const previous: WorldRec | undefined = read.result;
+                    if (previous && replacesEarth(previous, value)) store.put(previous, 'earth-previous');
+                    store.put(value, 'earth-world');
+                };
                 if (archive) tx.objectStore('state').put(archive, 'earth-reference');
                 tx.oncomplete = () => resolve(true);
                 tx.onerror = tx.onabort = () => reject(tx.error || new Error('无法保存个人地球'));
             });
-        }).then((ok) => {
+        }, lockHeld);
+        const op = (lockHeld ? runWrite() : writes.then(runWrite)).then((ok) => {
             pendingEarthWrites = Math.max(0, pendingEarthWrites - 1);
-            earth = value;
-            broadcast({ type: 'earth', earth: value });
+            if (currentEarth >= committedEarthRevision) {
+                committedEarthRevision = currentEarth;
+                earth = value;
+                broadcast({ type: 'earth', earth: value });
+            }
             return ok;
         }, (error: unknown) => {
             pendingEarthWrites = Math.max(0, pendingEarthWrites - 1);
             throw error;
         });
-        writes = op.then(() => { }, () => { });
+        if (!lockHeld) writes = op.then(() => { }, () => { });
         return op;
     }
 
     async function earthArchive(blob?: Blob): Promise<unknown> {
         if (useNative && G.WorldRepository) {
+            const repo = G.WorldRepository;
             if (isBlob(blob)) {
-                const hash = await digestBlob(blob);
-                const ok = await G.WorldRepository.nativePutBlob(hash, blob);
-                if (!ok) throw new Error('无法写入原生地球档案');
-                const refOk = await G.WorldRepository.nativePutKV('world-store', 'earth-reference-hash', hash);
-                if (!refOk) throw new Error('无法写入原生地球档案索引');
-                return hash;
+                return withSaveLock(async () => {
+                    await repo.assertWritable?.();
+                    const hash = await digestBlob(blob);
+                    const ok = await repo.nativePutBlob(hash, blob);
+                    if (!ok) throw new Error('无法写入原生地球档案');
+                    const refOk = await repo.nativePutKV('world-store', 'earth-reference-hash', hash);
+                    if (!refOk) throw new Error('无法写入原生地球档案索引');
+                    return hash;
+                });
             }
-            const hash = await G.WorldRepository.nativeGetKV('world-store', 'earth-reference-hash');
-            if (hash) {
-                const nativeBlob = await G.WorldRepository.nativeGetBlob(hash);
+            const [hash] = await repo.readNativeFields('world-store', ['earth-reference-hash']);
+            if (hash && /^[a-f0-9]{64}$/.test(hash)) {
+                const nativeBlob = await repo.nativeGetBlob(hash);
                 if (nativeBlob) return nativeBlob;
             }
             if (!db) return undefined;
         }
         const activeDb = await ensureDb();
+        if (isBlob(blob)) await G.WorldRepository?.assertWritable?.();
         return await new Promise<unknown>((resolve, reject) => {
             const tx = activeDb.transaction('state', blob ? 'readwrite' : 'readonly');
             const store = tx.objectStore('state');
@@ -563,7 +770,7 @@ interface WorldStoreScope {
     function openDb(name: string, version: number, store: string, opts?: WorldStoreOpenOpts): Promise<IDBDatabase> {
         const active = upgrading.get(name);
         if (active)
-            return active.then(() => openDb(name, version, store, opts));
+            return active.catch(() => undefined).then(() => openDb(name, version, store, opts));
         const cached = dbCache.get(name);
         if (!cached)
             return connect(name, version, store, opts);
@@ -652,5 +859,5 @@ interface WorldStoreScope {
         return useNative;
     }
 
-    G.WorldStore = { init, withWorldSnapshot, list, save, saveEarth, earthArchive, openDb, moveFileHandle, isNative };
+    G.WorldStore = { init, withWorldLock, withWorldSnapshot, list, save, saveEarth, previousEarth, earthArchive, openDb, moveFileHandle, isNative };
 })(window);

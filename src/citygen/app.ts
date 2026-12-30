@@ -11,7 +11,7 @@ interface Window {
     const byId = (id: string): any => document.getElementById(id);
     const select = byId('city-select'), status = byId('app-status');
     const payloads: Map<any, any> = new Map(), sources: Map<any, any> = new Map();
-    const eraSelect = byId('era-select'), cultureSelect = byId('culture-select');
+    const eraSelect: HTMLSelectElement = byId('era-select'), cultureSelect: HTMLSelectElement = byId('culture-select');
     // Building cultures follow the generator's own architecture families; each
     // borrows its naming library from the example that carries that culture.
     const CULTURES: any[] = [
@@ -34,6 +34,7 @@ interface Window {
             layout: { prototype: 'rural_market_hinterland', architecture: 'vernacular-mixed', monumentTradition: 'vernacular', materials: { wall: 'plaster', roof: 'tile' } } }
     ];
     let catalog: any[] = [], selected: any = null, map: any = null, mapIdentity = '', busy = false;
+    let lastEra = 'input', lastCulture = 'input';
     window.cityAppReady = false;
     function identityOf(value: any): any {
         const gridDigest = value.gridDigest;
@@ -91,6 +92,8 @@ interface Window {
             return;
         eraSelect.value = recipe.eraChoice || 'input';
         cultureSelect.value = CULTURES.some(culture => culture.id === recipe.culturePreset) ? recipe.culturePreset : 'input';
+        lastEra = eraSelect.value;
+        lastCulture = cultureSelect.value;
     }
     function refreshControls(): void {
         const ready = Boolean(map?.recipe), hasInput = payloads.has(selected?.id);
@@ -98,7 +101,6 @@ interface Window {
             byId(id).disabled = busy;
         byId('regenerate').disabled = busy || !ready || !hasInput;
         eraSelect.disabled = cultureSelect.disabled = busy || !hasInput;
-        byId('random-city').disabled = busy || !catalog.some(city => !city.imported);
         byId('regenerate').title = hasInput ? '保留地形，更换布局种子' : '请先导入原始城市输入文件';
         byId('export-input').disabled = busy || !ready || !hasInput;
         byId('export-json').disabled = byId('export-svg').disabled = busy || !ready;
@@ -148,6 +150,7 @@ interface Window {
     async function openCity(place: any, { regenerate = false, snapshot = null, keepSeed = false, resetCamera = false, forceReload = false }: any = {}): Promise<void> {
         if (busy || !place)
             return;
+        const prevSelected = selected;
         status.textContent = '';
         setBusy(true);
         try {
@@ -158,11 +161,18 @@ interface Window {
                 value = place.snapshotIdentity;
             else
                 value = await loadInput(place);
+            if (!snapshot && !place.snapshotIdentity && regenerate && payloads.has(place.id))
+                await withChoices(payloads.get(place.id));
+            if (embedPending)
+                return;
             ensureMap(value);
             selected = place;
             const recipe = snapshot ? await map.importSnapshot(snapshot, place, { replace: true }) : await map.open(place, { regenerate, keepSeed, resetCamera, forceReload });
-            if (!recipe)
+            if (!recipe) {
+                if (embedPending)
+                    return;
                 throw new Error(byId('city-map-status').textContent || '城市生成失败。');
+            }
             describe(recipe);
             const url = new URL(location.href);
             if (place.imported)
@@ -172,7 +182,24 @@ interface Window {
             history.replaceState(null, '', url);
         }
         catch (error: any) {
-            status.textContent = error.message;
+            const errMsg = error?.message || String(error);
+            eraSelect.value = lastEra;
+            cultureSelect.value = lastCulture;
+            if (prevSelected && selected !== prevSelected) {
+                selected = prevSelected;
+                select.value = prevSelected.id;
+            }
+            if (!embedPending && map && !map.recipe && prevSelected) {
+                try {
+                    const restored = await map.open(prevSelected);
+                    if (restored)
+                        describe(restored);
+                }
+                catch {
+                    // 回滚恢复失败时保留原错误提示
+                }
+            }
+            status.textContent = errMsg;
         }
         finally {
             setBusy(false);
@@ -180,7 +207,7 @@ interface Window {
                 void drainEmbed();
         }
     }
-    function download(content: any, filename: string, type: string): void {
+    function download(content: BlobPart, filename: string, type: string): void {
         const url = URL.createObjectURL(new Blob([content], { type }));
         const link = document.createElement('a');
         link.href = url;
@@ -188,7 +215,7 @@ interface Window {
         document.body.append(link); link.click(); link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
     }
-    function safeFilename(name: any): string { return String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_'); }
+    function safeFilename(name: unknown): string { return String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_'); }
     function refreshOptions(): void {
         select.replaceChildren(...catalog.map(city => {
             const option = document.createElement('option');
@@ -197,9 +224,22 @@ interface Window {
             return option;
         }));
     }
+    function safeUUID(): string {
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+            return crypto.randomUUID();
+        if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+            const b = new Uint8Array(16);
+            crypto.getRandomValues(b);
+            b[6] = (b[6] & 0x0f) | 0x40;
+            b[8] = (b[8] & 0x3f) | 0x80;
+            const hex = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+            return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+        }
+        return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 14)}`;
+    }
     function addImported(value: any, label: string, snapshot: boolean = false): any {
         const place: any = {
-            id: `import-${crypto.randomUUID()}`, sourceId: value.recipe.id, kind: 'city',
+            id: `import-${safeUUID()}`, sourceId: value.recipe.id, kind: 'city',
             name: value.recipe.name || value.recipe.id, label, imported: true
         };
         if (snapshot)
@@ -217,30 +257,6 @@ interface Window {
             if (selected && payloads.has(selected.id))
                 openCity(selected, { regenerate: true, keepSeed: true, resetCamera: true });
         });
-    byId('random-city').addEventListener('click', async () => {
-        if (busy) return;
-        const pool = catalog.filter(city => !city.imported && city.id !== 'border-site-001');
-        if (!pool.length) return;
-        const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
-        const place = pick(pool);
-        eraSelect.value = pick(['ancient', 'ancient', 'industrial', 'industrial', 'medieval', 'preindustrial']);
-        cultureSelect.value = Math.random() < .35 ? 'input' : pick(CULTURES).id;
-        select.value = place.id;
-        if (!payloads.has(place.id)) {
-            setBusy(true);
-            try {
-                await loadInput(place);
-            }
-            catch (error: unknown) {
-                status.textContent = error instanceof Error ? error.message : String(error);
-                return;
-            }
-            finally {
-                setBusy(false);
-            }
-        }
-        await openCity(place, { regenerate: true, resetCamera: true });
-    });
     byId('regenerate').addEventListener('click', () => openCity(selected, { regenerate: true }));
     byId('import-city-button').addEventListener('click', () => byId('import-city').click());
     byId('import-layout-button').addEventListener('click', () => byId('import-layout').click());
@@ -261,9 +277,16 @@ interface Window {
     });
     byId('export-svg').addEventListener('click', () => {
         const node = byId('city-map-canvas'), copy = node.cloneNode(true), box = node.getBoundingClientRect();
-        copy.setAttribute('width', String(box.width));
-        copy.setAttribute('height', String(box.height));
-        copy.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
+        const viewportBox = byId('city-map-viewport').getBoundingClientRect();
+        const width = box.width > 0 ? box.width : viewportBox.width;
+        const height = box.height > 0 ? box.height : viewportBox.height;
+        if (!(width > 0 && height > 0)) {
+            status.textContent = '画布当前不可见，无法导出 SVG。';
+            return;
+        }
+        copy.setAttribute('width', String(width));
+        copy.setAttribute('height', String(height));
+        copy.setAttribute('viewBox', `0 0 ${width} ${height}`);
         copy.style.background = getComputedStyle(byId('city-map-viewport')).backgroundColor;
         const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
         style.textContent = [...document.styleSheets].flatMap(sheet => {
@@ -276,34 +299,47 @@ interface Window {
         const input = event.currentTarget, file = input.files[0];
         if (!file || busy)
             return;
+        setBusy(true);
+        let place: unknown = null;
         try {
             const payload = validateInput(JSON.parse(await file.text()));
-            const place = addImported(payload, '导入的城市输入');
-            await openCity(place);
+            place = addImported(payload, '导入的城市输入');
         }
         catch (error: any) {
             status.textContent = `导入失败：${error.message}`;
         }
         finally {
             input.value = '';
+            setBusy(false);
         }
+        if (place)
+            await openCity(place);
+        else if (embedPending)
+            void drainEmbed();
     });
     byId('import-layout').addEventListener('change', async (event: any): Promise<void> => {
         const input = event.currentTarget, file = input.files[0];
         if (!file || busy)
             return;
+        setBusy(true);
+        let imported: { place: unknown; snapshot: unknown } | null = null;
         try {
             const snapshot = JSON.parse(await file.text());
             WorldAtlasCityLayouts.validate(snapshot);
             const place = addImported(snapshot, '导入的完整布局', true);
-            await openCity(place, { snapshot });
+            imported = { place, snapshot };
         }
         catch (error: any) {
             status.textContent = `导入失败：${error.message}`;
         }
         finally {
             input.value = '';
+            setBusy(false);
         }
+        if (imported)
+            await openCity(imported.place, { snapshot: imported.snapshot });
+        else if (embedPending)
+            void drainEmbed();
     });
     // ---- 星球推演：嵌入模式。由世界地图通过 postMessage 送来城市输入（与“导入城市输入”同一格式） ----
     const EMBED = new URLSearchParams(location.search).has('embed');
@@ -360,6 +396,8 @@ interface Window {
             }
             const prevForce = Boolean(embedPending && embedPending.place === place && embedPending.forceReload);
             embedPending = { place, payload: deferredPayload, label, forceReload: forceReload || prevForce };
+            if (busy && map)
+                map.clear();
             await drainEmbed();
         }
         catch (error: any) {

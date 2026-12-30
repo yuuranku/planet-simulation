@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sha256Hex } from './sha256.js';
 
 // One world owns these three exports. They are materials derived from its
 // saved physical fields, never a second terrain generator or a stock planet.
@@ -7,6 +8,7 @@ export function createNaturalSurface({payload,draw,maxTextureSize}){
   let pending=false,loaded=false,error=null,disposed=false,request=null,colorTexture=null;
   const maxDim = Number.isInteger(maxTextureSize) && maxTextureSize >= 256 ? maxTextureSize : 4096;
   const water=new THREE.DataTexture(new Uint8Array(1),1,1,THREE.RedFormat);
+  water.unpackAlignment=1;
   water.colorSpace=THREE.NoColorSpace;water.needsUpdate=true;textures.push(water);
   const uniforms={atlasWaterTexture:{value:water},atlasNaturalSurface:{value:0}};
   function validate(){
@@ -27,7 +29,7 @@ export function createNaturalSurface({payload,draw,maxTextureSize}){
     if(!response.ok)throw new Error(`自然地表加载失败：HTTP ${response.status}`);
     const bytes=await response.arrayBuffer();
     if(bytes.byteLength!==asset.encodedBytes)throw new Error('自然地表字节数不符');
-    const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
+    const digest=await sha256Hex(bytes);
     if(digest!==asset.sha256)throw new Error('自然地表校验失败');
     const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}),{imageOrientation:'flipY',colorSpaceConversion:'none'});
     if(disposed){bitmap.close();throw new DOMException('Disposed','AbortError');}
@@ -50,8 +52,17 @@ export function createNaturalSurface({payload,draw,maxTextureSize}){
           targetW=Math.max(4,Math.floor(targetW*ratio));
           targetH=Math.max(2,Math.floor(targetH*ratio));
         }
-        const canvas=new OffscreenCanvas(targetW,targetH),context=canvas.getContext('2d',{willReadFrequently:true});
+        let canvas=null,context=null;
+        if(typeof OffscreenCanvas==='function'){
+          try{canvas=new OffscreenCanvas(targetW,targetH);context=canvas.getContext('2d',{willReadFrequently:true});}catch{canvas=null;context=null;}
+        }
+        if(!context&&typeof document!=='undefined'){
+          canvas=document.createElement('canvas');canvas.width=targetW;canvas.height=targetH;
+          context=canvas.getContext('2d',{willReadFrequently:true});
+        }
+        if(!context)throw new Error('无法创建自然地表 2D 采样上下文');
         context.drawImage(mask,0,0,targetW,targetH);const rgba=context.getImageData(0,0,targetW,targetH).data,density=new Uint8Array(targetW*targetH);
+        if(canvas){canvas.width=0;canvas.height=0;}
         for(let index=0;index<density.length;index++)density[index]=rgba[index*4];
         // The first frame can already have uploaded the one-pixel placeholder.
         // Release its immutable GPU allocation before changing texture size.

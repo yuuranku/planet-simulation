@@ -2,7 +2,7 @@
    放在 <head> 里最先执行，避免首帧以原尺寸闪一下。 */
 interface Window {
     uiZoom?: any;
-    __androidBack?: any;
+    __androidBack?: (keepTimeline?: boolean) => boolean;
     Home?: any;
 }
 (function () {
@@ -40,13 +40,31 @@ interface Window {
             else ed.remove();
             return true;
         }
-        if ((window as any).LibDesk?.isOpen?.()) {
-            (window as any).LibDesk.close();
+        const desk = (window as Window & {LibDesk?: {isOpen():boolean; close():void}}).LibDesk;
+        if (desk?.isOpen()) {
+            desk.close();
             return true;
+        }
+        if (vis('rollDialog')) {
+            var rollDlg = $('rollDialog')!;
+            return tap(rollDlg.querySelector('[data-close], .x, button[data-act="cancel"]')) || ((rollDlg.hidden = true), true);
+        }
+        if (vis('wonderListsModal')) {
+            var wlModal = $('wonderListsModal')!;
+            return tap(wlModal.querySelector('[data-close], .x')) || ((wlModal.hidden = true), true);
+        }
+        if (vis('poiCard')) {
+            var poiCard = $('poiCard')!;
+            return tap(poiCard.querySelector('[data-close], .x')) || ((poiCard.hidden = true), true);
+        }
+        if (vis('tlFeedAll')) {
+            var tlFeedAll = $('tlFeedAll')!;
+            return tap(tlFeedAll.querySelector('[data-close], .x')) || ((tlFeedAll.hidden = true), true);
         }
         if (vis('stModal')) {
             var stModal = $('stModal')!;
-            return tap(stModal.querySelector('[data-r="0"], [data-close], .x')) || (stModal.click(), (stModal.hidden = true), true);
+            tap(stModal.querySelector('[data-r="0"], [data-start="cancel"]'));
+            return true;
         }
         if (vis('libModal')) {
             var libModal = $('libModal')!;
@@ -58,8 +76,6 @@ interface Window {
             return tap($('relBack'));
         if (vis('libPage'))
             return tap($('libBack'));
-        if (vis('speciesPage'))
-            return tap($('speciesBack'));
         if (vis('globeWrap')) {
             try {
                 var gf = $('globeFrame') as HTMLIFrameElement | null;
@@ -115,6 +131,8 @@ interface Window {
             return tap($('tlProv')?.querySelector('[data-act=x]') || null);
         if (vis('tlDj'))
             return tap($('tlDj')?.querySelector('[data-act=x]') || null);
+        if (vis('tlRel'))
+            return tap($('tlRel')?.querySelector('[data-act=x]') || null);
         if (vis('tlDrawer'))
             return tap($('tlDrawerX'));
         if (!keepTimeline && vis('timeline'))

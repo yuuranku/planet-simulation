@@ -31,6 +31,7 @@ const windowBuild = true
 
 func runWindow() int {
 	siteFlag, dataDirFlag := parseWindowFlags(os.Args[1:])
+	lockID, webviewDir := windowIdentity(AppVersion, dataDirFlag)
 
 	var (
 		svcMu     sync.Mutex
@@ -111,7 +112,7 @@ func runWindow() int {
 			Handler: bootstrap,
 		},
 		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId: windowSingleInstanceID(AppVersion),
+			UniqueId: lockID,
 			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
 				ctxMu.Lock()
 				ctx := appCtx
@@ -134,7 +135,7 @@ func runWindow() int {
 		},
 		BackgroundColour: &options.RGBA{R: 255, G: 255, B: 255, A: 255},
 		Windows: &windows.Options{
-			WebviewUserDataPath: windowWebviewDataDir(),
+			WebviewUserDataPath: webviewDir,
 			Messages: &windows.Messages{
 				InstallationRequired: "星球推演窗口版需要 Microsoft Edge WebView2 运行时。点击“确定”可联网下载并安装；若当前处于离线环境，请先手动安装 WebView2 Evergreen Runtime，或改用单文件浏览器版（planet-server）。",
 				UpdateRequired:       "当前系统的 Microsoft Edge WebView2 运行时版本过低。点击“确定”可联网下载并更新，或改用单文件浏览器版（planet-server）。",

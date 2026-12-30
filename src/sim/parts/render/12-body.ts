@@ -28,7 +28,7 @@
             const modified = new Uint8Array(w * h);
             const water: any = scratch.water = { outlineLakes: projection?.outlineLakes }, restored: any[] = [];
             let hasWater = false, changed = false;
-            function project(name: string, field: any, k: number, value: any) {
+            function project(name: string, field: { [index: number]: number; slice(): ArrayLike<number> } | null | undefined, k: number, value: number): void {
                 if (!field || field[k] === value)
                     return;
                 if (!water[name]) {
@@ -131,11 +131,14 @@
                 }
                 if (!faithful && !req.preview && req.s < .9) {
                     // 写入范围要覆盖 buildCoastDT 分块采样范围（16 格块 + 2.5 边距 + 双线性模板约 20.5 格），
-                    // 首次建缓存从基准派生场拷贝而非零填充，避免块边界外出现伪岸线。外扩 24 格写入。
-                    const coastPad = 24;
-                    G.Noise.prepareCoastPatch(scratch.marine || scratch.physical, WRen, HRen, left - coastPad, top - coastPad, width + coastPad * 2, height + coastPad * 2, scratch.marine ? marineElev : elevRen);
+                    // 首次建缓存从基准派生场拷贝而非零填充，避免块边界外出现伪岸线；高纬经向随 1/lowCos 放大。
+                    const coastPadY = 24;
+                    const yLo = Math.max(0, top - coastPadY), yHi = Math.min(HRen, top + height + coastPadY);
+                    const lowCos = Math.max(.15, Math.min(Math.sin((yLo + .5) * Math.PI / HRen), Math.sin((yHi - .5) * Math.PI / HRen)));
+                    const coastPadX = Math.min(WRen >> 1, Math.ceil(coastPadY / lowCos));
+                    G.Noise.prepareCoastPatch(scratch.marine || scratch.physical, WRen, HRen, left - coastPadX, top - coastPadY, width + coastPadX * 2, height + coastPadY * 2, scratch.marine ? marineElev : elevRen);
                     if (water.rel)
-                        G.Noise.prepareCoastPatch(water.rel, WRen, HRen, left - coastPad, top - coastPad, width + coastPad * 2, height + coastPad * 2, LREL);
+                        G.Noise.prepareCoastPatch(water.rel, WRen, HRen, left - coastPadX, top - coastPadY, width + coastPadX * 2, height + coastPadY * 2, LREL);
                 }
                 const pixels = render(req, scratch);
                 // Leave untouched vectors and labels on the original map. Where the
@@ -149,11 +152,25 @@
                     }
                 }
                 const radius = Math.ceil((openWater || water.lake ? 12 : 3) + req.s);
+                const rectSum = (top: number, bottom: number, left: number, right: number) =>
+                    right <= left ? 0 : prefix[bottom * stride + right] - prefix[top * stride + right] - prefix[bottom * stride + left] + prefix[top * stride + left];
                 for (let j = 0; j < req.h; j++) {
                     const gy = Math.floor(req.y0 + (j + .5) * req.s) - y, top = Math.max(0, gy - radius), bottom = Math.min(h, gy + radius + 1);
                     for (let i = 0; i < req.w; i++) {
-                        const gx = Math.floor(req.x0 + (i + .5) * req.s) - x, left = Math.max(0, gx - radius), right = Math.min(w, gx + radius + 1);
-                        if (bottom <= top || right <= left || prefix[bottom * stride + right] - prefix[top * stride + right] - prefix[bottom * stride + left] + prefix[top * stride + left] === 0)
+                        let gx = ((Math.floor(req.x0 + (i + .5) * req.s) - x) % WRen + WRen) % WRen;
+                        let hit = 0;
+                        if (bottom > top) {
+                            if (w >= WRen) {
+                                const lo = gx - radius, hi = gx + radius + 1;
+                                if (lo < 0) hit = rectSum(top, bottom, 0, Math.min(w, hi)) + rectSum(top, bottom, Math.max(0, WRen + lo), WRen);
+                                else if (hi > WRen) hit = rectSum(top, bottom, Math.max(0, lo), WRen) + rectSum(top, bottom, 0, Math.min(w, hi - WRen));
+                                else hit = rectSum(top, bottom, lo, hi);
+                            } else {
+                                if (gx >= WRen - radius) gx -= WRen;
+                                hit = rectSum(top, bottom, Math.max(0, gx - radius), Math.min(w, gx + radius + 1));
+                            }
+                        }
+                        if (hit === 0)
                             pixels[(j * req.w + i) * 4 + 3] = 0;
                     }
                 }

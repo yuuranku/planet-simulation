@@ -40,12 +40,29 @@
         const i = yy * h.W + xx;
         return h.land[i] ? h.layers[layer][i] : -1;
     };
-    C.setHumanLand = (doc: any, full: any, W: any, H: any) => {
+    C.setHumanLand = (doc: any, full: ArrayLike<number>, W: number, H: number) => {
         const h = C.humanView(doc);
         if (W !== h.W || H !== h.H || !full || full.length !== W * H)
             throw new Error('人文陆地掩膜尺寸无效');
-        for (let i = 0; i < full.length; i++)
-            h.land[i] = full[i] > 0 ? 1 : 0;
+        const validSets: Record<string, Set<number>> = {};
+        for (const k of keys)
+            validSets[k] = new Set((doc[C.TABLE[k]] || []).map((e: { id: number }) => e.id));
+        const provCountry = new Map<number, number>((doc.provinces || []).map((p: { id: number; country: number }) => [p.id, p.country]));
+        for (let i = 0; i < full.length; i++) {
+            const wasLand = h.land[i];
+            const isLand = full[i] > 0 ? 1 : 0;
+            h.land[i] = isLand;
+            // 水下新露陆地时校验残留标签合法性，防止水下已删实体或跨国省界组合复活触发崩溃。
+            if (!wasLand && isLand) {
+                for (const k of keys) {
+                    const v = h.layers[k][i];
+                    if (v >= 0 && !validSets[k].has(v)) h.layers[k][i] = -1;
+                }
+                const pid = h.layers.province[i];
+                if (pid >= 0 && provCountry.get(pid) !== h.layers.country[i])
+                    h.layers.province[i] = -1;
+            }
+        }
         doc.humanTerrainRev = doc.terrainRev;
         C.syncHumanCoarse(doc);
     };
@@ -167,7 +184,8 @@
                 (!families || (h.layers.culture[a] === h.layers.culture[b] && families.get(next[a]) === h.layers.culture[b])));
         }
         const seen = new Set(), hasNativeLand = new Uint8Array(rows.length), updates: any[] = [];
-        let nextId = doc.nextId, changed = 0, clipProvinces = false;
+        const ids: { take(): number; nextId: number } = C.labelIds(doc);
+        let changed = 0, clipProvinces = false;
         const attributes = (k: any) => {
             const row = rows[k], props: any = { name: row.name };
             if (row.color)
@@ -184,16 +202,14 @@
                 Object.assign(props, { lib: row.lib, type: row.type });
             return props;
         };
-        function adopt(k: any) {
+        function adopt(k: number) {
             let e = matches[k];
             if (seen.has(k))
                 return e.id;
             seen.add(k);
             const props = attributes(k);
             if (!e) {
-                if (nextId > 32767)
-                    throw Error('创作底稿的实体数量已达到上限');
-                e = matches[k] = { id: nextId++, src: 'auto', color: C.color(previous.length + added.length, layer), ...props };
+                e = matches[k] = { id: ids.take(), src: 'auto', color: C.color(previous.length + added.length, layer), ...props };
                 added.push(e);
             }
             else if (mode === 'all' && !manual.has(e.id) && Object.keys(props).some(key => key === 'color' ? props.color.some((v: any, n: any) => v !== e.color?.[n]) : props[key] !== e[key]))
@@ -266,7 +282,7 @@
             return { changed: 0, added: 0, removed: 0, updated: 0 };
         const oldMode = doc.modes[layer];
         field.set(next);
-        doc.nextId = nextId;
+        doc.nextId = ids.nextId;
         doc[table] = previous.concat(added);
         for (const [e, props] of updates)
             Object.assign(e, props);
@@ -352,19 +368,36 @@
         const h = C.humanView(doc), owners = h.layers.country, cells = [];
         if (field?.length !== owners.length)
             throw Error('领土补全结果与当前地图尺寸不同');
+        const validSets: Record<string, Set<number>> = {};
+        for (const k of keys)
+            validSets[k] = new Set((doc[C.TABLE[k]] || []).map((e: { id: number }) => e.id));
+        const validCountries = validSets['country'];
+        const provCountry = new Map<number, number>((doc.provinces || []).map((p: { id: number; country: number }) => [p.id, p.country]));
         let claimed = 0, landCorrected = false;
         for (let i = 0; i < field.length; i++) {
+            const wasLand = h.land[i];
             const land = field[i] !== -2 ? 1 : 0;
-            if (h.land[i] !== land) {
+            if (wasLand !== land) {
                 h.land[i] = land;
                 landCorrected = true;
             }
+            if (!wasLand && land) {
+                // 翻海为陆时同步清理水下残留的已删实体与跨国省界，防止无效 ID 复活阻塞后续保存。
+                for (const k of keys) {
+                    const v = h.layers[k][i];
+                    if (v >= 0 && !validSets[k].has(v)) h.layers[k][i] = -1;
+                }
+                const pid = h.layers.province[i];
+                if (pid >= 0 && provCountry.get(pid) !== owners[i])
+                    h.layers.province[i] = -1;
+            }
             if (!land || owners[i] >= 0 || owners[i] === -4)
                 continue;
-            if (field[i] >= 0)
+            const nextOwner = field[i] >= 0 && !validCountries.has(field[i]) ? -1 : field[i];
+            if (nextOwner >= 0)
                 claimed++;
-            if (owners[i] !== field[i]) {
-                owners[i] = field[i];
+            if (owners[i] !== nextOwner) {
+                owners[i] = nextOwner;
                 cells.push(i);
             }
         }

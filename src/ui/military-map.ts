@@ -57,7 +57,7 @@
             }
             const go = e.target.closest('[data-mgo]');
             if (go) {
-                const c = world.military.campaigns.find((x: any) => x.id === go.dataset.mgo);
+                const c = world?.military?.campaigns?.find((x: any) => x.id === go.dataset.mgo);
                 if (c) {
                     selected = c;
                     G.Timeline?.pause();
@@ -70,7 +70,7 @@
             const row = e.target.closest('[data-mrow]');
             if (row) {
                 log.open = log.open === row.dataset.mrow ? null : row.dataset.mrow;
-                selected = world.military.campaigns.find((x: any) => x.id === log.open) || selected;
+                selected = world?.military?.campaigns?.find((x: any) => x.id === log.open) || selected;
                 renderPanel();
                 revision++;
                 app.map.drawDynamic();
@@ -82,7 +82,7 @@
             }
             const summary = e.target.closest('summary'), detail = summary?.parentElement;
             if (detail?.dataset.militaryCampaign) {
-                selected = world.military.campaigns.find((c: any) => c.id === detail.dataset.militaryCampaign) || selected;
+                selected = world?.military?.campaigns?.find((c: any) => c.id === detail.dataset.militaryCampaign) || selected;
                 revision++;
                 app.map.drawDynamic();
             }
@@ -91,10 +91,15 @@
             log.q = e.target.value.trim();
             log.page = 0;
             clearTimeout(searchTimer);
-            searchTimer = setTimeout(() => { renderPanel(); const q = panel.querySelector('#mlQ'); if (q) {
-                q.focus();
-                q.setSelectionRange(q.value.length, q.value.length);
-            } }, 220);
+            searchTimer = setTimeout(() => {
+                if (!world || !G.Timeline?.on || panel.hidden) return;
+                renderPanel();
+                const q = panel.querySelector('#mlQ');
+                if (q) {
+                    q.focus();
+                    q.setSelectionRange(q.value.length, q.value.length);
+                }
+            }, 220);
         } });
         panel.addEventListener('change', (e: any) => { if (e.target.id === 'mlSort') {
             log.sort = e.target.value;
@@ -105,20 +110,25 @@
             log.page = 0;
             renderPanel();
         } });
-        document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) {
+        document.addEventListener('keydown', e => {
+            if (e.defaultPrevented || e.isComposing || e.key !== 'Escape' || panel.hidden) return;
+            const t = e.target as HTMLElement | null;
+            if (t && (t.isContentEditable || t.closest?.('input,textarea,select,[contenteditable="true"],[contenteditable=""]'))) return;
             hide();
             e.preventDefault();
-        } });
+            e.stopImmediatePropagation();
+        });
     }
     function fly(c: any) {
         const map = app.map, p = route(c, map.W);
         if (!p) return;
-        if (!['state', 'alliance', 'army', 'sys'].includes(G.Timeline.layer))
+        if (G.DeepMap?.layer) G.DeepMap.setTopic('country');
+        else if (!['state', 'alliance', 'army', 'sys'].includes(G.Timeline.layer))
             G.Timeline.setLayer('state');
         if (!enabled) {
             enabled = true;
             const toggle = document.getElementById('tlMilitaryToggle');
-            if (toggle) (toggle as any).checked = true;
+            if (toggle instanceof HTMLInputElement) toggle.checked = true;
         }
         // 展示完整行程，避开战事簿。经度跨接缝时仍取短边的中心。
         const sx = map.vw * .37 / Math.max(p.east - p.west, 1);
@@ -127,11 +137,11 @@
     }
     function stopAnimation() { animation = null; if (raf)
         cancelAnimationFrame(raf); raf = 0; }
-    function clear() { stopAnimation(); drawn = []; routes = []; occupied = null; selection = null; selected = null; page = 0; frame = null; if (panel)
+    function clear() { clearTimeout(searchTimer); searchTimer = 0; stopAnimation(); drawn = []; routes = []; occupied = null; selection = null; selected = null; page = 0; frame = null; if (panel)
         panel.hidden = true; revision++; }
-    function hide() { selection = null; selected = null; log.open = null; if (panel)
+    function hide() { clearTimeout(searchTimer); searchTimer = 0; selection = null; selected = null; log.open = null; if (panel)
         panel.hidden = true; revision++; app?.map?.drawDynamic(); }
-    function reset() { world = null; time = null; enabled = true; clear(); }
+    function reset() { clearTimeout(searchTimer); searchTimer = 0; log.q=''; log.open=null; log.page=0; world = null; time = null; enabled = true; clear(); }
     function animate() { raf = 0; if (!animation)
         return; if (G.Timeline?.on === false) {
         stopAnimation();
@@ -202,9 +212,9 @@
         return `<li class="ml-item${open ? ' open' : ''}"><button class="ml-row" data-mrow="${c.id}"><time>${U.dateShort(t)}</time><span class="ml-main"><b>${esc(U.title(world, c, t))}</b><small><i style="background:${U.colorOf(world, c.attacker)}"></i>${esc(U.name(world, c.attacker, t))} <em>对</em> <i style="background:${U.colorOf(world, c.defender)}"></i>${esc(U.name(world, c.defender, t))}</small></span><span class="ml-num"><b>${U.short(totalMob(c))}</b><small>亡 ${U.short(totalDead(c))}</small></span><span class="ml-seal ${won ? 'win' : 'lose'}">${c.siege ? (won ? (c.siege.outcome === 'surrender' ? '降' : '克') : (c.siege.outcome === 'relieved' ? '解' : '退')) : (won ? '克' : '退')}</span></button>
       ${open ? `<div class="ml-open">${U.campaign(world, c, { open: true, time })}<div class="tl-city-acts"><button data-mgo="${c.id}">跳到此战并定位</button></div></div>` : ''}</li>`;
     }
-    const esc = (s: any) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
+    const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
     function renderPanel() {
-        if (!world?.military)
+        if (!world?.military || !panel)
             return;
         const scroll = panel.scrollTop, U = G.MilitaryUI;
         if (view === 'here' && !selection?.length)
@@ -229,11 +239,18 @@
       ${selected && view !== 'history' ? `<footer class="tl-city-acts tf-acts"><button class="pri" data-military-fly>定位所选战役</button></footer>` : ''}`;
         panel.hidden = false;
         panel.scrollTop = scroll;
+        U.hydrateReports?.(panel);
+    }
+    function syncWorld() {
+        const active = G.DeepMap?.layer?.history ?? G.Timeline?.data ?? null;
+        if (world !== active) {
+            reset();
+            world = active;
+        }
     }
     function openCampaign(id: string) {
-        if (!world && G.Timeline?.data)
-            world = G.Timeline.data;
-        const c = world?.military?.campaigns.find((x: any) => x.id === id);
+        syncWorld();
+        const c = world?.military?.campaigns?.find((x: any) => x.id === id);
         if (!c)
             return;
         G.Timeline?.clearDetails();
@@ -265,12 +282,23 @@
         renderPanel();
         revision++;
         app.map.drawDynamic();
-        requestAnimationFrame(() => { const row = panel.querySelector('.ml-item.open'); if (row)
+        requestAnimationFrame(() => { const row = panel?.querySelector('.ml-item.open'); if (row && panel)
             panel.scrollTop = row.offsetTop - 80; });
     }
-    function openLog(tab = 'month') { if (!world && G.Timeline?.data)
-        world = G.Timeline.data; if (!world?.military)
-        return; G.Timeline?.clearDetails(); G.Person?.hide(); G.City?.close(); view = tab; selection = null; renderPanel(); panel.scrollTop = 0; }
+    function openLog(tab = 'month') {
+        syncWorld();
+        if (!world?.military || !panel)
+            return;
+        if (time === null && G.Timeline)
+            time = G.Timeline.year;
+        G.Timeline?.clearDetails();
+        G.Person?.hide();
+        G.City?.close();
+        view = tab;
+        selection = null;
+        renderPanel();
+        panel.scrollTop = 0;
+    }
     function hit(sx: number, sy: number) {
         if (!enabled) return false;
         const marker = (drawn as any).findLast((m: any) => m.box
@@ -350,7 +378,7 @@
     const PAPER = '#fffef8';
     // 从领土原色派生深色墨线，三个通道同倍率拉开，保持色相。灰色国保持灰色。
     function armyInk(p: number, label = false) {
-        const rgb = world.polities[p].color;
+        const rgb = world?.polities?.[p]?.color || [120, 110, 95];
         const hi = Math.max(...rgb), lo = Math.min(...rgb), mid = (hi + lo) / 2;
         const light = Math.min(mid, label ? 74 : 109);
         const gain = Math.min(2.5, 2 * light / Math.max(1, hi - lo));

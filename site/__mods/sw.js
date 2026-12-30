@@ -93,12 +93,69 @@ async function record(key, lease) {
     });
 }
 
-async function loadCatalog() {
-    const response = await fetch(new URL('mod-catalog.json', base), { cache: 'no-store', redirect: 'error' });
-    check(response.ok);
-    const data = await response.json();
+const CATALOG_CACHE = 'planet-mod-catalog-v1';
+class CatalogError extends Error {}
+
+async function verifyCatalog(data) {
+    check(data && typeof data === 'object' && !Array.isArray(data));
     const { version, files, entries, build } = data;
     check(version === 1 && build === (await hash({ version, files, entries })));
+    return data;
+}
+
+async function saveCatalogCache(data) {
+    if (typeof caches === 'undefined') return;
+    try {
+        const cache = await caches.open(CATALOG_CACHE);
+        const key = new URL('__catalog__/' + data.build, scope);
+        await cache.put(
+            key,
+            new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })
+        );
+        const keys = await cache.keys();
+        if (keys.length > 4) {
+            for (const old of keys.slice(0, keys.length - 4)) {
+                if (old.url !== key.href) await cache.delete(old);
+            }
+        }
+    } catch {
+        /* Cache Storage 不可用时不影响在线运行 */
+    }
+}
+
+async function loadCachedCatalog(expectedBuild) {
+    if (typeof caches === 'undefined' || typeof expectedBuild !== 'string' || !digest.test(expectedBuild)) return null;
+    try {
+        const cache = await caches.open(CATALOG_CACHE);
+        const hit = await cache.match(new URL('__catalog__/' + expectedBuild, scope));
+        if (!hit) return null;
+        const data = await verifyCatalog(await hit.json());
+        return data.build === expectedBuild ? data : null;
+    } catch {
+        return null;
+    }
+}
+
+async function loadCatalog(id) {
+    let response, text;
+    try {
+        response = await fetch(new URL('mod-catalog.json', base), { cache: 'no-store', redirect: 'error' });
+        if (response.ok) text = await response.text();
+    } catch {
+        // 只有网络中断才尝试离线恢复，不能用旧缓存掩盖线上目录损坏或撤下。
+        const stored = await record('mount/' + id).catch(() => null);
+        const cached = await loadCachedCatalog(stored?.build);
+        if (cached) return cached;
+        throw new CatalogError('无法读取模组资源目录，请检查网络或本机启动器。');
+    }
+    if (!response.ok) throw new CatalogError('模组资源目录读取失败（HTTP ' + response.status + '），请检查游戏文件。');
+    let data;
+    try {
+        data = await verifyCatalog(JSON.parse(text));
+    } catch {
+        throw new CatalogError('模组资源目录校验失败，请检查游戏文件并重新启动。');
+    }
+    await saveCatalogCache(data);
     return data;
 }
 
@@ -129,11 +186,15 @@ async function getBlob(file) {
 }
 
 async function loadMount(id, index) {
-    const { manifestDigest, ...body } = await record('mount/' + id);
+    const stored = await record('mount/' + id);
+    check(stored && typeof stored === 'object' && !Array.isArray(stored));
+    const { manifestDigest, ...body } = stored;
     const { codeKey, build, templateVersion, platform, files, packages } = body;
-    check(body.mountId === id && platform === 'web' && templateVersion === 1 && build === index.build);
+    check(body.mountId === id && platform === 'web' && templateVersion === 1);
+    if (build !== index.build) throw new CatalogError('模组资源目录已更新，请刷新游戏后重新确认组合。');
     check(digest.test(codeKey) && (await hash([codeKey, build, templateVersion, platform])) === id);
     check(Array.isArray(files) && files.length <= 65536 && (await hash(body)) === manifestDigest);
+    check(Array.isArray(packages) && packages.every((p) => p && typeof p.id === 'string' && p.id.length > 0));
     const owners = new Set(packages.map((p) => p.id));
     const table = new Map();
     const folded = new Set();
@@ -168,22 +229,27 @@ async function loadMount(id, index) {
     return { table, manifestDigest, build };
 }
 
-const mounting = new Map();
-async function mount(id, refresh = false) {
-    if (refresh || mounts.has(id)) return readMount(id, refresh);
-    if (mounting.has(id)) return mounting.get(id);
-    const pending = readMount(id, false);
-    mounting.set(id, pending);
+// 冷启动时同一客户会并发请求多份资源。仅合并在途读取，强制复核始终走独立读。
+async function sharedRead(pending, id, read) {
+    if (pending.has(id)) return pending.get(id);
+    const result = read(id);
+    pending.set(id, result);
     try {
-        return await pending;
+        return await result;
     } finally {
-        mounting.delete(id);
+        pending.delete(id);
     }
+}
+
+const mounting = new Map();
+function mount(id, refresh = false) {
+    if (refresh || mounts.has(id)) return readMount(id, refresh);
+    return sharedRead(mounting, id, readMount);
 }
 
 async function readMount(id, refresh) {
     check(digest.test(id));
-    const index = refresh || !catalog ? await loadCatalog() : catalog;
+    const index = refresh || !catalog ? await loadCatalog(id) : catalog;
     let data = mounts.get(id);
     if (refresh || !data) {
         data = await loadMount(id, index);
@@ -191,7 +257,7 @@ async function readMount(id, refresh) {
             const live = await self.clients.matchAll({ type: 'window' });
             for (const client of live) {
                 if (client.url.startsWith(scope.href) && (await session(client.id, true).catch(() => null)))
-                    throw Error('发行版本已变更，请关闭所有组合窗口后重新启动');
+                    throw new CatalogError('发行版本已变更，请关闭所有组合窗口后重新启动');
             }
             mounts.clear();
             tickets.clear();
@@ -212,6 +278,14 @@ async function bind(id, lease) {
     leases.set(id, value);
 }
 
+const readingLeases = new Map();
+async function readLease(id) {
+    const lease = await record('lease/client/' + id);
+    const client = await self.clients.get(id);
+    check(lease && client && client.url.startsWith(scope.href + lease.mountId + '/'));
+    return lease;
+}
+
 // 冷启动按父链复核到根。不能仅凭旧收据、地址或 lease 继承会话。
 async function session(id, force = false) {
     check(id);
@@ -220,12 +294,7 @@ async function session(id, force = false) {
     while (id) {
         check(!seen.has(id) && seen.size < 12);
         seen.add(id);
-        let lease = !force && leases.get(id);
-        if (!lease) {
-            lease = await record('lease/client/' + id);
-            const client = await self.clients.get(id);
-            check(lease && client && client.url.startsWith(scope.href + lease.mountId + '/'));
-        }
+        const lease = force ? await readLease(id) : leases.get(id) ?? (await sharedRead(readingLeases, id, readLease));
         check(lease.expires > Date.now() && !revoked.has(lease.generation));
         leaf ??= lease;
         check(
@@ -318,7 +387,7 @@ async function message({ source, data }) {
         context === 'citygen' && current.index.files['engine/citygen/index.html']
             ? { path: 'engine/citygen/index.html', kind: 'html' }
             : current.index.entries[context];
-    check(entry.kind === 'html');
+    check(entry && entry.kind === 'html');
     for (const [key, pending] of tickets) {
         if (pending.expires <= Date.now() || (pending.from === source.id && pending.context === context))
             tickets.delete(key);
@@ -342,7 +411,9 @@ self.addEventListener('message', (event) => {
     event.waitUntil(
         exclusive(() => message(event)).then(
             (result) => port?.postMessage(result),
-            () => port?.postMessage({ error: '模组会话已失效或资源不完整，请返回原版重新确认' })
+            (error) => port?.postMessage({
+                error: error instanceof CatalogError ? error.message : '模组会话已失效或资源不完整，请返回原版重新确认'
+            })
         )
     );
 });
@@ -399,6 +470,9 @@ async function changed(request, file, verified) {
         'Cache-Control': 'no-store',
         'Accept-Ranges': 'bytes',
         'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Opener-Policy': 'same-origin',
+        'Cross-Origin-Embedder-Policy': 'require-corp',
+        'Cross-Origin-Resource-Policy': 'same-origin',
         ETag: etag
     });
     if (
@@ -498,18 +572,41 @@ async function original(request, path, file) {
     const headers = new Headers();
     for (const key of ['Range', 'If-Range', 'If-Modified-Since', 'If-None-Match', 'Accept']) {
         if (request.method === 'HEAD' && (key === 'Range' || key === 'If-Range')) continue;
+        if (request.mode === 'navigate' && (key === 'If-Modified-Since' || key === 'If-None-Match')) continue;
         if (request.headers.has(key)) headers.set(key, request.headers.get(key));
     }
     const method = request.method === 'HEAD' ? 'HEAD' : 'GET';
     const response = await fetch(url, { method, headers, redirect: 'error' });
     if (request.mode === 'navigate') check(response.ok);
+    if (response.type === 'opaque' || response.type === 'opaqueredirect' || response.status < 200 || response.status > 599) {
+        return response;
+    }
     // 新建响应以保留虚拟基址。Fetch 流已经解压，不能转发编码后的长度。
     const out = new Headers(response.headers);
     if (out.has('Content-Encoding')) {
         out.delete('Content-Encoding');
         out.delete('Content-Length');
     }
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers: out });
+    if (!out.has('Cross-Origin-Resource-Policy')) out.set('Cross-Origin-Resource-Policy', 'same-origin');
+    const needIsolation =
+        request.mode === 'navigate' ||
+        request.destination === 'worker' ||
+        request.destination === 'sharedworker';
+    if (needIsolation) {
+        if (!out.has('Cross-Origin-Opener-Policy')) out.set('Cross-Origin-Opener-Policy', 'same-origin');
+        if (!out.has('Cross-Origin-Embedder-Policy')) out.set('Cross-Origin-Embedder-Policy', 'require-corp');
+    }
+    const nullBody =
+        method === 'HEAD' ||
+        response.status === 101 ||
+        response.status === 204 ||
+        response.status === 205 ||
+        response.status === 304;
+    return new Response(nullBody ? null : response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: out
+    });
 }
 
 async function serve(event, url) {
@@ -554,7 +651,10 @@ function recovery() {
             headers: {
                 'Content-Type': 'text/html; charset=utf-8',
                 'Cache-Control': 'no-store',
-                'Content-Security-Policy': "default-src 'none'"
+                'Content-Security-Policy': "default-src 'none'",
+                'Cross-Origin-Opener-Policy': 'same-origin',
+                'Cross-Origin-Embedder-Policy': 'require-corp',
+                'Cross-Origin-Resource-Policy': 'same-origin'
             }
         }
     );

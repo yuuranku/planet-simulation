@@ -73,52 +73,52 @@
         { id: 'tr-star',      cat: 'form',     name: '星芒棱角', shape: 'star',     prestige: 9 },
 
         // 技艺 (6)
-        { id: 'tr-mechanism', cat: 'craft',    name: '水运机关', prestige: 11, lore: '殿内暗藏水运齿轮机关，随四时天象自行运转' },
-        { id: 'tr-echo',      cat: 'craft',    name: '奇绝回音', prestige: 8,  lore: '穹壁暗合声律，一隅轻语则隔院清晰可闻' },
-        { id: 'tr-solstice',  cat: 'craft',    name: '冬至日照入殿', prestige: 10, lore: '中轴精对二至二分，每逢冬至晨曦直射圣坛正中' },
-        { id: 'tr-eternal-fire', cat: 'craft', name: '长明圣火', prestige: 10, lore: '铜镜聚光与地火暗燃，昼夜长明不熄数百年' },
-        { id: 'tr-hydro-lift',   cat: 'craft', name: '巧械汲水', prestige: 10, lore: '暗渠虹吸与螺旋水车昼夜提水数十丈，灌溉高台' },
-        { id: 'tr-acoustics',    cat: 'craft', name: '百里钟磬', prestige: 9,  lore: '巨钟悬于高阁，每逢朔望击鸣，清越之声十里可闻' },
+        { id: 'tr-mechanism', cat: 'craft',    name: '水运机关', prestige: 11, lore: '殿中暗设水运齿轮，昼夜自转，浑象星宿随四时推移，分毫不差' },
+        { id: 'tr-echo',      cat: 'craft',    name: '奇绝回音', prestige: 8,  lore: '穹壁弧度暗合声律，立于一隅低语，隔院之人听来字字清晰' },
+        { id: 'tr-solstice',  cat: 'craft',    name: '冬至日照入殿', prestige: 10, lore: '中轴精准对正二至二分，每逢冬至，第一缕晨光穿门而入，正落圣坛中央' },
+        { id: 'tr-eternal-fire', cat: 'craft', name: '长明圣火', prestige: 10, lore: '借铜镜聚日光、引地火暗燃，灯焰昼夜不熄，相传已历数百年' },
+        { id: 'tr-hydro-lift',   cat: 'craft', name: '巧械汲水', prestige: 10, lore: '暗渠虹吸与螺旋水车昼夜相继，将河水提升数十丈，遍灌高台花木' },
+        { id: 'tr-acoustics',    cat: 'craft', name: '百里钟磬', prestige: 9,  lore: '巨钟悬于高阁，每逢朔望撞响，清越钟声十里之外犹可听闻' },
 
         // 魔法限定。浮空和幻影沿用奇幻档的形制。
-        { id:'tr-ember', cat:'myth', name:'永燃', myth:3, prestige:15, risk:{fire:.3}, lore:'炉中火焰只烧魔力，灯芯已传了十几代' },
-        { id:'tr-crystal', cat:'myth', name:'晶体结构', myth:3, prestige:13, risk:{quake:1.4}, lore:'每块晶柱都从一枚种晶长成，在相邻的两根柱子间耳语可以传到塔顶' },
-        { id:'tr-runes', cat:'myth', name:'符文铭刻', myth:3, prestige:13, lore:'石面所刻风图逢满月便显出当年施工时的气流' },
-        { id:'tr-mend', cat:'myth', name:'自我修复', myth:3, prestige:16, risk:{neglect:.15}, lore:'每补合一条裂纹，基石上的年轮便添一道' },
-        { id:'tr-hour', cat:'myth', name:'时间凝滞', myth:3, prestige:16, risk:{neglect:.25}, lore:'殿前落花悬在离地一指之处，直到冬至才一起落地' },
-        { id:'tr-fold', cat:'myth', name:'内部大于外部', myth:3, prestige:16, lore:'廊下走上一百步才能抵达内院，从墙外丈量却只有十二步' },
-        { id:'tr-guardian', cat:'myth', name:'元素守护', myth:3, prestige:14, risk:{war:.6}, lore:'每天换岗时守卫都要为两侧石像报上口令' },
+        { id:'tr-ember', cat:'myth', name:'永燃', myth:3, prestige:15, risk:{fire:.3}, lore:'炉中之火只以魔力为薪，不耗寸木，一根灯芯已传了十几代人' },
+        { id:'tr-crystal', cat:'myth', name:'晶体结构', myth:3, prestige:13, risk:{quake:1.4}, lore:'每根晶柱皆由一枚种晶长成，在相邻两柱之间低声耳语，声音会沿晶脉一路传到塔顶' },
+        { id:'tr-runes', cat:'myth', name:'符文铭刻', myth:3, prestige:13, lore:'石面所刻风图每逢满月便泛起微光，重现当年施工时的气流走向' },
+        { id:'tr-mend', cat:'myth', name:'自我修复', myth:3, prestige:16, risk:{neglect:.15}, lore:'石构每弥合一道裂纹，基石上便多出一圈年轮' },
+        { id:'tr-hour', cat:'myth', name:'时间凝滞', myth:3, prestige:16, risk:{neglect:.25}, lore:'殿前落花悬停在离地一指之处，要等到冬至才一齐落地' },
+        { id:'tr-fold', cat:'myth', name:'内部大于外部', myth:3, prestige:16, lore:'沿回廊须走上一百步方到内院，从墙外丈量却只有十二步' },
+        { id:'tr-guardian', cat:'myth', name:'元素守护', myth:3, prestige:14, risk:{war:.6}, lore:'每日换岗，卫兵须先向两侧石像报上口令，石像颔首方可通行' },
         // 神异 (5) — 仅奇幻档开放（myth: 2）
-        { id: 'tr-floating',  cat: 'myth',     name: '凌空悬浮', magicName: '浮空', myth: 2, prestige: 18, deny: ['tr-underground', 'tr-deepest'], lore: '据称借星辰磁石或古秘法凌空数丈而不坠' },
-        { id: 'tr-immortal',  cat: 'myth',     name: '历劫不朽', myth: 2, prestige: 15, risk: { neglect: 0.15, fire: 0.2, quake: 0.2 }, lore: '千年风雨不蚀其石，兵火过后犹自光洁如新' },
-        { id: 'tr-singing',   cat: 'myth',     name: '风过自鸣', myth: 2, prestige: 14, lore: '无风之时亦常闻管弦清鸣自柱廊间悠悠传出' },
-        { id: 'tr-shifting',  cat: 'myth',     name: '移星换影', magicName: '幻影隐匿', myth: 2, prestige: 16, lore: '廊道随月相晦明似有改易，外人入内难辨归途' },
-        { id: 'tr-luminous',  cat: 'myth',     name: '夜放清辉', myth: 2, prestige: 15, lore: '巨石中嵌有夜光晶脉，入夜不燃膏火而满室生辉' }
+        { id: 'tr-floating',  cat: 'myth',     name: '凌空悬浮', magicName: '浮空', myth: 2, prestige: 18, deny: ['tr-underground', 'tr-deepest'], lore: '相传借星辰磁石或上古秘法之力，离地数丈，悬空不坠' },
+        { id: 'tr-immortal',  cat: 'myth',     name: '历劫不朽', myth: 2, prestige: 15, risk: { neglect: 0.15, fire: 0.2, quake: 0.2 }, lore: '千年风雨不能蚀其石，兵火过后，墙面依旧光洁如新' },
+        { id: 'tr-singing',   cat: 'myth',     name: '风过自鸣', myth: 2, prestige: 14, lore: '即便无风之时，柱廊间也常有管弦清音悠悠传出' },
+        { id: 'tr-shifting',  cat: 'myth',     name: '移星换影', magicName: '幻影隐匿', myth: 2, prestige: 16, lore: '廊道格局似随月相盈亏而变，外人入内，往往难辨归途' },
+        { id: 'tr-luminous',  cat: 'myth',     name: '夜放清辉', myth: 2, prestige: 15, lore: '巨石中嵌有夜光晶脉，入夜不点灯烛，满室自生清辉' }
     ];
 
 
     // 传说母题库（默认「传说」档每座奇观配 1 句《水经注》/《希罗多德》式民间传说）
     const LEGENDS = {
-        'homesick-queen':     '民间盛传，此园本是君王为解远嫁王后思乡之苦，特令巧匠仿其故国山林层台叠筑。',
-        'irrigation-marvel':  '史志惊叹其引水登高之法，相传暗藏铜管螺旋暗械，昼夜汲川而上，外人不得窥其秘。',
-        'hubris-tower':       '乡老相传此塔欲与天齐，触怒苍穹而遭雷火劈裂，至今风雨夜犹闻空谷呼啸。',
-        'lost-library':       '后世学者常痛惜其残卷散佚，传言曾有孤本秘典藏于密室暗壁，至今仍有人寻访不绝。',
-        'eternal-beacon':     '舟子代代传颂其顶上巨镜长明，晴夜三十里外海面犹见如星如月，归航者皆遥拜致敬。',
-        'tomb-army':          '野史记其地宫机关密布、水银为江河，千尊陶石甲士列阵护陵，数百年无人敢擅入一步。',
-        'love-mausoleum':     '歌谣流传此陵历数万工匠二十载方成，君王晚年常隔水遥望白石穹影，直至终老。',
-        'oracle-mist':        '香客言圣殿裂隙常升清冽山岚，祭司临烟诵词，历代列王兴兵前皆遣使问道于此。',
-        'colossus-harbor':    '海商夸言巨像当年昂立港门，桅樯过其足下如玩具，即令倾圮之后，断臂遗铜仍足载数百驼。',
-        'bazaar-labyrinth':   '行商戏称其中穹街千百、暗巷相通，初来者若无向导，三日难寻归门，万国奇货无所不有。',
-        'sky-fortress':       '军士传颂其绝壁孤径一夫当关，当年大军合围三载不得寸进，唯赖绝顶暗泉维系千人饮用。',
-        'canal-city':         '远客皆称此城无车马喧嚣，百桥飞架碧波，夜半灯影摇曳水面，宛如星河落于人间。',
-        'underground-haven':  '当地妇孺犹知百年前外敌频至，合城避入地下多层石厅，巨轮石门一闭，竟全城安然无恙。',
-        'architect-fate':     '坊间轶闻总营造师倾尽平生心血落成此作，工成之日却悄然隐去，唯留暗记刻于柱础之下。',
-        'miracle-bells':      '旧志载每逢岁首或大旱，阁中巨钟不击微鸣，全城老幼闻声皆知时序更迭。',
-        'stone-giants':       '岛民口耳相传，这些巨石雕像并非人力拖拽，而是先祖祷告之后自行移步至海岸守望。',
-        'thousand-pagodas':   '朝圣者言登高远眺，晨雾里数不清的佛塔金顶如林海浮沉，诵经声随风飘荡十里不绝。',
-        'star-lines':         '历代过客唯登临附近绝峰方见大地巨画全貌，或以为祭天历图，或以为引神降临之路。',
-        'floating-myth':      '异志称其基座悬空不着尘土，夜有星辉贯顶，凡人仰望皆叹非世间匠作所能企及。',
-        'bridge-master':      '里巷歌谣颂其石拱凌空无柱而千年不塌，昔日大水冲毁两岸堤屋，唯此桥稳如磐石。'
+        'homesick-queen':     '民间相传，远嫁的王后日夜思念故国山林，君王便命巧匠仿其故乡山势层台叠筑、遍植异木，以慰乡愁。',
+        'irrigation-marvel':  '史志惊叹其引水登高之术，相传墙内暗藏铜管与螺旋机械，昼夜汲川而上，外人始终不得窥其奥秘。',
+        'hubris-tower':       '乡老相传，此塔意欲与天比高，触怒苍穹，遭雷火劈裂；至今风雨之夜，塔下犹闻空谷呼啸。',
+        'lost-library':       '后世学者每痛惜其典籍散佚，传言尚有孤本秘典藏于密室夹壁之中，寻访者至今络绎不绝。',
+        'eternal-beacon':     '舟子世代传颂其顶上巨镜长明，晴夜三十里外，海面犹见一点光芒如星如月，归航者望之皆遥遥下拜。',
+        'tomb-army':          '野史记其地宫机关密布，以水银为江河，千尊陶石甲士列阵护陵，数百年来无人敢擅入一步。',
+        'love-mausoleum':     '歌谣传唱此陵役使数万工匠，历二十载方成；君王晚年常隔水遥望白石穹顶的倒影，直至终老。',
+        'oracle-mist':        '香客言圣殿岩隙中常升起清冽山岚，祭司临烟诵词；历代列王兴兵之前，皆遣使来此问卜。',
+        'colossus-harbor':    '海商夸言巨像当年昂立港门，桅樯自其足下穿过，渺如玩物；即便倾圮之后，断臂残铜仍要数百峰骆驼方能运尽。',
+        'bazaar-labyrinth':   '行商戏称其中穹顶街巷千百、暗道相通，初来者若无向导，三日难寻出口；万国奇货，无所不有。',
+        'sky-fortress':       '军中传颂其绝壁孤径一夫当关，当年大军合围三载不得寸进，全赖绝顶一眼暗泉供千人饮用。',
+        'canal-city':         '远客皆称此城不闻车马之声，百桥横跨碧波，夜半灯影摇曳水面，宛如星河落入人间。',
+        'underground-haven':  '当地老幼犹记百年前外敌屡至，全城避入地下多层石厅，巨轮石门一闭，竟阖城安然无恙。',
+        'architect-fate':     '坊间轶闻，总营造师倾尽平生心血成此杰构，落成之日却悄然隐去，只在柱础之下刻一处暗记。',
+        'miracle-bells':      '旧志载每逢岁首或大旱，阁中巨钟不击而微鸣，全城老幼闻声，便知时序将变。',
+        'stone-giants':       '岛民口耳相传，这些巨石雕像并非人力拖拽而来，而是先祖祷告之后，自行移步至海岸守望。',
+        'thousand-pagodas':   '朝圣者言登高远眺，晨雾中佛塔金顶多不可数，如林海浮沉；诵经之声随风飘荡，十里不绝。',
+        'star-lines':         '历代过客唯有登临附近绝峰，方能看清大地巨画全貌：或以为祭天历图，或以为引神降临之路。',
+        'floating-myth':      '异志称其基座悬空，不染尘土，入夜星辉贯顶而下，凡人仰望，皆叹非世间匠作所能企及。',
+        'bridge-master':      '里巷歌谣颂其石拱凌空、不立一柱而千年不塌；昔年大水冲毁两岸堤屋，唯此桥稳如磐石。'
     };
 
     // 原型字段规整、映射至 15 套参数化城图母版（bp）
@@ -147,11 +147,11 @@
           { any: ['lakeCoast'] }, { capital: 3, prosper: 2 }, 'city-lake',
           { east: '湖心城', mideast: '湖心城', west: '湖心城', auto: '湖心城' }, null, { war: 0.8 }, ['canal-city'],
           { cityForm: { kind: 'lake-island', nick: '湖心城' }, companionWork: 'work-causeway', cityCond: { popRank: 0.02, minPop: 120000 } }),
-        W('city-reef',     '海上石城',   'city', '巨石垒礁成人工岛群', [2, 5], [], { maritime: 2.0, tribal: 1.6 }, {}, ['city'],
+        W('city-reef',     '海上石城',   'city', '垒巨石于礁上，成人工岛群', [2, 5], [], { maritime: 2.0, tribal: 1.6 }, {}, ['city'],
           { any: ['reef', 'islandPort'] }, { prosper: 2 }, 'city-reef',
           { east: '海上石城', mideast: '海上石城', west: '海上石城', auto: '海上石城' }, null, { neglect: 1.3 }, ['stone-giants'],
           { cityForm: { kind: 'canal', nick: '海上石城' }, cityCond: { popRank: 0.04, minPop: 50000, extreme: true, extremeSite: ['reef', 'islandPort'] } }),
-        W('city-cliff',    '崖城',       'city', '整城凿壁贴崖叠筑', [3, 7], ['walls'], { highland: 1.8, agrarian: 1.1 }, {}, ['city'],
+        W('city-cliff',    '崖城',       'city', '全城凿壁贴崖，层层叠筑', [3, 7], ['walls'], { highland: 1.8, agrarian: 1.1 }, {}, ['city'],
           { any: ['cliff', 'aridCanyon'] }, { prosper: 2 }, 'city-cliff',
           { east: '崖城', mideast: '崖城', west: '崖城', auto: '崖城' }, null, { war: 0.65, quake: 1.2 }, ['sky-fortress'],
           { cityForm: { kind: 'cliff', nick: '崖城' }, cityCond: { popRank: 0.04, minPop: 50000, extreme: true, extremeSite: ['cliff', 'aridCanyon'] } }),
@@ -159,7 +159,7 @@
           { any: ['highland'] }, { capital: 2, prosper: 2 }, 'city-peak',
           { east: '山城', mideast: '山城', west: '山城', auto: '山城' }, null, { war: 0.6 }, ['sky-fortress'],
           { cityForm: { kind: 'cliff', nick: '山巅城' }, cityCond: { popRank: 0.02, minPop: 120000 } }),
-        W('city-under',    '地下城',     'city', '多层岩洞地下城区，暗门避兵', [3, 7], ['iron'], { highland: 1.5, agrarian: 1.3 }, {}, ['city'],
+        W('city-under',    '地下城',     'city', '岩洞多层相通，暗门可以避兵', [3, 7], ['iron'], { highland: 1.5, agrarian: 1.3 }, {}, ['city'],
           { any: ['highland', 'semiArid', 'arid'] }, { siegeMany: 4 }, 'city-under',
           { east: '地下城', mideast: '地下城', west: '地下城', auto: '地下城' }, null, { war: 0.45, fire: 0.4 }, ['underground-haven'],
           { cityForm: { kind: 'underground', nick: '地下城' }, cityCond: { popRank: 0.04, minPop: 50000, extreme: true, sackedMin: 2 } }),
@@ -167,45 +167,45 @@
           { any: ['plain', 'river'] }, { capitalNew: 4, imperium: 3 }, 'city-round',
           { east: '圆城', mideast: '圆城', west: '圆城', auto: '圆城' }, null, {}, ['architect-fate'],
           { cityForm: { kind: 'round', nick: '圆城' }, cityCond: { capital: true, popRank: 0.02, minPop: 120000 } }),
-        W('city-planned',  '规划都城',   'city', '超大棋盘里坊，中轴御道', [5, 8], ['bureau', 'walls'], { agrarian: 1.8 }, {}, ['city'],
+        W('city-planned',  '规划都城',   'city', '棋盘里坊，中轴御道贯城', [5, 8], ['bureau', 'walls'], { agrarian: 1.8 }, {}, ['city'],
           { any: ['plain', 'river'] }, { unify: 4, imperium: 3, capitalNew: 3 }, 'city-planned',
           { east: '都城', mideast: '都城', west: '都城', auto: '都城' }, null, {}, ['architect-fate'],
           { cityForm: { kind: 'planned', nick: '都城' }, cityCond: { capital: true, empire: true, topRank: 3, popRank: 0.01, minPopAbs: 220000 } }),
-        W('city-temples',  '千寺之城',   'city', '城郭郊野寺塔成林', [4, 7], ['walls'], { agrarian: 1.4, highland: 1.3 }, { dharmic: 2.0, polytheist: 1.5, ancestral: 1.2 }, ['city'],
+        W('city-temples',  '千寺之城',   'city', '城郭内外寺塔成林', [4, 7], ['walls'], { agrarian: 1.4, highland: 1.3 }, { dharmic: 2.0, polytheist: 1.5, ancestral: 1.2 }, ['city'],
           {}, { holyCity: 4, prosper: 2 }, 'city-temples',
           { east: '寺庙城', mideast: '寺院城', west: '寺院城', auto: '寺院城' }, null, { war: 1.1 }, ['thousand-pagodas'],
           { cityForm: { kind: 'temples', nick: '千寺之城' }, cityCond: { holy: true, popRank: 0.02, minPop: 120000 } }),
-        W('city-mudtower', '高楼泥城',   'city', '泥砖高楼林立成墙', [4, 7], ['walls'], { agrarian: 1.2, pastoral: 1.2 }, {}, ['city'],
+        W('city-mudtower', '高楼泥城',   'city', '泥砖高楼比肩林立，自成城墙', [4, 7], ['walls'], { agrarian: 1.2, pastoral: 1.2 }, {}, ['city'],
           { any: ['arid', 'semiArid', 'oasis'] }, { prosper: 2, siegeMany: 2 }, 'city-mudtower',
           { east: '土楼城', mideast: '土楼城', west: '土楼城', auto: '土楼城' }, null, { neglect: 1.3 }, ['underground-haven'],
           { cityForm: { kind: 'mudtower', nick: '土楼城' }, cityCond: { popRank: 0.02, minPop: 120000 } }),
-        W('city-gleam',    '白城 / 金城', 'city', '通体白石或鎏金瓦饰闻名天下', [4, 8], ['coin', 'walls'], { maritime: 1.4, agrarian: 1.4 }, {}, ['city'],
+        W('city-gleam',    '白城 / 金城', 'city', '以通体白石或鎏金瓦饰闻名', [4, 8], ['coin', 'walls'], { maritime: 1.4, agrarian: 1.4 }, {}, ['city'],
           {}, { prosper: 4, hegemony: 3 }, 'city-gleam',
           { east: '白城', mideast: '白城', west: '白城', auto: '白城' }, null, { war: 1.2 }, ['architect-fate'],
           { cityForm: { kind: 'gleam', nick: '白城' }, cityCond: { popRank: 0.02, minPop: 120000 } }),
-        W('city-floating', '浮空城',     'city', '巨城凌空悬浮于云海', [5, 8], ['academy'], {}, {}, ['city'],
+        W('city-floating', '浮空城',     'city', '巨城凌空，浮于云海之上', [5, 8], ['academy'], {}, {}, ['city'],
           {}, { prosper: 3, imperium: 3 }, 'city-floating',
           { east: '浮空城', mideast: '浮空城', west: '浮空城', auto: '浮空城' }, null, { war: 0.5 }, ['floating-myth'],
           { myth: 2, cityForm: { kind: 'round', nick: '浮空城' }, cityCond: { popRank: 0.02, minPop: 120000 } }),
 
         // ===== 2. 宫殿 (8) =====
-        W('palace-grand',   '超大宫城', 'palace', '宫城套宫城，重檐万间', [5, 8], ['walls', 'bureau'], { agrarian: 1.8 }, {}, ['capital'],
+        W('palace-grand',   '超大宫城', 'palace', '宫中有宫，重檐殿宇以万间计', [5, 8], ['walls', 'bureau'], { agrarian: 1.8 }, {}, ['capital'],
           {}, { unify: 4, imperium: 4, capital: 3 }, 'bp-palace-axial',
           { east: '宫城', mideast: '王宫', west: '王宫', auto: '宫城' }, { w: [150, 240], d: [160, 260], h: [24, 48] }, { fire: 1.3 }, ['architect-fate']),
-        W('palace-hanging', '悬园宫',   'palace', '宫中层层台地，树木悬空', [4, 7], ['walls'], { agrarian: 1.5, maritime: 0.9, pastoral: 0.2 }, {}, ['capital'],
+        W('palace-hanging', '悬园宫',   'palace', '宫中台地层层叠起，花木如悬半空', [4, 7], ['walls'], { agrarian: 1.5, maritime: 0.9, pastoral: 0.2 }, {}, ['capital'],
           { any: ['river', 'arid', 'semiArid'] }, { prosper: 4, hegemony: 2 }, 'bp-terrace-garden',
           { east: '空中花园', mideast: '空中花园', west: '空中花园', auto: '空中花园' }, { w: [100, 170], d: [100, 170], h: [22, 46] }, { quake: 1.2, neglect: 1.6 }, ['homesick-queen', 'irrigation-marvel'],
           { companionWork: 'work-aqueduct' }),
-        W('palace-peak',    '山巅宫',   'palace', '巍峨宫堡依山叠起直入云端', [4, 7], ['walls'], { highland: 2.2 }, { dharmic: 1.8 }, ['capital'],
+        W('palace-peak',    '山巅宫',   'palace', '宫堡依山层叠而上，直入云端', [4, 7], ['walls'], { highland: 2.2 }, { dharmic: 1.8 }, ['capital'],
           { any: ['highland', 'cliff'] }, { theocracy: 4, imperium: 2, prosper: 2 }, 'bp-terrace-garden',
           { east: '山顶行宫', mideast: '山顶行宫', west: '山顶行宫', auto: '山顶行宫' }, { w: [110, 180], d: [80, 140], h: [32, 65] }, { war: 0.7 }, ['sky-fortress']),
-        W('palace-rock',    '巨岩宫',   'palace', '建于平原孤立巨岩绝顶之上', [4, 7], ['walls'], { agrarian: 1.3, highland: 1.4 }, {}, ['capital'],
+        W('palace-rock',    '巨岩宫',   'palace', '筑于平原孤岩绝顶之上', [4, 7], ['walls'], { agrarian: 1.3, highland: 1.4 }, {}, ['capital'],
           { any: ['isolatedPeak', 'cliff', 'highland'] }, { overthrow: 4, capital: 3 }, 'bp-cliff-sanctuary',
           { east: '岩宫', mideast: '岩石宫', west: '岩石宫', auto: '岩石宫' }, { w: [80, 130], d: [80, 130], h: [25, 55] }, { war: 0.55, neglect: 1.4 }, ['sky-fortress']),
-        W('palace-pillars', '百柱宫',   'palace', '万邦朝觐之列柱大殿', [4, 6], ['walls', 'law'], { agrarian: 1.5, highland: 1.3 }, {}, ['capital'],
+        W('palace-pillars', '百柱宫',   'palace', '列柱如林、受万邦朝觐的大殿', [4, 6], ['walls', 'law'], { agrarian: 1.5, highland: 1.3 }, {}, ['capital'],
           {}, { imperium: 4, unify: 3, hegemony: 3 }, 'bp-colonnade-hall',
           { east: '柱廊宫', mideast: '柱廊宫', west: '柱廊宫', auto: '柱廊宫' }, { w: [120, 190], d: [110, 180], h: [20, 38] }, { fire: 1.25 }, ['architect-fate']),
-        W('palace-water',   '水上宫',   'palace', '白玉宫殿浮立于湖心碧波', [4, 8], ['walls'], { agrarian: 1.3, maritime: 1.4 }, {}, ['capital'],
+        W('palace-water',   '水上宫',   'palace', '白玉宫殿立于湖心，倒影浮波', [4, 8], ['walls'], { agrarian: 1.3, maritime: 1.4 }, {}, ['capital'],
           { any: ['water', 'lakeCoast', 'river'] }, { prosper: 4 }, 'bp-water-garden',
           { east: '水上宫殿', mideast: '水上宫殿', west: '水上宫殿', auto: '水上宫殿' }, { w: [95, 160], d: [95, 160], h: [16, 32] }, { fire: 0.7 }, ['canal-city']),
         W('palace-summer',  '离宫',     'palace', '城郊山水大苑，避暑理政', [5, 8], ['bureau'], { agrarian: 1.6 }, {}, ['capitalOut'],
@@ -217,72 +217,72 @@
           { myth: 1 }),
 
         // ===== 3. 圣所 (11) =====
-        W('sanc-ziggurat',  '阶梯塔庙', 'sanctuary', '层阶高耸的通天圣塔', [3, 5], ['walls'], { agrarian: 1.6 }, { polytheist: 1.8, ancestral: 1.4 }, ['holyOrCap'],
+        W('sanc-ziggurat',  '阶梯塔庙', 'sanctuary', '层阶递升、意欲通天的圣塔', [3, 5], ['walls'], { agrarian: 1.6 }, { polytheist: 1.8, ancestral: 1.4 }, ['holyOrCap'],
           { any: ['river', 'plain', 'arid', 'semiArid'] }, { prosper: 3, religion: 3, unify: 2 }, 'bp-stepped-temple',
           { east: '塔庙', mideast: '塔庙', west: '塔庙', auto: '塔庙' }, { w: [90, 140], d: [90, 140], h: [45, 90] }, { quake: 1.3, neglect: 1.4 }, ['hubris-tower']),
-        W('sanc-complex',   '巨庙群',   'sanctuary', '殿宇回廊连成圣城之城', [4, 7], ['walls', 'law'], { agrarian: 1.6 }, { polytheist: 1.8, dharmic: 1.8, theocracy: 1.5 }, ['holyOrCap'],
+        W('sanc-complex',   '巨庙群',   'sanctuary', '殿宇回廊相连，自成一座圣城', [4, 7], ['walls', 'law'], { agrarian: 1.6 }, { polytheist: 1.8, dharmic: 1.8, theocracy: 1.5 }, ['holyOrCap'],
           {}, { theocracy: 4, prosper: 3, religion: 3 }, 'bp-stepped-temple',
           { east: '寺院群', mideast: '神庙群', west: '神庙群', auto: '寺庙群' }, { w: [150, 240], d: [150, 240], h: [32, 68] }, { neglect: 1.3 }, ['thousand-pagodas']),
-        W('sanc-dome',      '大穹顶殿', 'sanctuary', '当世最宏伟的悬空巨穹顶', [5, 8], ['walls', 'bureau'], { agrarian: 1.4, maritime: 1.3 }, { monotheist: 2.2, dualist: 1.8 }, ['holyOrCap'],
+        W('sanc-dome',      '大穹顶殿', 'sanctuary', '无柱巨穹凌空，冠绝当世', [5, 8], ['walls', 'bureau'], { agrarian: 1.4, maritime: 1.3 }, { monotheist: 2.2, dualist: 1.8 }, ['holyOrCap'],
           {}, { imperium: 3, religion: 4, holyWarWon: 3, prosper: 3 }, 'bp-grand-dome',
           { east: '大殿', mideast: '清真寺', west: '大教堂', auto: '穹顶大殿' }, { w: [100, 160], d: [100, 160], h: [42, 76] }, { quake: 1.25 }, ['architect-fate']),
-        W('sanc-pantheon',  '万神殿',   'sanctuary', '诸神共祀的宏伟穹顶圆厅', [4, 6], ['walls', 'law'], { agrarian: 1.4, maritime: 1.4 }, { polytheist: 2.2 }, ['capital'],
+        W('sanc-pantheon',  '万神殿',   'sanctuary', '诸神共祀的穹顶圆厅', [4, 6], ['walls', 'law'], { agrarian: 1.4, maritime: 1.4 }, { polytheist: 2.2 }, ['capital'],
           {}, { imperium: 4, unify: 3, prosper: 3 }, 'bp-colonnade-hall',
           { east: '万神殿', mideast: '万神殿', west: '万神殿', auto: '万神殿' }, { w: [75, 115], d: [90, 130], h: [32, 48] }, { fire: 0.6 }, ['architect-fate']),
-        W('sanc-grotto',    '石窟群',   'sanctuary', '沿崖壁绵延开凿数百石窟', [4, 7], ['iron'], { agrarian: 1.3, highland: 1.5 }, { dharmic: 2.4, dualist: 1.3 }, ['wildCliff'],
+        W('sanc-grotto',    '石窟群',   'sanctuary', '沿崖壁绵延开凿石窟数百', [4, 7], ['iron'], { agrarian: 1.3, highland: 1.5 }, { dharmic: 2.4, dualist: 1.3 }, ['wildCliff'],
           { any: ['cliff', 'aridCanyon', 'highland'] }, { religion: 4, prosper: 3 }, 'bp-cliff-sanctuary',
           { east: '石窟', mideast: '石窟', west: '石窟', auto: '石窟' }, { w: [140, 230], d: [45, 80], h: [28, 60] }, { fire: 0.3, war: 0.7 }, ['thousand-pagodas']),
         W('sanc-cliff',     '悬崖寺',   'sanctuary', '楼阁飞悬于万仞绝壁半空', [4, 7], ['walls'], { highland: 1.9 }, { dharmic: 1.5, monotheist: 1.3, ancestral: 1.3 }, ['wildCliff'],
           { any: ['cliff', 'highland'] }, { religion: 3, theocracy: 2 }, 'bp-cliff-sanctuary',
           { east: '山寺', mideast: '修道院', west: '修道院', auto: '山寺' }, { w: [65, 110], d: [45, 75], h: [25, 55] }, { war: 0.5, quake: 1.4 }, ['sky-fortress']),
-        W('sanc-altar',     '祭天坛',   'sanctuary', '三层汉白玉同心祭天巨坛', [4, 8], ['walls', 'law'], { agrarian: 1.9 }, { ancestral: 2.4, philosophy: 1.5 }, ['capital'],
+        W('sanc-altar',     '祭天坛',   'sanctuary', '三层汉白玉同心圆坛，用以祭天', [4, 8], ['walls', 'law'], { agrarian: 1.9 }, { ancestral: 2.4, philosophy: 1.5 }, ['capital'],
           {}, { unify: 4, imperium: 4, prosper: 2 }, 'bp-circular-altar',
           { east: '祭坛', mideast: '祭坛', west: '祭坛', auto: '祭坛' }, { w: [120, 190], d: [120, 190], h: [14, 30] }, { fire: 0.5 }, ['architect-fate']),
-        W('sanc-henge',     '巨石圈',   'sanctuary', '巨石按二至二分天象环列', [1, 3], [], { tribal: 2.0, pastoral: 1.3 }, { shamanic: 2.2, polytheist: 1.4 }, ['wild'],
+        W('sanc-henge',     '巨石圈',   'sanctuary', '巨石依二至二分日出方位环列', [1, 3], [], { tribal: 2.0, pastoral: 1.3 }, { shamanic: 2.2, polytheist: 1.4 }, ['wild'],
           { any: ['plain', 'highland'] }, { religion: 3, early: 4 }, 'bp-circular-altar',
           { east: '巨石阵', mideast: '巨石阵', west: '巨石阵', auto: '巨石阵' }, { w: [65, 110], d: [65, 110], h: [6, 12] }, { fire: 0.1, war: 0.4, neglect: 0.4 }, ['stone-giants']),
-        W('sanc-sea',       '海上神社', 'sanctuary', '涨潮时朱阁廊桥浮立碧波', [4, 7], ['walls'], { maritime: 2.0 }, { ancestral: 1.8, polytheist: 1.6, shamanic: 1.4 }, ['portOrCoast'],
+        W('sanc-sea',       '海上神社', 'sanctuary', '潮涨时朱阁廊桥如浮碧波之上', [4, 7], ['walls'], { maritime: 2.0 }, { ancestral: 1.8, polytheist: 1.6, shamanic: 1.4 }, ['portOrCoast'],
           { any: ['coast', 'lagoon'] }, { religion: 3, prosper: 3 }, 'bp-water-garden',
           { east: '海神庙', mideast: '海神庙', west: '海神庙', auto: '海神庙' }, { w: [85, 140], d: [85, 140], h: [14, 28] }, { quake: 1.2 }, ['canal-city']),
         W('sanc-tree',      '圣树殿',   'sanctuary', '绕千年巨木或圣泉筑起的林中圣殿', [2, 7], [], { tribal: 1.8, 'new-world': 1.6 }, { shamanic: 2.5, dharmic: 1.3 }, ['wildForest'],
           { any: ['forest'] }, { religion: 4, early: 2 }, 'bp-water-garden',
           { east: '圣树殿', mideast: '圣树殿', west: '圣树殿', auto: '圣树殿' }, { w: [80, 130], d: [80, 130], h: [24, 52] }, { fire: 1.5 }, ['oracle-mist']),
-        W('sanc-oracle',    '神谕所',   'sanctuary', '群山深谷间预言兴亡的圣域', [3, 5], ['writing'], { maritime: 1.5, highland: 1.5 }, { polytheist: 2.2 }, ['wildCliff'],
+        W('sanc-oracle',    '神谕所',   'sanctuary', '深谷群山间卜问兴亡的圣域', [3, 5], ['writing'], { maritime: 1.5, highland: 1.5 }, { polytheist: 2.2 }, ['wildCliff'],
           { any: ['highland', 'cliff'] }, { religion: 3, prosper: 2 }, 'bp-colonnade-hall',
           { east: '神谕所', mideast: '神谕所', west: '神谕所', auto: '神谕所' }, { w: [70, 115], d: [70, 115], h: [16, 30] }, { quake: 1.3 }, ['oracle-mist']),
 
         // ===== 4. 陵寝 (7) =====
-        W('tomb-pyramid',   '方锥陵',   'tomb', '巍峨巨型石砌四棱方锥', [2, 5], ['walls'], { agrarian: 2.0, 'new-world': 1.6 }, { polytheist: 1.5, ancestral: 1.5 }, ['mausoleumOrCapOut'],
+        W('tomb-pyramid',   '方锥陵',   'tomb', '巨石砌成的四棱方锥', [2, 5], ['walls'], { agrarian: 2.0, 'new-world': 1.6 }, { polytheist: 1.5, ancestral: 1.5 }, ['mausoleumOrCapOut'],
           { any: ['arid', 'semiArid', 'river', 'plain'] }, { founder: 4, imperium: 3, prosper: 3 }, 'bp-pyramid-tomb',
           { east: '金字塔', mideast: '金字塔', west: '金字塔', auto: '金字塔' }, { w: [150, 240], d: [150, 240], h: [85, 150] }, { fire: 0.1, quake: 0.5, neglect: 0.3 }, ['tomb-army']),
-        W('tomb-terracotta','地宫军阵', 'tomb', '陵丘之下陪葬千军万马', [4, 7], ['iron', 'bureau'], { agrarian: 2.0 }, { ancestral: 1.8 }, ['mausoleumOrCapOut'],
+        W('tomb-terracotta','地宫军阵', 'tomb', '陵丘之下以千军万马陪葬', [4, 7], ['iron', 'bureau'], { agrarian: 2.0 }, { ancestral: 1.8 }, ['mausoleumOrCapOut'],
           {}, { founder: 5, unify: 4, imperium: 4 }, 'bp-pyramid-tomb',
           { east: '陶俑坑', mideast: '陶俑坑', west: '陶俑坑', auto: '陶俑坑' }, { w: [160, 260], d: [160, 260], h: [35, 70] }, { fire: 0.6, war: 0.8 }, ['tomb-army']),
-        W('tomb-dome',      '穹顶陵园', 'tomb', '白石巨穹顶配镜池对称园林', [5, 8], ['walls', 'coin'], { agrarian: 1.5 }, { monotheist: 1.8, dualist: 1.5 }, ['mausoleumOrCapOut'],
+        W('tomb-dome',      '穹顶陵园', 'tomb', '白石巨穹前临镜池，园林左右对称', [5, 8], ['walls', 'coin'], { agrarian: 1.5 }, { monotheist: 1.8, dualist: 1.5 }, ['mausoleumOrCapOut'],
           { any: ['river', 'plain'] }, { prosper: 4, founder: 2 }, 'bp-grand-dome',
           { east: '穹顶陵园', mideast: '穹顶陵园', west: '穹顶陵园', auto: '穹顶陵园' }, { w: [110, 180], d: [140, 230], h: [45, 78] }, { fire: 0.5 }, ['love-mausoleum']),
-        W('tomb-kurgan',    '草原冢群', 'tomb', '草原之上成片巍峨王陵巨冢', [2, 6], [], { pastoral: 2.6 }, { shamanic: 1.6 }, ['wildSteppe'],
+        W('tomb-kurgan',    '草原冢群', 'tomb', '草原上连片隆起的王陵巨冢', [2, 6], [], { pastoral: 2.6 }, { shamanic: 1.6 }, ['wildSteppe'],
           { any: ['steppe', 'plain'] }, { founder: 4, hegemony: 3, nomad: 3 }, 'bp-pyramid-tomb',
           { east: '古墓群', mideast: '古墓群', west: '古墓群', auto: '古墓群' }, { w: [120, 210], d: [120, 210], h: [12, 28] }, { fire: 0.2, neglect: 0.6 }, ['tomb-army']),
-        W('tomb-rockcut',   '岩凿王陵', 'tomb', '华丽立面整壁凿入红崖峭壁', [3, 6], ['iron'], { agrarian: 1.3, highland: 1.5 }, {}, ['wildCliff'],
+        W('tomb-rockcut',   '岩凿王陵', 'tomb', '华丽立面整面凿入赤色崖壁', [3, 6], ['iron'], { agrarian: 1.3, highland: 1.5 }, {}, ['wildCliff'],
           { any: ['cliff', 'aridCanyon', 'arid'] }, { founder: 3, prosper: 3 }, 'bp-cliff-sanctuary',
           { east: '石窟陵墓', mideast: '石窟陵墓', west: '石窟陵墓', auto: '石窟陵墓' }, { w: [95, 160], d: [50, 85], h: [30, 55] }, { fire: 0.2, war: 0.6 }, ['tomb-army']),
-        W('tomb-dolmen',    '巨石古墓', 'tomb', '史前巨石叠顶的先王墓室', [1, 3], [], { tribal: 2.2, highland: 1.3 }, { shamanic: 1.8, ancestral: 1.5 }, ['wild'],
+        W('tomb-dolmen',    '巨石古墓', 'tomb', '以巨石架顶的史前先王墓室', [1, 3], [], { tribal: 2.2, highland: 1.3 }, { shamanic: 1.8, ancestral: 1.5 }, ['wild'],
           {}, { early: 4, founder: 2 }, 'bp-pyramid-tomb',
           { east: '巨石墓', mideast: '巨石墓', west: '巨石墓', auto: '巨石墓' }, { w: [55, 95], d: [55, 95], h: [8, 16] }, { fire: 0.1, neglect: 0.35 }, ['stone-giants']),
-        W('tomb-island',    '亡者之岛', 'tomb', '整座静谧海岛专作历代圣王陵域', [3, 7], [], { maritime: 2.2 }, { ancestral: 1.5, polytheist: 1.4 }, ['portOrCoast'],
+        W('tomb-island',    '亡者之岛', 'tomb', '整座海岛辟为历代圣王陵域', [3, 7], [], { maritime: 2.2 }, { ancestral: 1.5, polytheist: 1.4 }, ['portOrCoast'],
           { any: ['coast', 'islandPort'] }, { founder: 3, religion: 3 }, 'bp-water-garden',
           { east: '陵园岛', mideast: '陵园岛', west: '陵园岛', auto: '陵园岛' }, { w: [120, 200], d: [120, 200], h: [14, 28] }, { war: 0.7 }, ['stone-giants']),
 
         // ===== 5. 高塔 (4) & 6. 纪念物 (6) =====
-        W('tower-highest',  '当世最高塔', 'tower', '层檐高耸冠绝天下，十里可见', [4, 8], ['walls'], { agrarian: 1.5, maritime: 1.2 }, {}, ['city'],
+        W('tower-highest',  '当世最高塔', 'tower', '层檐叠起，冠绝天下，十里之外可望', [4, 8], ['walls'], { agrarian: 1.5, maritime: 1.2 }, {}, ['city'],
           {}, { prosper: 4, religion: 3, unify: 2 }, 'bp-tall-tower',
           { east: '宝塔', mideast: '宣礼塔', west: '钟塔', auto: '高塔' }, { w: [48, 78], d: [48, 78], h: [65, 135] }, { quake: 1.6, fire: 1.4 }, ['hubris-tower']),
-        W('tower-leaning',  '斜塔',       'tower', '地基沉降倾而不倒反成奇观', [5, 8], ['walls'], { maritime: 1.4, agrarian: 1.3 }, {}, ['city'],
+        W('tower-leaning',  '斜塔',       'tower', '地基沉陷，塔身倾而不倒，反成奇观', [5, 8], ['walls'], { maritime: 1.4, agrarian: 1.3 }, {}, ['city'],
           { any: ['softAlluvial', 'river', 'delta'] }, { prosper: 3, religion: 2 }, 'bp-tall-tower',
           { east: '斜塔', mideast: '斜塔', west: '斜塔', auto: '斜塔' }, { w: [40, 62], d: [40, 62], h: [45, 72] }, { quake: 1.8 }, ['architect-fate'],
           { bpOpt: { lean: true } }),
-        W('tower-spiral',   '螺旋塔',     'tower', '宽大外置坡道绕塔盘旋直抵云端', [4, 7], ['walls'], { agrarian: 1.3 }, { monotheist: 1.8, dualist: 1.6 }, ['holyOrCap'],
+        W('tower-spiral',   '螺旋塔',     'tower', '宽阔坡道绕塔身盘旋，直抵塔顶', [4, 7], ['walls'], { agrarian: 1.3 }, { monotheist: 1.8, dualist: 1.6 }, ['holyOrCap'],
           { any: ['arid', 'semiArid', 'river'] }, { capital: 3, religion: 3, convert: 3 }, 'bp-tall-tower',
           { east: '螺旋塔', mideast: '螺旋塔', west: '螺旋塔', auto: '螺旋塔' }, { w: [55, 85], d: [55, 85], h: [50, 82] }, { quake: 1.2 }, ['hubris-tower'],
           { bpOpt: { spiral: true } }),
@@ -290,16 +290,16 @@
           {}, { prosper: 3, idea: 4 }, 'bp-tall-tower',
           { east: '钟楼', mideast: '钟楼', west: '钟楼', auto: '钟楼' }, { w: [46, 72], d: [46, 72], h: [48, 86] }, { fire: 1.2 }, ['miracle-bells']),
 
-        W('monu-colossus',  '巨像',       'monument', '青铜或石雕巨像俯瞰港湾都城', [3, 7], ['walls'], { maritime: 1.8, agrarian: 1.2 }, { polytheist: 1.6 }, ['portOrCap'],
+        W('monu-colossus',  '巨像',       'monument', '青铜或石雕巨像，俯瞰港湾与都城', [3, 7], ['walls'], { maritime: 1.8, agrarian: 1.2 }, { polytheist: 1.6 }, ['portOrCap'],
           {}, { holyWarWon: 3, unify: 3, prosper: 3 }, 'bp-monument-plaza',
           { east: '巨像', mideast: '巨像', west: '巨像', auto: '巨像' }, { w: [50, 85], d: [50, 85], h: [32, 68] }, { quake: 1.9, war: 1.2 }, ['colossus-harbor']),
-        W('monu-buddha',    '依山巨佛',   'monument', '借整座山崖雕出慈目巨像', [4, 7], ['iron'], { agrarian: 1.5, highland: 1.5 }, { dharmic: 2.6 }, ['wildCliff'],
+        W('monu-buddha',    '依山巨佛',   'monument', '就整面山崖雕出垂目巨像', [4, 7], ['iron'], { agrarian: 1.5, highland: 1.5 }, { dharmic: 2.6 }, ['wildCliff'],
           { any: ['cliff', 'river', 'highland'] }, { religion: 4, prosper: 3 }, 'bp-cliff-sanctuary',
           { east: '石佛', mideast: '石佛', west: '石佛', auto: '石佛' }, { w: [60, 100], d: [45, 75], h: [45, 88] }, { fire: 0.2, war: 0.7 }, ['thousand-pagodas']),
-        W('monu-moai',      '石像群',     'monument', '海岸高台之上成排先祖巨石人像', [2, 5], [], { maritime: 1.8, tribal: 2.2 }, { ancestral: 2.0, shamanic: 1.8 }, ['portOrCoast'],
+        W('monu-moai',      '石像群',     'monument', '海岸高台上成排矗立的先祖石像', [2, 5], [], { maritime: 1.8, tribal: 2.2 }, { ancestral: 2.0, shamanic: 1.8 }, ['portOrCoast'],
           { any: ['islandPort', 'coast'] }, { early: 3, religion: 2 }, 'bp-monument-plaza',
           { east: '石像群', mideast: '石像群', west: '石像群', auto: '石像群' }, { w: [80, 140], d: [45, 75], h: [10, 22] }, { fire: 0.1, neglect: 0.5 }, ['stone-giants']),
-        W('monu-relief',    '王者崖刻',   'monument', '帝国大胜功业铭刻于要道绝壁', [4, 7], ['writing', 'law'], { agrarian: 1.4, highland: 1.4 }, {}, ['wildCliff'],
+        W('monu-relief',    '王者崖刻',   'monument', '将帝国武功铭刻于要道绝壁', [4, 7], ['writing', 'law'], { agrarian: 1.4, highland: 1.4 }, {}, ['wildCliff'],
           { any: ['cliff', 'highland'] }, { unify: 4, imperium: 3, holyWarWon: 3 }, 'bp-cliff-sanctuary',
           { east: '摩崖石刻', mideast: '摩崖石刻', west: '摩崖石刻', auto: '摩崖石刻' }, { w: [70, 120], d: [30, 50], h: [18, 38] }, { fire: 0.1, war: 0.4, neglect: 0.3 }, ['architect-fate']),
         W('monu-geoglyph',  '大地巨画',   'monument', '绵延数里、唯登高可辨的神秘巨图', [2, 5], [], { 'new-world': 2.4, tribal: 1.6, highland: 1.4 }, { shamanic: 1.8, polytheist: 1.5 }, ['wild'],
@@ -310,10 +310,10 @@
           { east: '凯旋门', mideast: '凯旋门', west: '凯旋门', auto: '凯旋门' }, { w: [55, 90], d: [55, 90], h: [24, 46] }, { fire: 0.5 }, ['architect-fate']),
 
         // ===== 7. 园囿 (3) =====
-        W('garden-myriad',  '万园之园',   'garden', '摹写天下名胜的皇家大园林', [6, 8], ['bureau', 'coin'], { agrarian: 1.9 }, {}, ['capitalOut'],
+        W('garden-myriad',  '万园之园',   'garden', '摹写天下名胜的皇家园林', [6, 8], ['bureau', 'coin'], { agrarian: 1.9 }, {}, ['capitalOut'],
           {}, { prosper: 5, hegemony: 3 }, 'bp-water-garden',
           { east: '皇家园林', mideast: '皇家园林', west: '皇家园林', auto: '皇家园林' }, { w: [180, 280], d: [180, 280], h: [16, 30] }, { war: 1.6, fire: 1.6 }, ['homesick-queen']),
-        W('garden-floating','浮园',       'garden', '湖面编木淤泥成四季繁花浮田', [3, 7], ['walls'], { 'new-world': 2.2, agrarian: 1.3 }, {}, ['city'],
+        W('garden-floating','浮园',       'garden', '湖上编木覆泥为浮田，四季繁花', [3, 7], ['walls'], { 'new-world': 2.2, agrarian: 1.3 }, {}, ['city'],
           { any: ['lakeCoast', 'lagoon'] }, { prosper: 3 }, 'bp-water-garden',
           { east: '水上花园', mideast: '水上花园', west: '水上花园', auto: '水上花园' }, { w: [120, 200], d: [120, 200], h: [4, 10] }, { neglect: 1.2 }, ['canal-city']),
         W('garden-menagerie','奇珍苑',    'garden', '广罗四海珍禽异兽与奇花异木', [6, 8], ['navigation'], { maritime: 1.7, agrarian: 1.3 }, {}, ['capital'],
@@ -325,15 +325,15 @@
           { any: ['coast', 'islandPort'] }, { prosper: 4, hegemony: 3, companion: 4 }, 'bp-tall-tower',
           { east: '灯塔', mideast: '灯塔', west: '灯塔', auto: '灯塔' }, { w: [46, 70], d: [46, 70], h: [75, 130] }, { quake: 1.7 }, ['eternal-beacon'],
           { bpOpt: { beacon: true }, companionWork: 'work-breakwater' }),
-        W('harbor-cothon',  '圆港',       'harbor', '巧构双环内港，隐蔽藏舰百艘', [4, 7], ['walls', 'coin'], { maritime: 2.5 }, {}, ['port'],
+        W('harbor-cothon',  '圆港',       'harbor', '双环内港，可隐藏战舰百艘', [4, 7], ['walls', 'coin'], { maritime: 2.5 }, {}, ['port'],
           { any: ['coast', 'lagoon'] }, { hegemony: 4, prosper: 3 }, 'bp-round-harbor',
           { east: '圆港', mideast: '圆港', west: '圆港', auto: '圆港' }, { w: [140, 230], d: [140, 230], h: [12, 22] }, { war: 1.2 }, ['colossus-harbor'], { companionWork: 'work-breakwater' }),
-        W('harbor-arsenal', '巨型船坞',   'harbor', '流水造舰如潮的帝国海军船厂', [6, 8], ['navigation', 'coin'], { maritime: 2.3, agrarian: 1.1 }, {}, ['port'],
+        W('harbor-arsenal', '巨型船坞',   'harbor', '分坞流水造舰的帝国海军船厂', [6, 8], ['navigation', 'coin'], { maritime: 2.3, agrarian: 1.1 }, {}, ['port'],
           { any: ['coast'] }, { hegemony: 4, idea: 3, prosper: 3 }, 'bp-round-harbor',
           { east: '船坞', mideast: '船坞', west: '船坞', auto: '船坞' }, { w: [150, 240], d: [110, 180], h: [16, 28] }, { fire: 1.4 }, ['architect-fate']),
 
         // ===== 9. 市集 (3) =====
-        W('market-bazaar',  '大巴扎',     'market', '数千拱顶商铺连廊成城', [5, 8], ['coin'], { agrarian: 1.4, maritime: 1.5 }, {}, ['city'],
+        W('market-bazaar',  '大巴扎',     'market', '数千拱顶商铺以廊相连，自成一城', [5, 8], ['coin'], { agrarian: 1.4, maritime: 1.5 }, {}, ['city'],
           {}, { prosper: 4, hegemony: 2 }, 'bp-bazaar-complex',
           { east: '集市', mideast: '巴扎', west: '集市', auto: '集市' }, { w: [130, 220], d: [120, 200], h: [14, 24] }, { fire: 1.3 }, ['bazaar-labyrinth']),
         W('market-caravan', '大商栈',     'market', '可容千驼万马的丝路坚城客栈', [4, 7], ['coin'], { pastoral: 1.6, agrarian: 1.3 }, {}, ['city'],
@@ -344,24 +344,24 @@
           { east: '商馆', mideast: '商馆', west: '商馆', auto: '商馆' }, { w: [120, 190], d: [110, 170], h: [16, 28] }, { fire: 1.2 }, ['bazaar-labyrinth']),
 
         // ===== 10. 学府 (3) =====
-        W('acad-library',   '大图书馆',   'academy', '广集天下典籍数十万卷', [4, 8], ['writing'], { maritime: 1.5, agrarian: 1.5 }, { philosophy: 1.6 }, ['city'],
+        W('acad-library',   '大图书馆',   'academy', '广收天下典籍数十万卷', [4, 8], ['writing'], { maritime: 1.5, agrarian: 1.5 }, { philosophy: 1.6 }, ['city'],
           {}, { prosper: 4, idea: 4 }, 'bp-colonnade-hall',
           { east: '藏书楼', mideast: '图书馆', west: '图书馆', auto: '图书馆' }, { w: [95, 155], d: [95, 155], h: [20, 36] }, { fire: 1.8, war: 1.5 }, ['lost-library']),
-        W('acad-observatory','大观星台',  'academy', '巨石浑仪与高台测天司历', [4, 8], ['writing', 'academy'], { agrarian: 1.4, highland: 1.4 }, {}, ['city'],
+        W('acad-observatory','大观星台',  'academy', '以巨石浑仪与高台测天定历', [4, 8], ['writing', 'academy'], { agrarian: 1.4, highland: 1.4 }, {}, ['city'],
           {}, { prosper: 3, idea: 4 }, 'bp-circular-altar',
           { east: '观星台', mideast: '天文台', west: '天文台', auto: '天文台' }, { w: [75, 125], d: [75, 125], h: [18, 36] }, { quake: 1.1 }, ['miracle-bells']),
-        W('acad-university','大书院 / 学宫','academy', '百家名士云集讲学的最高学府', [5, 8], ['academy'], { agrarian: 1.6, maritime: 1.3 }, { philosophy: 2.0, monotheist: 1.3 }, ['city'],
+        W('acad-university','大书院 / 学宫','academy', '百家名士云集讲学的学府之首', [5, 8], ['academy'], { agrarian: 1.6, maritime: 1.3 }, { philosophy: 2.0, monotheist: 1.3 }, ['city'],
           {}, { idea: 4, prosper: 3 }, 'bp-colonnade-hall',
           { east: '书院', mideast: '学院', west: '大学', auto: '学院' }, { w: [110, 180], d: [100, 165], h: [18, 32] }, { fire: 1.2 }, ['lost-library']),
 
         // ===== 11. 公共场馆 (3) =====
-        W('arena-colosseum','大竞技场',   'arena', '圆形环廊可容数万观众齐呼', [4, 7], ['walls', 'law'], { agrarian: 1.4, maritime: 1.5 }, {}, ['city'],
+        W('arena-colosseum','大竞技场',   'arena', '环形看台层叠，可容数万观众齐声呐喊', [4, 7], ['walls', 'law'], { agrarian: 1.4, maritime: 1.5 }, {}, ['city'],
           {}, { imperium: 4, prosper: 4, hegemony: 3 }, 'bp-oval-arena',
           { east: '竞技场', mideast: '竞技场', west: '竞技场', auto: '竞技场' }, { w: [130, 195], d: [105, 160], h: [36, 54] }, { quake: 1.3 }, ['architect-fate']),
-        W('arena-ballcourt','仪式大球场', 'arena', '高墙环峙的盛大仪式球赛圣场', [3, 6], ['walls'], { 'new-world': 2.6, tribal: 1.3 }, { polytheist: 1.5 }, ['city'],
+        W('arena-ballcourt','仪式大球场', 'arena', '高墙夹峙、举行仪式球赛的圣场', [3, 6], ['walls'], { 'new-world': 2.6, tribal: 1.3 }, { polytheist: 1.5 }, ['city'],
           {}, { prosper: 3, religion: 3 }, 'bp-oval-arena',
           { east: '球场', mideast: '球场', west: '球场', auto: '球场' }, { w: [100, 165], d: [60, 95], h: [12, 22] }, { neglect: 1.1 }, ['oracle-mist']),
-        W('arena-baths',    '大浴场',     'arena', '巨穹冷热汤池配御苑与渡槽引水', [4, 7], ['walls', 'bureau'], { agrarian: 1.3, maritime: 1.5 }, {}, ['city'],
+        W('arena-baths',    '大浴场',     'arena', '巨穹下冷热汤池相连，渡槽引水，旁附园苑', [4, 7], ['walls', 'bureau'], { agrarian: 1.3, maritime: 1.5 }, {}, ['city'],
           {}, { prosper: 4, imperium: 3 }, 'bp-grand-dome',
           { east: '浴场', mideast: '浴场', west: '浴场', auto: '浴场' }, { w: [110, 180], d: [100, 160], h: [24, 42] }, { neglect: 1.3 }, ['irrigation-marvel'],
           { companionWork: 'work-aqueduct' }),
@@ -371,25 +371,25 @@
           { any: ['cliff', 'highland'] }, { frontier: 4, siegeHold: 5 }, 'bp-fort-bridge',
           { east: '山关', mideast: '山堡', west: '山堡', auto: '山堡' }, { w: [100, 170], d: [90, 150], h: [24, 48] }, { war: 0.55 }, ['sky-fortress'],
           { bpOpt: { kind: 'cliff-fort' } }),
-        W('fort-sea',       '海上要塞',   'fort', '整座礁岛化为扼守海峡的石堡', [4, 8], ['walls'], { maritime: 2.0 }, {}, ['fortOrPort'],
+        W('fort-sea',       '海上要塞',   'fort', '整座礁岛筑为扼守海峡的石堡', [4, 8], ['walls'], { maritime: 2.0 }, {}, ['fortOrPort'],
           { any: ['coast', 'islandPort'] }, { frontier: 3, hegemony: 3 }, 'bp-fort-bridge',
           { east: '海上要塞', mideast: '海上要塞', west: '海上要塞', auto: '海上要塞' }, { w: [95, 160], d: [95, 160], h: [26, 52] }, { war: 0.65 }, ['sky-fortress'],
           { bpOpt: { kind: 'sea-fort' } }),
-        W('fort-star',      '星形棱堡',   'fort', '锐角棱堡与深壕无死角火炮防线', [7, 8], ['gunpowder'], { agrarian: 1.3, maritime: 1.4 }, {}, ['fort'],
+        W('fort-star',      '星形棱堡',   'fort', '锐角棱堡环以深壕，火炮交叉不留死角', [7, 8], ['gunpowder'], { agrarian: 1.3, maritime: 1.4 }, {}, ['fort'],
           {}, { frontier: 4, idea: 3 }, 'bp-fort-bridge',
           { east: '棱堡', mideast: '棱堡', west: '棱堡', auto: '棱堡' }, { w: [130, 210], d: [130, 210], h: [16, 28] }, { war: 0.5 }, ['sky-fortress'],
           { bpOpt: { kind: 'star-fort' } }),
 
         // ===== 13. 桥与门 (3) =====
-        W('bridge-grand',   '飞虹巨桥',   'bridge', '多孔石拱飞跨大河怒涛', [4, 8], ['walls', 'iron'], { agrarian: 1.5, maritime: 1.3 }, {}, ['bridgeOrRiver'],
+        W('bridge-grand',   '飞虹巨桥',   'bridge', '多孔石拱飞跨大河', [4, 8], ['walls', 'iron'], { agrarian: 1.5, maritime: 1.3 }, {}, ['bridgeOrRiver'],
           { any: ['river'] }, { prosper: 3, unify: 3 }, 'bp-fort-bridge',
           { east: '石拱桥', mideast: '石拱桥', west: '石拱桥', auto: '石拱桥' }, { w: [150, 260], d: [26, 44], h: [16, 32] }, { quake: 1.2 }, ['bridge-master'],
           { bpOpt: { kind: 'grand-bridge' } }),
-        W('bridge-covered', '廊桥 / 屋桥','bridge', '跨川长桥之上遍布商铺楼阁', [5, 8], ['coin'], { agrarian: 1.4, maritime: 1.6 }, {}, ['bridgeOrRiver'],
+        W('bridge-covered', '廊桥 / 屋桥','bridge', '跨川长桥上商铺楼阁鳞次栉比', [5, 8], ['coin'], { agrarian: 1.4, maritime: 1.6 }, {}, ['bridgeOrRiver'],
           { any: ['river'] }, { prosper: 4 }, 'bp-fort-bridge',
           { east: '廊桥', mideast: '廊桥', west: '廊桥', auto: '廊桥' }, { w: [120, 210], d: [32, 52], h: [18, 30] }, { fire: 1.4 }, ['bridge-master'],
           { bpOpt: { kind: 'covered-bridge' } }),
-        W('bridge-gate',    '巨门',       'bridge', '琉璃砖砌宏伟城门成为帝国象征', [4, 8], ['walls'], { agrarian: 1.6 }, {}, ['capital'],
+        W('bridge-gate',    '巨门',       'bridge', '琉璃砖砌就的巨大城门，为帝国象征', [4, 8], ['walls'], { agrarian: 1.6 }, {}, ['capital'],
           {}, { imperium: 4, unify: 3, holyWarWon: 3 }, 'bp-fort-bridge',
           { east: '城门', mideast: '城门', west: '城门', auto: '城门' }, { w: [80, 130], d: [45, 75], h: [26, 48] }, { war: 1.1 }, ['architect-fate'],
           { bpOpt: { kind: 'grand-gate' } })
@@ -405,23 +405,102 @@
             'bp-'+bp,null,size,{},[],{myth:3,signature:'tr-'+trait,bpOpt:opt});
     }
     WONDER_PROTOS.push(
-        arcane('spire','法师塔','tower','塔身盘旋的石阶引导过强的魔风，塔顶的铜针则把余力送回地脉','tall-tower',{any:['leyNode','manaSurge']},'runes','city',{spiral:true,beacon:true}),
+        arcane('spire','法师塔','tower','盘旋塔身的石阶疏导过盛的魔风，塔顶铜针再将余力导回地脉','tall-tower',{any:['leyNode','manaSurge']},'runes','city',{spiral:true,beacon:true}),
         arcane('academy','魔法学院','academy','各院合用一座观风庭，每场考试都在当地魔潮最低时举行','colonnade-hall',{all:['manaHigh','greatCity']},'fold'),
-        arcane('stars','观象台','academy','晶臂随着天体转动，在石盘上刻下次日的魔潮刻度','circular-altar',{all:['highland']},'hour'),
-        arcane('well','地脉井','monument','井壁分层截流，值守人听回声调节灵脉间的流量','circular-altar',{any:['leyHub','magic-hub']},'crystal'),
+        arcane('stars','观象台','academy','晶臂随星辰运转，在石盘上刻出次日的魔潮刻度','circular-altar',{all:['highland']},'hour'),
+        arcane('well','地脉井','monument','井壁分层截流，值守人侧耳辨听回声，以调节各道灵脉的流量','circular-altar',{any:['leyHub','magic-hub']},'crystal'),
         arcane('seal','封印门','fort','守门人逐日填补门框的缺口，裂隙因此止步于墙外','fort-bridge',{any:['magic-rift','magic-miasma']},'mend','fort',{kind:'star-fort'}),
         arcane('rainbow','虹桥','bridge','桥面借水雾折光，每逢退潮便显出第二条桥道','fort-bridge',{all:['river'],any:['wind:sky','wind:tide','leyLine']},'shifting','bridgeOrRiver',{kind:'grand-bridge'}),
-        arcane('tree','圣树庙','sanctuary','树根沿灵脉蔓延，远方林地的雨水顺根脉送达圣池','water-garden',{any:['magic-grove','wind:green']},'mend'),
+        arcane('tree','圣树庙','sanctuary','树根沿灵脉蔓延，远方林地的雨水顺根脉汇入圣池','water-garden',{any:['magic-grove','wind:green']},'mend'),
         arcane('forge','熔炉','market','工匠在环形炉街按风向轮换炉火，趁魔力退去时为铸件淬火','bazaar-complex',{any:['magic-ember','wind:fire']},'ember'),
         arcane('library','魔法图书馆','academy','书页上的字迹随季节显隐，抄本须在一年四季各校一次','colonnade-hall',{any:['leyLine','manaHigh']},'fold','capital'),
-        arcane('gate','传送门','monument','两地守门人同时转动内环，便能将封缄的信件交到对方手中','circular-altar',{any:['leyNode','manaSurge']},'runes'),
+        arcane('gate','传送门','monument','两地守门人同时转动内环，封缄的信件便能递到对方手中','circular-altar',{any:['leyNode','manaSurge']},'runes'),
         arcane('fire','圣火殿','sanctuary','每逢魔潮退去，百姓把各家的余焰送来养护圣火','grand-dome',{any:['wind:fire','magic-ember']},'ember'),
-        arcane('dragon','龙陵','tomb','石门下的热气随山腹起伏，守陵人把这阵风叫做龙息','pyramid-tomb',{any:['highland','isolatedPeak']},'hour','mausoleumOrCapOut'),
-        arcane('guard','石像城墙','fort','城墙每一段由一尊石像守望，感到魔瘴时一齐转向城外','fort-bridge',{all:['wildMagic']},'guardian','fort',{kind:'cliff-fort'}),
+        arcane('dragon','龙陵','tomb','石门下的热气随山腹起伏吞吐，守陵人称之为龙息','pyramid-tomb',{any:['highland','isolatedPeak']},'hour','mausoleumOrCapOut'),
+        arcane('guard','石像城墙','fort','城墙每一段各由一尊石像守望，察觉魔瘴时便一齐转向城外','fort-bridge',{all:['wildMagic']},'guardian','fort',{kind:'cliff-fort'}),
         arcane('garden','空中花园','garden','各座花台靠地脉托举，灌溉前须先卸下相应重量的压舱石','terrace-garden',{any:['magic-isle']},'floating'),
-        arcane('tide','潮汐庙','sanctuary','潮水涨到大殿最后一级台阶，铜钟便自海底传回风讯','grand-dome',{all:['coast'],any:['magic-storm','wind:tide','islandPort']},'guardian','port'),
+        arcane('tide','潮汐庙','sanctuary','潮水漫上大殿最后一级台阶时，铜钟便自海底传回风讯','grand-dome',{all:['coast'],any:['magic-storm','wind:tide','islandPort']},'guardian','port'),
         arcane('frost','冰宫','palace','冰晶封存历代誓言，每年初雪到来时由司礼官在殿内重放','palace-axial',{any:['wind:frost','magic-frost']},'crystal','capital')
     );
+    // 由营造事件选择当年合适的港埠、市镇和牧场。kit 对应世界标志与城内共用的构件组合。
+    WONDER_PROTOS.push(W('market-grain', '千仓台', 'market', '多层高台上成排的扇形仓顶，坡道直抵河埠', [4, 8], ['writing'], {agrarian: 1.75}, {}, ['city'],
+        {all: ['grain', 'river']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-bazaar-complex', null, { w:[128,202], d:[152,214], h:[36,58] }, null, [], {kit: true}));
+    WONDER_PROTOS.push(W('arena-moot', '会盟帐庭', 'arena', '数圈白帐向一面高旗开口，外圈留出马道', [2, 8], [], {pastoral: 1.75}, {}, ['city'],
+        {all: ['pasture', 'steppe']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-oval-arena', null, { w:[166,240], d:[166,240], h:[20,39] }, null, [], {kit: true}));
+    WONDER_PROTOS.push(W('monument-stepwell', '百级深井', 'monument', '倒置阶梯方锥沉入地下，井底一线水光', [3, 8], [], {}, {}, ['city'],
+        {all: ['aquifer'], any: ['arid', 'semiArid', 'oasis']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-circular-altar', null, { w:[119,164], d:[135,209], h:[25,48] }, null, [], {kit: true}));
+    WONDER_PROTOS.push(W('market-kilns', '千窑坡', 'market', '长窑顺坡而上，窑口呈鱼骨状排列', [3, 8], [], {}, {}, ['city'],
+        {all: ['clay', 'water'], any: ['slope', 'highland']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-bazaar-complex', null, { w:[119,180], d:[175,250], h:[33,53] }, null, [], {kit: true}));
+    WONDER_PROTOS.push(W('arena-crescent', '半月剧场', 'arena', '半圆石座切入山坡，尽头单面高台面向海湾或谷地', [5, 8], ['walls'], {}, {}, ['city'],
+        {all: ['greatCity'], any: ['slope', 'highland', 'cliff']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-oval-arena', null, { w:[148,221], d:[125,176], h:[34,53] }, null, [], {kit: true}));
+    WONDER_PROTOS.push(W('harbor-salt', '银田盐城', 'harbor', '晒池从海岸向城内逐级变白，盐堆沿堤排列', [4, 8], [], {maritime: 1.75}, {}, ['port'],
+        {all: ['coast', 'sun']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-round-harbor', null, { w:[175,274], d:[148,237], h:[25,43] }, null, [], {kit: true}));
+    WONDER_PROTOS.push(W('arena-horses', '万马围场', 'arena', '回字跑道包围长排马厩，放牧口扇形散开', [4, 8], [], {pastoral: 1.75}, {}, ['city'],
+        {all: ['pasture'], any: ['steppe', 'plain']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-oval-arena', null, { w:[165,251], d:[230,311], h:[33,54] }, null, [], {kit: true}));
+    WONDER_PROTOS.push(W('academy-senate', '百席议事院', 'academy', '马蹄形席廊围住露天讲坛，各城旗帜立在席后', [3, 8], ['writing'], {}, {}, ['capital'],
+        {any: ['greatCity', 'plain']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-colonnade-hall', null, { w:[143,218], d:[139,201], h:[46,72] }, null, [], {kit: true}));
+    WONDER_PROTOS.push(W('tomb-longboat', '舟葬王陵', 'tomb', '覆舟形土丘露出高翘船首，石列标出旧岸线', [2, 8], [], {maritime: 1.75}, {}, ['port'],
+        {all: ['coast']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-pyramid-tomb', null, { w:[131,213], d:[123,168], h:[29,49] }, null, [], {kit: true}));
+    WONDER_PROTOS.push(W('academy-print', '万版印坊', 'academy', '两翼晾纸廊夹着长排版库，院中可见压印机架', [6, 8], ['print', 'academy'], {}, {}, ['city'],
+        {all: ['greatCity']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-colonnade-hall', null, { w:[121,192], d:[135,198], h:[33,54] }, null, [], {kit: true}));
+    WONDER_PROTOS.push(W('market-dye', '彩池染坊', 'market', '圆形染池成片铺开，长幅织物悬在廊架之间', [6, 8], ['coin'], {}, {}, ['city'],
+        {all: ['water']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-bazaar-complex', null, { w:[136,214], d:[116,169], h:[29,45] }, null, [], {kit: true}));
+    WONDER_PROTOS.push(W('monument-mills', '风磨长堤', 'monument', '多座十字翼风磨沿堤错列，风向改变时叶轮换向', [6, 8], [], {}, {}, ['city'],
+        {all: ['lowland', 'water'], any: ['coast', 'delta', 'riverBig']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-monument-plaza', null, { w:[213,276], d:[91,143], h:[37,59] }, null, [], {kit: true}));
+    WONDER_PROTOS.push(W('magic-windsails', '缚风港', 'harbor', '三面巨帆固定在港池两翼，绳索把风引向出港航道', [4, 8], [], {maritime: 1.75}, {}, ['port'],
+        {all: ['coast'], any: ['wind:sky', 'wind:tide', 'manaHigh']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-round-harbor', null, { w:[180,277], d:[133,229], h:[79,137] }, null, [], {kit: true, waterfront: 'coast', myth: 3, signature: 'tr-fold'}));
+    WONDER_PROTOS.push(W('magic-mirrors', '追日镜庭', 'garden', '山坳四周竖起金属镜瓣，光斑扫过中央暖圃', [4, 8], [], {highland: 1.75}, {}, ['city'],
+        {any: ['cold', 'highland', 'cliff']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-terrace-garden', null, { w:[143,206], d:[147,229], h:[75,121] }, null, [], {kit: true, myth: 3, signature: 'tr-crystal'}));
+    WONDER_PROTOS.push(W('magic-dream', '百梦医坊', 'sanctuary', '茧形病房悬在水庭上，苏醒时外壳逐瓣打开', [4, 8], [], {}, {}, ['city'],
+        {any: ['leyLine', 'leyNode', 'magic-grove']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-grand-dome', null, { w:[173,272], d:[147,209], h:[58,101] }, null, [], {kit: true, myth: 3, signature: 'tr-mend'}));
+    WONDER_PROTOS.push(W('magic-seasons', '四时种圃', 'garden', '一座环院分成花、叶、果、雪四瓣', [4, 8], [], {agrarian: 1.75}, {}, ['city'],
+        {all: ['grain', 'water']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-water-garden', null, { w:[219,298], d:[218,296], h:[68,108] }, null, [], {kit: true, myth: 3, signature: 'tr-hour'}));
+    WONDER_PROTOS.push(W('magic-echo', '回声剧院', 'arena', '碎镜围成弧幕，旧城轮廓在舞台上重现', [5, 8], ['writing'], {}, {}, ['city'],
+        {}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-oval-arena', null, { w:[161,241], d:[133,219], h:[65,101] }, null, [], {kit: true, myth: 3, signature: 'tr-shifting'}));
+    WONDER_PROTOS.push(W('magic-blades', '化剑碑园', 'monument', '折断的兵刃汇入一道银流，在末端凝成农具', [4, 8], ['iron'], {}, {}, ['city'],
+        {all: ['metal']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-monument-plaza', null, { w:[147,213], d:[181,255], h:[72,135] }, null, [], {kit: true, myth: 3, signature: 'tr-mend'}));
+    WONDER_PROTOS.push(W('harbor-slips', '百艘船坞', 'harbor', '梳齿状干坞切入岸边，半成品龙骨从排架间伸出', [4, 8], [], {maritime: 1.75}, {}, ['port'],
+        {all: ['coast', 'timber'], any: ['lagoon', 'islandPort', 'shelter']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-round-harbor', null, { w:[185,280], d:[154,242], h:[46,76] }, null, [], {kit: true, waterfront: 'coast'}));
+    WONDER_PROTOS.push(W('harbor-tidewheels', '潮汐磨坊群', 'harbor', '堤内半月蓄水池，闸下串起一列水轮', [4, 8], [], {maritime: 1.75}, {}, ['port'],
+        {all: ['coast'], any: ['lagoon', 'delta', 'shelter']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-round-harbor', null, { w:[158,236], d:[129,201], h:[38,60] }, null, [], {kit: true, waterfront: 'coast'}));
+    WONDER_PROTOS.push(W('harbor-haulway', '过岭船道', 'harbor', '双轨跨过陆脊，坡顶绞盘拖船出水', [5, 8], [], {maritime: 1.75}, {}, ['port'],
+        {all: ['coast']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-fort-bridge', null, { w:[144,204], d:[175,263], h:[49,74] }, null, [], {kit: true, waterfront: 'coast'}));
+    WONDER_PROTOS.push(W('harbor-ropes', '千绳长廊', 'market', '长廊平行海岸，三股巨绳从捻轮穿过成列木架，直抵绞盘', [4, 8], [], {maritime: 1.75}, {}, ['port'],
+        {all: ['coast']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-bazaar-complex', null, { w:[187,259], d:[106,158], h:[33,58] }, null, [], {kit: true}));
+    WONDER_PROTOS.push(W('market-barges', '灯舟长市', 'market', '两弯系泊舟街夹着主河道，浮市随水位升降', [3, 8], [], {agrarian: 1.75}, {}, ['city'],
+        {all: ['river'], any: ['riverBig', 'delta', 'lagoon']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-bazaar-complex', null, { w:[177,247], d:[139,226], h:[33,57] }, null, [], {kit: true, waterfront: 'floating'}));
+    WONDER_PROTOS.push(W('magic-whales', '鲸声引港台', 'tower', '贝壳状听音塔朝外海张开，水下立有成对鸣石', [4, 8], [], {maritime: 1.75}, {}, ['port'],
+        {all: ['coast'], any: ['reef', 'islandPort', 'magic-storm']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-tall-tower', null, { w:[141,236], d:[145,192], h:[88,143] }, null, [], {kit: true, waterfront: 'coast', myth: 3, signature: 'tr-guardian'}));
+    WONDER_PROTOS.push(W('magic-flightlocks', '折帆水门', 'bridge', '两排石门间悬着阶梯状水槽，船只逐级抬升', [4, 8], [], {maritime: 1.75}, {}, ['wildRapids'],
+        {all: ['river']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-fort-bridge', null, { w:[126,182], d:[203,281], h:[57,105] }, null, [], {kit: true, waterfront: 'river', myth: 3, signature: 'tr-shifting'}));
+    WONDER_PROTOS.push(W('magic-stardial', '星沙航馆', 'academy', '平顶巨盘映出星海，外廊垂下测深索', [5, 8], ['writing'], {maritime: 1.75}, {}, ['port'],
+        {all: ['coast'], any: ['cliff', 'islandPort', 'highland']}, {prosper: 3, idea: 2, early: 1, founder: 2, imperium: 1, religion: 1, frontier: 1},
+        'bp-circular-altar', null, { w:[159,229], d:[152,210], h:[83,143] }, null, [], {kit: true, myth: 3, signature: 'tr-runes'}));
     const ROAD_POLICIES = ['none', 'trail', 'processional', 'water'];
     const NONE = { 'sanc-henge':210, 'sanc-tree':200, 'tomb-kurgan':290, 'tomb-dolmen':185, 'monu-moai':210, 'monu-geoglyph':360 };
     const TRAIL = { 'palace-rock':220, 'sanc-cliff':230, 'sanc-oracle':210, 'tomb-rockcut':240, 'monu-buddha':220, 'monu-relief':200, 'fort-cliff':230 };
@@ -436,8 +515,8 @@
         'arena-colosseum':250, 'arena-ballcourt':220, 'arena-baths':240,
         'fort-star':270, 'bridge-grand':240, 'bridge-covered':220, 'bridge-gate':190
     };
-    for(const p of WONDER_PROTOS) if(p.myth===3) {
-        const group = p.base==='tomb' ? TRAIL : p.host.includes('port') ? WATER : PROCESSIONAL;
+    for(const p of WONDER_PROTOS) if(p.myth===3 || p.kit) {
+        const group = p.base==='tomb' ? TRAIL : p.host.includes('port') || p.host.includes('wildRapids') ? WATER : PROCESSIONAL;
         group[p.id]=p.base==='fort' || p.base==='palace' ? 290 : 235;
     }
     const PROTO_BY_ID = Object.create(null);
@@ -457,6 +536,33 @@
         p.allowSuburbanFallback = p.urbanSlot !== 'city-wide';
         PROTO_BY_ID[p.id] = p;
     }
+    // DeepAtlas places these buildings from its own terrain and chronology.
+    // The shared town planner also needs their surveyed footprints; they
+    // never enter the surface wonder draw.
+    const PRECINCT_BY_ID = Object.assign(Object.create(null), PROTO_BY_ID);
+    for(const [id, base, w,d,h] of [
+        ['cave-lamps','market',       272,213, 61],
+        ['cave-lifts','tower',        242,177,142],
+        ['cave-quay','harbor',        287,179, 52],
+        ['cave-pottery','market',     237,254, 79],
+        ['cave-sunshaft','monument',  222,238,112],
+        ['cave-rootpalace','palace',  306,255,148],
+        ['cave-archive','academy',    257,266, 91],
+        ['sea-bell','harbor',         246,234,128],
+        ['sea-hatchery','palace',     271,252, 83],
+        ['sea-weavers','market',      282,203,114],
+        ['sea-smelter','market',      224,237, 84],
+        ['sea-wrecks','monument',     283,252, 92],
+        ['sea-throne','palace',       283,251,132],
+        ['sea-vortex','tower',        247,236,129]
+    ]) {
+        PRECINCT_BY_ID[id] = {
+            id, base, kit:true, deep:true, size:{w:[w,w],d:[d,d],h:[h,h]},
+            tradition:id.startsWith('cave-')?'dwarven':'astral',
+            urbanSlot:'block',roadPolicy:'processional',compoundRadius:Math.ceil(Math.max(w,d)*.8),
+            allowSuburbanFallback:true
+        };
+    }
     const TRAIT_BY_ID = Object.create(null);
     for (const t of TRAITS) TRAIT_BY_ID[t.id] = t;
 
@@ -464,6 +570,10 @@
         BASES: WONDER_BASES,
         PROTOS: WONDER_PROTOS,
         PROTO_BY_ID,
+        PRECINCT_BY_ID,
+        deepChange(site, year) {
+            return site.changes?.findLast(entry => entry.year <= year);
+        },
         ROAD_POLICIES,
         TRAITS,
         TRAIT_BY_ID,

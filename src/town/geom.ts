@@ -29,7 +29,7 @@ interface GeomMarchingSpan {
     end: ArrayLike<number>;
 }
 
-  function area(p: number[]): number {
+  function area(p: ArrayLike<number>): number {
     let s = 0;
     const n = p.length;
     if (n < 4) return 0;
@@ -43,6 +43,7 @@ interface GeomMarchingSpan {
   function centroid(p: number[]): [number, number] {
     let a = 0, cx = 0, cy = 0;
     const n = p.length;
+    if (n < 2) return [0, 0];
     for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
       const xi = p[i], yi = p[i + 1], xj = p[j], yj = p[j + 1];
       if (xi === undefined || yi === undefined || xj === undefined || yj === undefined) continue;
@@ -52,14 +53,15 @@ interface GeomMarchingSpan {
       cy += (yj + yi) * f;
     }
     if (Math.abs(a) < 1e-9) {
-      let sx = 0, sy = 0;
+      let sx = 0, sy = 0, count = 0;
       for (let i = 0; i < n; i += 2) {
         const xi = p[i], yi = p[i + 1];
         if (xi === undefined || yi === undefined) continue;
         sx += xi;
         sy += yi;
+        count++;
       }
-      return [sx / (n / 2), sy / (n / 2)];
+      return count ? [sx / count, sy / count] : [0, 0];
     }
     return [cx / (3 * a), cy / (3 * a)];
   }
@@ -86,7 +88,7 @@ interface GeomMarchingSpan {
     }
     return [x0, y0, x1, y1];
   }
-  function pointInPoly(x: number, y: number, p: number[]): boolean {
+  function pointInPoly(x: number, y: number, p: ArrayLike<number>): boolean {
     let inside = false;
     const n = p.length;
     if (n < 4) return false;
@@ -285,7 +287,7 @@ interface GeomMarchingSpan {
     const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
     return { ux, uy, cx: cu * ux - cv * uy, cy: cu * uy + cv * ux, hu: (u1 - u0) / 2, hv: (v1 - v0) / 2 };
   }
-  function satDepth(a: number[], b: number[]): number {
+  function satDepth(a: ArrayLike<number>, b: ArrayLike<number>): number {
     let minDepth = Infinity;
     for (const P2 of [a, b]) {
       const n = P2.length;
@@ -319,6 +321,11 @@ interface GeomMarchingSpan {
     return minDepth;
   }
   function polysOverlap(a: number[], b: number[], shrink: number = 0.02): boolean {
+    // Most lots are disjoint. Even for a concave lot with an external centroid,
+    // each vertex can move by at most |shrink| before the exact intersection test.
+    const [ax0, ay0, ax1, ay1] = bbox(a), [bx0, by0, bx1, by1] = bbox(b);
+    const pad = 2 * Math.abs(shrink);
+    if (ax1 + pad < bx0 || bx1 + pad < ax0 || ay1 + pad < by0 || by1 + pad < ay0) return false;
     const s = (p: number[]): number[] => {
       const [cx, cy] = centroid(p), o: number[] = [];
       for (let i = 0; i < p.length; i += 2) {

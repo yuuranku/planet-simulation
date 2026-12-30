@@ -1,7 +1,7 @@
 /* 魔法是可选设定，关闭时不向世界写入任何新字段。 */
 interface MagicSettingsScope {
     DataNaturals: any;
-    SpeciesLib: any;
+    SpeciesLib: {snapshot(): {libraries: PlanetSpecies[]}};
     HumanRules: any;
     MagicSettings: any;
     [key: string]: any;
@@ -13,7 +13,7 @@ interface MagicSettingsScope {
         ['炽焰之风', '#f27245'], ['潮汐之风', '#27c2dc'], ['苍穹之风', '#92d9ff'], ['磐石之风', '#d69b54'],
         ['翠生之风', '#53ce8e'], ['霜寂之风', '#e1f5ff'], ['辉光之风', '#ffda61'], ['幽影之风', '#ad86ee']
     ];
-    function schoolsFor(system: any) {
+    function schoolsFor(system: string) {
         if (system === 'ether') return [{ name: '以太', color: '#91dacf' }];
         if (system === 'four') return ['火', '水', '气', '地'].map((name, i) => ({ name: name + '之风', color: winds[i][1] }));
         return winds.map(([name, color]) => ({ name, color }));
@@ -72,7 +72,7 @@ interface MagicSettingsScope {
         ]],
         ['terrain', '魔法特殊地貌', [
             [false, '关闭', '保留自然地貌', '保留魔法之风及其对文明的影响，跳过特殊地貌。'],
-            [true, '开启', '生成魔法胜景', '火原、冰原等会改变地势、水系和气候。创作台也可以手动放置。原始导入图与地球实测底图保留原高程。']
+            [true, '开启', '生成魔法地貌', '火原、冰原等会改变地势、气候、水系和植被。创作台也可以手动放置。原始导入图与地球实测底图保留原高程。']
         ]],
         ['ancient', '远古地貌', [
             ['mixed', '随机组合', '可指定种数', '按世界种子抽取不同种类。可以指定种数，也可以将数量交给种子决定。'],
@@ -82,8 +82,8 @@ interface MagicSettingsScope {
         ]]
     ];
     // 类型和名称由 DataNaturals 提供，向导只维护短说明。脚本加载完毕后再读取地貌表。
-    const landforms: any = {
-        tree: ['巨冠下的根谷', '板根抬升海岬，中空的树干里建有一座城。到球体的自然地表查看树冠。'],
+    const landforms: Record<string, [string, string]> = {
+        tree: ['巨冠下的根谷', '板根抬升海岬，中空的树干里建有一座城。地形图和综合地图可看树冠，进入树中城可俯瞰树腔。'],
         ring: ['海峡与中央岛', '山弧环抱内海，海峡接通外洋。河流沿山脊两侧汇入海湾。'],
         basin: ['内流水系', '保留环形分水岭，降水与蒸发决定盆底积水。'],
         rift: ['断层与支谷', '沿断层发育深谷，地势和排水方向决定哪些地方形成海湾、湖泊或干谷。'],
@@ -91,10 +91,17 @@ interface MagicSettingsScope {
         spine: ['脊柱与肋骨', '沿巨兽遗骸延伸的长脊，寻找从两侧伸展的肋骨。'],
         terrace: ['层叠台地', '高原边缘逐级降低。沿等高线观察台面与陡坎。'],
         pearls: ['成串湖泊', '沿星落留下的洼地寻找湖群。地势与水源决定各处积水的范围。'],
-        sails: ['石帆与风道', '成排的石脊之间留出狭长通道。放大查看石帆的朝向。']
+        sails: ['石帆与风道', '成排的石脊之间留出狭长通道。放大查看石帆的朝向。'],
+        skywater: ['湿润山口', '魔风托起水带，在湿润山口上空越过分水岭。'],
+        tortoise: ['温暖大陆架', '浅海中能看到巨龟背甲上的群峰和伸向海湾的前鳍。'],
+        tidewall: ['深海强潮', '外海水壁卷成一道悬浪，缺口两侧可见潮水的高度差。'],
+        amber: ['无霜密林', '琥珀封住古林，在外壳的裂口可以看到封存的树木。'],
+        veil: ['高纬风带', '高纬大陆上垂落的光幕随风向转折。'],
+        belfry: ['山间鞍部', '两侧岩壁之间悬着一口巨大的石钟。']
     };
-    function selectedLandforms(m: any) {
-        if (m.ancient === 'custom') return m.ancientKinds;
+    const allForms = ():string[] => [...G.DataNaturals.ancientKinds, ...G.DataNaturals.giantKinds];
+    function selectedLandforms(m: {ancient:string; ancientKinds?:string[]}) {
+        if (m.ancient === 'custom') return m.ancientKinds!;
         if (m.ancient === 'both') return ['tree','ring'];
         return G.DataNaturals.ancientKinds.includes(m.ancient) ? [m.ancient] : [];
     }
@@ -113,7 +120,7 @@ interface MagicSettingsScope {
         if (!m || m.enabled !== true) throw new Error('魔法设置无效');
         const kinds = G.DataNaturals.ancientKinds;
         if (m.places !== undefined && (!Array.isArray(m.places) || m.ancient!=='none' ||
-            !m.places.every((p: any)=>p && typeof p.kind==='string' && G.DataNaturals.BY_ID['magic-'+p.kind]?.cat==='magic'
+            !m.places.every((p: any)=>p && typeof p.kind==='string' && G.DataNaturals.BY_ID['magic-'+p.kind]?.cat==='magic' && !G.DataNaturals.BY_ID['magic-'+p.kind].kit
                 && [p.x,p.y,p.radius].every(Number.isFinite) && p.x>=0 && p.y>=0 && p.radius>=1)))
             throw Error('魔法地貌的类型、位置或半径无效，请回到创作台检查。');
         for (const [key, title, opts] of questions) {
@@ -123,7 +130,7 @@ interface MagicSettingsScope {
         if (m.ancient === 'custom') {
             const selected = m.ancientKinds;
             if (!Array.isArray(selected) || !selected.length || new Set(selected).size !== selected.length ||
-                !selected.every(k => kinds.includes(k))) throw new Error('请选择至少一种远古地貌，且不能重复');
+                !selected.every(k => allForms().includes(k))) throw new Error('请选择至少一种远古地貌，且不能重复');
         } else if (m.ancientKinds !== undefined) throw new Error('仅指定组合可填写地貌种类');
         if (m.ancientCount !== undefined && (m.ancient !== 'mixed' || !Number.isInteger(m.ancientCount) ||
             m.ancientCount < 1 || m.ancientCount > kinds.length)) throw new Error('随机组合种数应在 1 至 ' + kinds.length + ' 之间');
@@ -153,7 +160,7 @@ interface MagicSettingsScope {
         if (system === 'custom') values.push(m.schools.map((s: any) => [s.name, s.color]));
         return JSON.stringify(values);
     }
-    function decode(str: any) {
+    function decode(str: string) {
         const values = JSON.parse(str);
         if (!Array.isArray(values) || values.length !== (values[2] === 'custom' ? 17 : 16)) throw new Error('魔法世界码无效');
         const [intensity, source, system, flow, society, danger, era, terrain, nodes, density, storms, seed, choice, cave, seabed, aquatic, custom] = values;
@@ -169,8 +176,13 @@ interface MagicSettingsScope {
         return validate(m);
     }
     function randomize(st: any) {
-        const m = defaults();
+        // 随机只重掷规则。用户开启的地图层和创作台指定的位置随世界保留。
+        const {terrain, cave, seabed, aquatic, ancient, places, ancientKinds, ancientCount} = st.magic;
+        const m = { ...defaults(), terrain, cave, seabed, aquatic };
+        const specified = places || ancientKinds || ancientCount;
+        if (specified) Object.assign(m, {ancient, places, ancientKinds, ancientCount});
         for (const [key, , opts] of questions) {
+            if (key === 'terrain' || (key === 'ancient' && specified)) continue;
             const choices = opts.filter(([v]: any) => v !== 'custom' && v !== 'random');
             m[key] = choices[Math.floor(Math.random() * choices.length)][0];
         }
@@ -196,14 +208,20 @@ interface MagicSettingsScope {
         return opts.find(([v]: any) => m[key] === v)?.[1] || '自定义';
     }
 
+    const esc = (s: unknown) =>
+        String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
+    const safeColor = (c: unknown, fallback = '#91dacf') =>
+        typeof c === 'string' && /^#[\da-fA-F]{6}$/.test(c) ? c : fallback;
     // 风玫瑰的每一道叶片对应一系，用实际配色预览图例。
     function rose(schools: any) {
+        const list = Array.isArray(schools) && schools.length ? schools : schoolsFor('eight');
         const petals = Array.from({ length: 8 }, (_, i) => {
-            const school = schools[i % schools.length];
+            const school = list[i % list.length];
+            const color = safeColor(school?.color);
             return `<g transform="rotate(${i * 45})">
-              <path d="M0 -8L-6 -17L0 -40L6 -17Z" stroke="${school.color}" fill="${school.color}" fill-opacity=".2"/>
-              <path d="M0 -9L-5 -17L0 -39Z" fill="${school.color}"/>
-              <circle cy="-45" r="1.7" fill="${school.color}"/></g>`;
+              <path d="M0 -8L-6 -17L0 -40L6 -17Z" stroke="${color}" fill="${color}" fill-opacity=".2"/>
+              <path d="M0 -9L-5 -17L0 -39Z" fill="${color}"/>
+              <circle cy="-45" r="1.7" fill="${color}"/></g>`;
         });
         return `<svg viewBox="-50 -50 100 100" role="img" aria-label="风系配色">
           <g fill="none" stroke="currentColor" stroke-width=".6"><circle r="44"/><circle r="32"/><circle r="37" stroke-dasharray="1 2"/>
@@ -220,28 +238,35 @@ interface MagicSettingsScope {
                 `<option ${m.schools.length === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>
                 <small>输入名字，点色块选颜色。每个名字最多 12 字。</small>
                 <div>${m.schools.map((s: any, i: any) => `<label>
-                    <input type="color" aria-label="第 ${i + 1} 风颜色" data-magic-color="${i}" value="${s.color}">
-                    <input type="text" aria-label="第 ${i + 1} 风名称" data-magic-name="${i}" value="${s.name}" maxlength="12" required>
+                    <input type="color" aria-label="第 ${i + 1} 风颜色" data-magic-color="${i}" value="${safeColor(s.color)}">
+                    <input type="text" aria-label="第 ${i + 1} 风名称" data-magic-name="${i}" value="${esc(s.name)}" maxlength="12" required>
                 </label>`).join('')}</div></div>`;
         }
         return `<div class="extra magic-legend">${m.schools.map((s: any) =>
-            `<span><i style="background:${s.color}"></i>${s.name}</span>`).join('')}</div>`;
+            `<span><i style="background:${safeColor(s.color)}"></i>${esc(s.name)}</span>`).join('')}</div>`;
     }
     function landformOptions(m: any) {
         const { ancientKinds:kinds, ancientNames:names } = G.DataNaturals;
         const selected = selectedLandforms(m);
         const count = m.ancient === 'mixed' ? `<label>随机种数<select data-ancient-count><option value="">自动</option>${kinds.map((_: any,i: any) =>
             `<option value="${i+1}"${m.ancientCount === i+1 ? ' selected' : ''}>${i+1} 种</option>`).join('')}</select></label>` : '';
+        const cards=(label:string,items:readonly string[])=>`<div class="opts ancient-options" role="group" aria-label="${label}">${items.map(kind=>{
+            const checked = selected.includes(kind);
+            return `<button type="button" class="opt has-hint${checked ? ' on' : ''}" role="checkbox" aria-checked="${checked}" data-ancient-kind="${kind}">
+                <span class="k" aria-hidden="true">${checked ? '✓' : '□'}</span><b>${names[kind]}</b><small>${landforms[kind][0]}</small>
+                <span class="hint" data-hq="magic:landform" data-hv="${kind}" role="note" aria-label="地貌说明">i</span></button>`;
+        }).join('')}</div>`;
         return `<div class="extra">${count}<small>按地形安排位置。合适的地点不足时，实际种数会减少。</small></div>
-            <div class="ancient-choice">指定地貌 · 可多选${selected.length ? '　已选 '+selected.length+' 种' : ''}</div>
-            <div class="opts ancient-options" role="group" aria-label="指定远古地貌">${kinds.map((kind: any) => {
-                const checked = selected.includes(kind);
-                return `<button type="button" class="opt has-hint${checked ? ' on' : ''}" role="checkbox" aria-checked="${checked}" data-ancient-kind="${kind}">
-                    <span class="k" aria-hidden="true">${checked ? '✓' : '□'}</span><b>${names[kind]}</b><small>${landforms[kind][0]}</small>
-                    <span class="hint" data-hq="magic:landform" data-hv="${kind}" role="note" aria-label="地貌说明">i</span></button>`;
-            }).join('')}</div>`;
+            <div class="ancient-choice">指定地貌 · 可多选${selected.length ? '　共选 '+selected.length+' 种' : ''}</div>
+            ${cards('指定远古地貌',kinds)}
+            <div class="ancient-choice">巨型胜景 · 在适宜的地形上生成</div>
+            ${cards('指定巨型胜景',G.DataNaturals.giantKinds)}`;
     }
     function extras(m: any, key: any) {
+        if (key === 'terrain' && m.terrain && !m.places) {
+            return '<p>除火原、冰原外，湿润山坡可形成雾海山脉，干热内陆可形成吞雨沙海，' +
+                '冷凉河谷可形成长春谷地，高地可形成雷鸣高原。每类只在适宜的地方出现。</p>';
+        }
         if (key === 'ancient') return landformOptions(m);
         if (key === 'system') return legend(m);
         if (key === 'intensity') return `<div class="extra">${numberField(m, 'intensity')}${numberField(m, 'seed')}<button class="btn ghost" type="button" data-magic-seed>换魔法种子</button></div>`;
@@ -249,13 +274,13 @@ interface MagicSettingsScope {
         if (key === 'flow' && m.flow === 'storm') return `<div class="extra">${numberField(m, 'storms')}<small>频率为 0 时不生成魔暴</small></div>`;
         return '';
     }
-    function html(st: any) {
+    function html(st: any, opts?: { hideSpecies?: boolean }) {
         const m = st.magic;
         const header = `<div class="q magic-intro"><h4>是否加入魔法元素</h4>
             <div class="opts">${['关闭', '开启'].map((title, i) => `<button type="button" data-magic-on="${i}" class="opt${i === +!!m ? ' on' : ''}" aria-pressed="${i === +!!m}">
                 <b>${title}</b><small>${i ? '推演魔法之风、灵脉与城镇' : '沿用自然与文明设定'}</small></button>`).join('')}</div>
             <div class="magic-compass">${rose(m ? m.schools : schoolsFor('eight'))}
-            <div>${m ? `<b>${label(m, 'system')} · ${label(m, 'source')} · ${label(m, 'flow')}</b>
+            <div>${m ? `<b>${esc(label(m, 'system'))} · ${esc(label(m, 'source'))} · ${esc(label(m, 'flow'))}</b>
                 <p>魔法会影响聚落、奇观和历代收成。在综合地图寻找特殊地貌，或到「魔法之风」查看风向与节点。</p>` :
                 `<b>山脉、河海和冰原会吹来不同的风</b>
                 <p>开启后可以让火山孕育炽焰，让森林滋养翠生。选择魔法对城镇的影响，也可以保留原有的自然地貌。</p>`}
@@ -266,11 +291,17 @@ interface MagicSettingsScope {
         const independent = `<div class="q magic-question"><h4><em>M10</em>独立地图</h4>
             <div class="opts">${layers.map(([key,name,note])=>`<button type="button" class="opt${m[key]?' on':''}" aria-pressed="${m[key]}" data-magic-layer="${key}"><b>${name} · ${m[key]?'开':'关'}</b><small>${note}</small></button>`).join('')}</div>
             <div class="extra"><small>地图上方可切换。各层单独推演居民、疆域与历史，首次查看时计算。</small></div></div>`;
-        const choices=(st.slibs || G.SpeciesLib.snapshot()).libraries;
-        const names=document.createElement('span');
-        names.textContent=choices.map((s: any)=>s.label+'（'+G.HumanRules.spaces(s).map((k: any)=>G.HumanRules.SPACES[k]).join('、')+'）').join('、');
-        const groups = '<div class="q magic-question"><h4>文明起源 · 本次世界的种族</h4>'+
-          '<button type="button" class="opt" data-magic-species style="width:100%;height:auto;overflow-wrap:anywhere"><b>种族库 · 已选 '+choices.length+' 种</b><small>'+names.innerHTML+'</small></button>'+
+        let choices: PlanetSpecies[] = [];
+        let speciesErr = '';
+        try {
+            const snap = (G.SpeciesLib.snapshot as (magic?: boolean) => { libraries: PlanetSpecies[] })(!!m);
+            choices = (st.slibs || snap).libraries.filter((s: PlanetSpecies) => s.intelligent);
+        } catch (err: unknown) {
+            speciesErr = err instanceof Error ? err.message : String(err);
+        }
+        const namesHtml = esc(speciesErr ? ('配置冲突：' + speciesErr + '（点击此处修正）') : choices.map(s=>s.label+'（'+G.HumanRules.spaces(s).map((k: any)=>G.HumanRules.SPACES[k]).join('、')+'）').join('、'));
+        const groups = opts?.hideSpecies ? '' : '<div class="q magic-question"><h4>文明起源 · 本次世界的种族</h4>'+
+          '<button type="button" class="opt" data-magic-species style="width:100%;height:auto;overflow-wrap:anywhere"><b>'+(speciesErr ? '物种库配置异常 · 点击修正' : '物种库 · 智慧物种 '+choices.length+' 种')+'</b><small'+(speciesErr ? ' style="color:#b0231c"' : '')+'>'+namesHtml+'</small></button>'+
           '<div class="extra"><small>编辑种族可勾选地表、地下和海底。各层只允许适合该空间的种族定居，地下和海底还需开启对应的独立地图。</small></div></div>';
         return header + groups + questions.map(([key, title, opts]: any, n: any) => {
             if (key === 'ancient' && !m.terrain) return '';
@@ -310,7 +341,7 @@ interface MagicSettingsScope {
             else selected.add(kind);
             delete m.ancientCount;
             m.ancient = selected.size ? 'custom' : 'none';
-            if (selected.size) m.ancientKinds = G.DataNaturals.ancientKinds.filter((k: any) => selected.has(k));
+            if (selected.size) m.ancientKinds = allForms().filter(k => selected.has(k));
             else delete m.ancientKinds;
             return true;
         }
@@ -364,7 +395,11 @@ interface MagicSettingsScope {
             input.value = school.name;
         }
         if (magicColor !== undefined) {
-            m.schools[magicColor].color = input.value;
+            const school = m.schools[magicColor];
+            if (school) {
+                school.color = safeColor(input.value, safeColor(school.color));
+                input.value = school.color;
+            }
             return true;
         }
         return false;
@@ -373,6 +408,7 @@ interface MagicSettingsScope {
         const m = st.magic;
         if (!m) return [{ n: '◇', t: '魔法与奥秘', b: '关闭', s: '保留自然与文明设定' }];
         const detail: any = {
+            terrain: m.terrain ? (m.places ? '按指定地点生成' : '火原、冰原等按地形选址') : undefined,
             ancient: m.places ? '创作台指定位置' : m.ancient === 'custom' ? m.ancientKinds.map((k: any) => G.DataNaturals.ancientNames[k]).join('、') :
                 landforms[m.ancient]?.[0] || (m.ancient === 'mixed' && !m.ancientCount ? '自动决定种数' : undefined),
             intensity: m.intensity + ' 倍 · 种子 ' + m.seed,
@@ -386,7 +422,7 @@ interface MagicSettingsScope {
         return fact('魔力', m.intensity > 1 ? '↑' : m.intensity < 1 ? '↓' : '·', m.intensity > 1 ? 'up' : m.intensity < 1 ? 'dn' : 'mid', label(m, 'system'), m.intensity + ' 倍 · ' + label(m, 'flow'))
             + fact('魔源', '·', 'mid', label(m, 'source'), m.nodes + ' 个节点 · 灵脉密度 ' + m.density)
             + fact('文明', '·', 'mid', label(m, 'society'), label(m, 'era') + ' · ' + label(m, 'danger'))
-            + fact('地貌', '·', 'mid', m.terrain ? '魔法胜景' : '自然地貌', m.terrain ? label(m, 'ancient') : '保留自然地形');
+            + fact('地貌', '·', 'mid', m.terrain ? '魔法胜景' : '自然地貌', m.terrain ? (m.places ? label(m, 'ancient') : '随地势形成 · 远古地貌' + (m.ancient === 'none' ? '关闭' : '开启')) : '保留自然地形');
     }
     G.MagicSettings = { encodeKey:(m: any)=>m?encode(m):'', defaults, validate, encode, decode, randomize, hintOf, html, click, change, summary, trend };
 })(window as unknown as MagicSettingsScope);

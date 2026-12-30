@@ -113,7 +113,32 @@ interface BuildingMaterialDef {
   var TIER_RANK: Record<string, number> = { site: 0, town: 1, city: 2, metropolis: 3 };
   var MASONRY = /* @__PURE__ */ new Set(["stone", "brick", "brickTimber", "rubble"]);
   var RAW = /* @__PURE__ */ new Set(["log", "bambooThatch", "earth"]);
-  function traditionKey(tradition: any, actualKey?: string): string | null {
+  interface MaterialInput {
+    city?: { tier?: string; capital?: boolean };
+    climate?: { koppen?: string; tempC: number; precipMm: number; veg: number; snow?: number };
+    key?: { worldSeed?: number; cityIndex?: number; gridW?: number };
+    elevation?: ArrayLike<number>;
+    geo?: TownGeography;
+  }
+  // 同一类建筑保留文化库的明暗层次，只让当地石材与黏土改变底色。
+  function townRockPalette(geo: TownGeography, material: string, colors: string[]): string[] {
+    const tint = geo.loess ? "#c29863" : geo.rock === 6 ? "#dfdfd3" : geo.rock === 4 ? "#59636b" :
+      geo.rock === 3 ? "#a49690" : geo.rock === 5 ? material === "brick" ? "#ab6145" : "#71797d" :
+      geo.rock === 7 ? "#c3ab9d" : "#9a8a7b";
+    const ratio = material === "stone" || material === "rubble" ? .64 :
+      material === "earth" || material === "brick" || material === "brickTimber" ? .48 :
+      material === "wood" || material === "halfTimber" ? .25 : .14;
+    return colors.map((color, i) => {
+      let hex = "#";
+      for (const start of [1, 3, 5]) {
+        const base = parseInt(color.slice(start, start + 2), 16);
+        const rock = parseInt(tint.slice(start, start + 2), 16) + (i - 2) * 6;
+        hex += Math.round(base + ratio * (rock - base)).toString(16).padStart(2, "0");
+      }
+      return hex;
+    });
+  }
+  function traditionKey(tradition: Partial<BuildingTradition>, actualKey?: string): string | null {
     if (actualKey && CULTURE[actualKey]) return actualKey;
     for (const k in TRADITIONS) if (TRADITIONS[k] === tradition) return k;
     return null;
@@ -124,25 +149,25 @@ interface BuildingMaterialDef {
     const v = elev[(n >> 1) * n + (n >> 1)];
     return Number.isFinite(v) ? v : 0;
   }
-  function seedOf(key: any, tKey: any): number {
+  function seedOf(key: NonNullable<MaterialInput['key']>, tKey: string | null): number {
     let h = 2654435769;
-    const parts = [key.worldSeed, key.cityIndex, key.year, key.gridW];
+    const parts = [key.worldSeed, key.cityIndex, key.gridW];
     for (const v of parts) h = hash32((h ^ (Number(v) | 0)) >>> 0);
-    for (let i = 0; i < (tKey || "").length; i++) h = hash32((h ^ tKey.charCodeAt(i)) >>> 0);
+    if (tKey) for (let i = 0; i < tKey.length; i++) h = hash32((h ^ tKey.charCodeAt(i)) >>> 0);
     return h >>> 0;
   }
-  function chooseMaterial(input: any = {}, tradition: any = {}, actualKey?: string): string {
+  function chooseMaterial(input: MaterialInput = {}, tradition: Partial<BuildingTradition> = {}, actualKey?: string): string {
     const tKey = traditionKey(tradition, actualKey);
     const pool = CULTURE[tKey as string] || FALLBACK[tradition?.family === "stone" ? "stone" : "wood"];
     const city = input.city || {};
-    const c = input.climate || {};
+    const c = input.climate || { tempC: 12, precipMm: 700, veg: 0.5 };
     const kop = String(c.koppen || "");
     const t = Number.isFinite(c.tempC) ? c.tempC : 12;
     const p = Number.isFinite(c.precipMm) ? c.precipMm : 700;
     const veg = Number.isFinite(c.veg) ? c.veg : 0.5;
     const key = input.key || {};
-    const elev = centerElevation(input.elevation, key.gridW);
-    const rank = (TIER_RANK[city.tier] ?? 1) + (city.capital ? 1 : 0);
+    const elev = centerElevation(input.elevation, key.gridW ?? 0);
+    const rank = (TIER_RANK[city.tier ?? "town"] ?? 1) + (city.capital ? 1 : 0);
     const arid = kop[0] === "B" || p < 350;
     const cold = kop[0] === "E" || kop[0] === "D" || t < 4 || !!c.snow;
     const tropical = kop[0] === "A" || t > 22 && p > 1200;
@@ -175,6 +200,15 @@ interface BuildingMaterialDef {
       f = Math.max(0.1, Math.min(2.2, f));
       return [m, Math.max(base * f, 0.01)];
     });
+    // 当地石料可进入原本只用木材的文化候选池，不改写全局文化权重。
+    const geo = input.geo;
+    if (geo) {
+      if (geo.loess) w.push(["earth", 13], ["brickTimber", 6]);
+      else if (geo.rock === 6) w.push(["rubble", 18], ["stone", 3]);
+      else if (geo.rock === 3 || geo.rock === 4) w.push(["stone", 17], ["rubble", 4]);
+      else if (geo.rock === 5) w.push(["brickTimber", 9], ["brick", 9]);
+      if (geo.stone) w.push([geo.stone === "白灰石" ? "rubble" : "stone", 7]);
+    }
     const total = w.reduce((s, [, x]) => s + x, 0);
     let r = seedOf(key, tKey) / 4294967296 * total;
     for (const [m, x] of w) {

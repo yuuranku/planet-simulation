@@ -187,7 +187,14 @@
         req.birthDay = first + Math.floor(random(req.seed + ':birthday:' + year)() * (last - first + 1));
     }
     function choices(h: any,cfg: any,request: any) {
-        const cal = calendar(cfg), year = request.year, actualPlace = request.rural && request.place.kind === 'city' ? { kind: 'rural', id: h.cities[request.place.id].r } : request.place, anchor = Q().location(h, actualPlace, year);
+        const cal = calendar(cfg), year = request.year;
+        let actualPlace = request.place;
+        if (request.rural && request.place.kind === 'city') {
+            const city = h.cities[request.place.id];
+            if (!city) throw Error('所选城市不存在。');
+            actualPlace = { kind: 'rural', id: city.r };
+        }
+        const anchor = Q().location(h, actualPlace, year);
         if (!anchor.exists)
             throw Error(anchor.reason);
         const rawAge = request.age == null ? null : Number(request.age);
@@ -196,9 +203,7 @@
         const by = request.mode === 'resident' && rawAge === null ? Math.floor(year) : birthYearOf({ ...request, age: rawAge });
         if (!Number.isInteger(by) || by < 0 || by > h.E)
             throw Error('出生年份超出世界历史；不能用未来人口补写早年。');
-        let place = request.place;
-        if (request.rural && place.kind === 'city')
-            place = { kind: 'rural', id: h.cities[place.id].r };
+        let place = actualPlace;
         const source = place.kind === 'city' ? h.cities[place.id] : place.kind === 'province' ? h.provinces[place.id] : null;
         const birthTime = request.birthDay !== null && request.birthDay !== undefined && request.birthDay !== '' ? by + (Number(request.birthDay) - 1) / cal.daysPerYear : Math.max(by, Math.min(by + 1 - 1e-8, source?.founded ?? source?.created ?? by));
         if (request.mode === 'resident' && birthTime >= (G.HistoryDate.index(year) + 1) / 12)
@@ -271,11 +276,39 @@
         if (req.temperament && !LP().TEMPERAMENTS.some((t: any) => t.id === req.temperament))
             throw Error('性情选项无效。');
         if (req.mode === 'resident' && req.age == null) {
-            const place = req.rural && req.place.kind === 'city' ? { kind: 'rural', id: h.cities[req.place.id].r } : req.place, anchor = Q().location(h, place, req.year);
+            let place = req.place;
+            if (req.rural && req.place.kind === 'city') {
+                const city = h.cities[req.place.id];
+                if (!city) throw Error('所选城市不存在。');
+                place = { kind: 'rural', id: city.r };
+            }
+            const anchor = Q().location(h, place, req.year);
             if (!anchor.exists)
                 throw Error(anchor.reason);
             const founded = place.kind === 'city' ? h.cities[place.id].founded : place.kind === 'province' ? h.provinces[place.id].created : 0;
-            const first = Math.max(0, Math.floor(founded), Math.floor((h.human?.snapshots || [])[0]?.year ?? h.E)), maxAge = Math.floor(Math.min(60 / cal.earthYearsPerYear, Math.floor(req.year) - first));
+            const speciesList: { life?: { maximum?: number } }[] = h.human?.species || [];
+            let candidateSpecies: { life?: { maximum?: number } }[] = [];
+            if (req.species != null && req.species !== '') {
+                const sp = speciesList[Number(req.species)];
+                if (sp) candidateSpecies = [sp];
+            } else {
+                const currentPop = Q().population(h, anchor.regions, req.year);
+                if (currentPop?.available && currentPop.groups?.length) {
+                    const ids = new Set<number>(
+                        currentPop.groups
+                            .filter((g: LifePopGroup) => (req.culture == null || req.culture === '' || g.culture === Number(req.culture)) && (req.religion == null || req.religion === '' || g.religion === Number(req.religion)))
+                            .map((g: LifePopGroup) => Number(g.species))
+                    );
+                    candidateSpecies = [...ids].map(id => speciesList[id]).filter((sp): sp is { life?: { maximum?: number } } => !!sp);
+                }
+                if (!candidateSpecies.length) candidateSpecies = speciesList;
+            }
+            const maxLife = candidateSpecies.reduce((mx, sp) => {
+                const lim = sp?.life?.maximum;
+                return typeof lim === 'number' && Number.isFinite(lim) && lim > 0 ? Math.max(mx, lim) : mx;
+            }, 0);
+            const ageCapYears = maxLife > 0 ? Math.min(60, Math.max(0, maxLife - 1e-6)) : 60;
+            const first = Math.max(0, Math.floor(founded), Math.floor((h.human?.snapshots || [])[0]?.year ?? h.E)), maxAge = Math.floor(Math.min(ageCapYears / cal.earthYearsPerYear, Math.floor(req.year) - first));
             const ages = Array.from({ length: Math.max(0, maxAge + 1) }, (_: any,i: any) => i), rnd = random(req.seed + ':age');
             let reason = '当地没有支持随机年龄的出生人口采样。';
             while (ages.length && !opts) {
@@ -327,9 +360,44 @@
             return best.result;
         throw Error('这个年龄与地点条件下没有找到存活样本。请降低年龄或调整出生日期。');
     }
+    interface LifeSpeciesRecord {
+        id?: string;
+        magical?: unknown;
+        life?: {
+            maturity: number;
+            oldAge: number;
+            maximum: number;
+            infantMortality: number;
+            adultMortality: number;
+            oldAgeMortality: number;
+        };
+    }
+    function validatePersonSpecies(species: LifeSpeciesRecord | null | undefined, cfg: { speciesLibraries?: LifeSpeciesRecord[] } | null | undefined) {
+        if (!species || typeof species !== 'object')
+            throw Error('人物所属物种数据缺失。');
+        if (typeof species.magical === 'boolean') {
+            G.HumanRules.validateLibrary(species, 'species');
+            return;
+        }
+        // 地表历史人口账本（society/23-body）只保留生理与天赋投影字段，产地与魔法开关定义保存在 cfg.speciesLibraries 中。
+        const fullDef = Array.isArray(cfg?.speciesLibraries)
+            ? cfg.speciesLibraries.find((d) => d && d.id === species.id)
+            : null;
+        if (fullDef && typeof fullDef.magical === 'boolean')
+            G.HumanRules.validateLibrary(fullDef, 'species');
+        const life = species.life;
+        if (!life || typeof life !== 'object' ||
+            !Number.isFinite(life.maturity) || !Number.isFinite(life.oldAge) || !Number.isFinite(life.maximum) ||
+            !(life.maturity > 0 && life.maturity < life.oldAge && life.oldAge < life.maximum && life.maximum <= 10000))
+            throw Error('物种成长与寿命数据无效。');
+        for (const k of ['infantMortality', 'adultMortality', 'oldAgeMortality'] as const) {
+            if (!Number.isFinite(life[k]) || life[k] < 0 || life[k] > 1)
+                throw Error('物种年龄死亡风险数据无效。');
+        }
+    }
     function simulate(h: any,cfg: any,req: any,opts: LifeSimulateOpts,attempt: number,navigate: any) {
         const rnd = random(req.seed + ':life:' + attempt), { cal, birthYear, population } = opts, idx = worldIndex(h), group = draw(opts.groups, rnd), species = h.human.species[group.species];
-        G.HumanRules.validateLibrary(species, 'species');
+        validatePersonSpecies(species, cfg);
         const biology = species.life, lib = definition(h, cfg, group.culture) || borrowedLib(h, cfg, group.region, opts.birthTime, species.id), custom = customName(req.name), personName = custom || nameOf(lib, rnd);
         const day = Number(req.birthDay);
         if (!Number.isInteger(day) || day < 1 || day > Math.ceil(cal.daysPerYear))
@@ -442,17 +510,19 @@
         function remember() { p.story.fame = Math.round(fame); p.story.rank = rank; }
         // ---------- 出行 ----------
         function departure(t: number) { return G.Navigation.dateAfter({ year: Math.floor(t), day: 1, hour: 0 }, (t - Math.floor(t)) * cal.daysPerYear, cal); }
-        const dTime = (d: any) => d.year + (d.day - 1 + (d.hour || 0) / cal.hoursPerDay) / cal.daysPerYear;
+        const dTime = (d: { year: number; day: number; hour?: number }) => d.year + (d.day - 1 + (d.hour || 0) / cal.hoursPerDay) / cal.daysPerYear;
         function visit() { const t = clock, info = Q().district(h, place.region, t); p._footprint.cities.add(place.kind === 'city' ? place.id : -1 - place.region); if (info.owner >= 0)
             p._footprint.polities.add(info.owner); if (info.culture !== -1)
             p._footprint.cultures.add(info.culture); p._footprint.faiths.add(info.religion); lastStay = t; }
         p._footprint = { cities: new Set(), polities: new Set(), cultures: new Set(), faiths: new Set(), km: 0 };
-        function travel(cands: any[],purpose: any,{ mode = PATH.mode, title = '启程', state = false, hazard = true, extra = {} }: any= {}) {
+        function travel(cands: any[],purpose: any,{ mode = PATH.mode, title = '启程', state = false, hazard = true, allowDetour = true, extra = {} }: any= {}) {
             if (locked() || navCalls >= NAV_MAX || !cands.length)
                 return null;
             const t0 = clock + (3 + rnd() * 20) / cal.daysPerYear;
             if (t0 >= end() - .02)
                 return null;
+            const dep = departure(t0);
+            const departureMonth = cfg.geoV >= 2 ? G.HistoryDate.month(t0) : undefined;
             const hereId = place.kind === 'city' ? place.id : -1, seen = new Map();
             for (const c of cands)
                 if (c.id !== hereId && c.w > 0 && Q().exists(h.cities[c.id], t0) && (!seen.has(c.id) || seen.get(c.id).w < c.w))
@@ -465,10 +535,12 @@
                 order.push(c);
                 pool = pool.filter((x: any) => x !== c);
             }
-            // 原定方向走不通时，先绕到能走到的邻近城镇，免得困守一地
-            const linked = new Set(place.kind === 'city' ? Q().roadsFrom(h, place.id, t0).map((r: any) => r.to) : []);
-            const near = h.cities.map((c: any,id: any) => ({ id, d: dist(place, c) * (linked.has(id) ? .3 : 1) })).filter((x: any) => x.id !== hereId && Q().exists(h.cities[x.id], t0) && ok(x) && !order.some((o: any) => o.id === x.id)).sort((a: any,b: any) => a.d - b.d).slice(0, 3).map((x: any) => ({ id: x.id, w: 1, detour: true }));
-            order.push(...near);
+            // 原定方向走不通时，先绕到能走到的邻近城镇，免得困守一地（外事出使等强目标任务禁用随机绕道）
+            if (allowDetour) {
+                const linked = new Set(place.kind === 'city' ? Q().roadsFrom(h, place.id, t0).map((r: any) => r.to) : []);
+                const near = h.cities.map((c: any,id: any) => ({ id, d: dist(place, c) * (linked.has(id) ? .3 : 1) })).filter((x: any) => x.id !== hereId && Q().exists(h.cities[x.id], t0) && ok(x) && !order.some((o: any) => o.id === x.id)).sort((a: any,b: any) => a.d - b.d).slice(0, 3).map((x: any) => ({ id: x.id, w: 1, detour: true }));
+                order.push(...near);
+            }
             const ef = G.HumanRules.combine(species, definition(h, cfg, currentCulture), currentReligion >= 0 ? h.religions[currentReligion] : null), speed = G.HumanRules.multiplier(ef.travelSpeed, .25, 2), maxDays = cal.daysPerYear * .95;
             for (const c of order) {
                 const target = h.cities[c.id];
@@ -482,7 +554,7 @@
                     p.story.navigationCalls = navCalls;
                     let nav = null;
                     try {
-                        nav = navigate(placeRef(place), c.id, t0, m, maxDays, speed, serving);
+                        nav = navigate(placeRef(place), c.id, t0, m, maxDays, speed, serving, departureMonth);
                     }
                     catch (_: any) {
                         nav = null;
@@ -499,7 +571,7 @@
                                     navCalls++;
                                     let n = null;
                                     try {
-                                        n = navigate(la || placeRef(place), lb || c.id, t0, m, maxDays, speed, serving);
+                                        n = navigate(la || placeRef(place), lb || c.id, t0, m, maxDays, speed, serving, departureMonth);
                                     }
                                     catch (_: any) { }
                                     if (n && !n.fail) {
@@ -518,17 +590,18 @@
                     const arr = t0 + nav.days / cal.daysPerYear;
                     if (arr >= end() || !Q().exists(target, arr))
                         continue;
+                    const journey = slim(G.Navigation.journey(nav, dep, cal, W)), arrival = journey.arrival, arrT = dTime(arrival);
+                    if (arrT > end() || !Q().exists(target, arrT))
+                        continue;
                     routed = true;
-                    const from = placeRef(place), dep = departure(t0), journey = slim(G.Navigation.journey(nav, dep, cal, W)), arrival = journey.arrival, arrT = dTime(arrival);
+                    const from = placeRef(place);
                     const cost = state ? 0 : Math.min(wealth * .12, journey.days * .04);
                     wealth -= cost;
                     place = Q().location(h, { kind: 'city', id: c.id }, arrT);
                     const owner = place.owner, why0 = c.detour ? `原定的路走不通，先绕道到${place.name}，再作打算` : typeof purpose === 'function' ? purpose(c) : purpose, why = /[。！？）]$/.test(why0) ? why0 : why0 + '。';
                     const e = add('migration', arrT, { title: c.detour ? '绕道' : typeof title === 'function' ? title(c) : title, text: `由${from.name}${journey.modeId === 'horse' ? '策马' : journey.modeId === 'carriage' ? '乘车' : '步行'}${journey.seaKm > 0 ? '、渡海' : ''}${journey.routeKind === 'offroad' ? '翻越无路之地' : journey.routeKind === 'mixed' ? '经道路与荒野' : '沿驿路'}前往${place.name}，行程约 ${journey.km} 公里、${journey.days.toFixed(0)} 日。${why}`, from, travelDays: journey.days, distanceKm: journey.km, routeKind: journey.routeKind, resourceCost: +cost.toFixed(1), pursuit: true, purpose: why, polity: polityName(h, owner, arrT), owner, newPolity: owner >= 0 && !p._footprint.polities.has(owner), ...extra });
-                    if (arrT <= end()) {
-                        e.date = { ...arrival, month: G.HistoryDate.month(arrT), precision: 'day' };
-                        e.year = arrival.year;
-                    }
+                    e.date = { ...arrival, month: G.HistoryDate.month(arrT), precision: 'day' };
+                    e.year = arrival.year;
                     clock = eventTime(p, e);
                     p.trajectory.push({ eventId: e.id, year: e.year, day: e.date.day, from, to: placeRef(place), journey });
                     p.story.journeys.push(e.id);
@@ -702,14 +775,13 @@
                 note('battle', t0, '出征', `${myName}${side === 'attacker' ? '出兵' + (OBJ[c.objective] || '征伐') + '，进攻' + foeName + '的' + targetName : '抵御' + foeName + '来犯，守卫' + targetName}。${TA}以${asWhat}身份随军，全军动员 ${force.mobilized.toLocaleString()} 人。`, { campaignId: c.id, stage: 'muster' });
             if (side === 'attacker') {
                 const j = marchJourney(c, side, Math.max(clock, t0 + (c.plan?.muster || 0) / cal.daysPerYear));
-                if (j && dTime(j.arrival) < c.resultTime) {
-                    const from = placeRef(place), arrT = dTime(j.arrival);
+                const arrT = j ? dTime(j.arrival) : Infinity;
+                if (j && arrT < c.resultTime && arrT <= end()) {
+                    const from = placeRef(place);
                     place = placeInRegion(c.target, arrT, j.pts.at(-2), j.pts.at(-1));
                     const e = add('migration', arrT, { title: '行军', text: `随大军自${from.name}开拔，行军约 ${j.km} 公里、${j.days.toFixed(0)} 日，兵临${place.name}。`, from, travelDays: j.days, distanceKm: j.km, routeKind: 'mixed', resourceCost: 0, pursuit: false, march: true, campaignId: c.id, polity: polityName(h, place.owner, arrT), owner: place.owner });
-                    if (arrT <= end()) {
-                        e.date = { ...j.arrival, month: G.HistoryDate.month(arrT), precision: 'day' };
-                        e.year = j.arrival.year;
-                    }
+                    e.date = { ...j.arrival, month: G.HistoryDate.month(arrT), precision: 'day' };
+                    e.year = j.arrival.year;
                     clock = eventTime(p, e);
                     p.trajectory.push({ eventId: e.id, year: e.year, day: e.date.day, from, to: placeRef(place), journey: j });
                     p.story.journeys.push(e.id);
@@ -891,17 +963,17 @@
             }
         }
         function exile(t: number,why: string) {
-            const t0 = Math.max(clock, t), caps = capitalsNear(t0, 160, serving).filter((x: any) => x.pid !== serving);
+            const prevServing = serving;
+            serving = -1;
+            const t0 = Math.max(clock, t), caps = capitalsNear(t0, 160, prevServing).filter((x: any) => x.pid !== prevServing);
             const trip = travel(caps.length ? caps.map((x: any) => ({ id: x.cap, w: band(x.d, 50), pid: x.pid })) : cities((_i: any,c: any,d: any) => TIER[c.tier] * band(d, 40)), why, { title: '出走' });
             if (trip) {
                 const pid = Q().logAt(h.own, place.region, clock, 'owner');
-                if (pid >= 0 && pid !== serving && ['official', 'envoy', 'general', 'scholar'].includes(role) && capitalOf(h, pid, clock) === place.id) {
+                if (pid >= 0 && pid !== prevServing && ['official', 'envoy', 'general', 'scholar'].includes(role) && capitalOf(h, pid, clock) === place.id) {
                     serve(pid, clock);
                     note('office', clock, '投奔他国', `来到${polityName(h, pid, clock)}，凭旧日声名重新出仕，任${rankName()}。`, { serving: polityName(h, pid, clock) });
                 }
             }
-            else
-                serving = -1;
         }
         function convert(f: any,t: number,text: string,world?: any) { const old = currentReligion; currentReligion = f; add('religion', t, { title: '改宗', text, fromReligion: old, toReligion: f, religionName: religionName(h, f), world }, world ? 'month' : 'day'); }
         function die(t: number,cause: string,how: string,extra: any= {}) {
@@ -1096,10 +1168,13 @@
                 if (!caps.length)
                     return note('office', clock, '待命', `在${place.name}整理诸国档案，等待下一次出使。`);
                 const war = (pid: any) => (idx.campByPolity.get(serving) || []).some((c: any) => (c.attacker === pid || c.defender === pid) && c.startTime <= clock && c.startTime > clock - 5);
-                const trip = travel(caps.map((x: any) => ({ id: x.cap, w: band(x.d, 55) * (war(x.pid) ? 4 : 1) * (seenCity(x.cap) ? .6 : 1.4), pid: x.pid })), (c: any) => `奉${pol}国书出使${polityName(h, Q().logAt(h.own, h.cities[c.id].r, clock, 'owner'), clock)}。`, { title: '出使', state: true });
+                const trip = travel(caps.map((x: any) => ({ id: x.cap, w: band(x.d, 55) * (war(x.pid) ? 4 : 1) * (seenCity(x.cap) ? .6 : 1.4), pid: x.pid })), (c: any) => `奉${pol}国书出使${polityName(h, Q().logAt(h.own, h.cities[c.id].r, clock, 'owner'), clock)}。`, { title: '出使', state: true, allowDetour: false });
                 if (!trip)
                     return quiet('使路断绝', `欲出使邻国，道路不通，只得暂返。`);
-                const host = Q().logAt(h.own, place.region, clock, 'owner'), hostName = polityName(h, host, clock), r = rulerOf(h, host, clock), atWar = war(host);
+                const host = Q().logAt(h.own, place.region, clock, 'owner');
+                if (trip.detour || host < 0 || host === serving)
+                    return quiet('使路受阻', `途中变故迭生，未能抵达邻国朝廷，只得暂返待命。`);
+                const hostName = polityName(h, host, clock), r = rulerOf(h, host, clock), atWar = war(host);
                 const roll = rnd() + F() * .02 + (temper.id === 'adaptable' ? .08 : 0);
                 if (roll < .12) {
                     const yrs = 1 + Math.floor(rnd() * 3);
@@ -1459,7 +1534,7 @@
             const ev = recentWorld(place.region, t - 12, t).filter((e: any) => !['stage', 'territoryIntegrate', 'fort', 'provSplit', 'transfer', 'provRedraw'].includes(e.kind)).at(-1);
             if (ev)
                 bits.push(`当地人还在谈论${Math.max(1, Math.round((t - ev.time) * cal.earthYearsPerYear))}年前的事：${ev.text}`);
-            const c = h.cities[place.id];
+            const c = place.kind === 'city' ? h.cities[place.id] : null;
             if (c?.type === 'ancient')
                 bits.push('城中多古迹，据说是上古文明的遗址');
             else if (c?.tier === 'metropolis')
@@ -1726,6 +1801,7 @@
         for (const s of j.segments) {
             keep.add(s.start);
             keep.add(s.end);
+            if (s.wait > 0 && s.start + 1 < s.end) keep.add(s.start + 1);
         }
         const step = Math.ceil(n / max);
         for (let i = 0; i < n; i += step)

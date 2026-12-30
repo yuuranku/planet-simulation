@@ -121,9 +121,10 @@ interface OriginalPalacePlan {
       } else g.yard(0.47, cross - 0.035, 0.53, cross + 0.03, water3);
       const size = Math.min(14, g.w * 0.19, g.d * 0.16);
       g.roof(0.5, 0.16, size, size, mid ? ROOF.dome : ROOF.hip, mid ? 14 : local(6), 3, "pavilion");
-      const span = Math.min(11, g.d * 0.13);
-      if (g.w > 32 && g.d > 32) {
-        for (const x of form === 0 || form === 3 ? [0.1, 0.9] : form === 2 ? [0.23, 0.77] : [0.84])
+      const shallow = g.w >= 54 && g.d >= 18 && g.d <= 32;
+      const span = Math.min(11, g.d * (shallow ? 0.18 : 0.13));
+      if (shallow || g.w > 32 && g.d > 32) {
+        for (const x of shallow ? [0.17, 0.83] : form === 0 || form === 3 ? [0.1, 0.9] : form === 2 ? [0.23, 0.77] : [0.84])
           g.roof(x, cross, Math.min(form === 4 ? 19 : 9, g.w * 0.16), span, ordinary, local(5), 2, "gallery");
       }
       g.way(0.5, 1, 0.5, 0.88);
@@ -292,17 +293,26 @@ interface OriginalPalacePlan {
       if (use === "forecourt") bounds = flankCourt(bounds, true);
       const q = plot(bounds);
       if (use === "forecourt") {
+        const shallow = q.w >= 54 && q.d >= 18 && q.d <= 30;
         const wingX = [0.11, 0.16, 0.1, 0.12, 0.18][form], start = [0.18, 0.23, 0.12, 0.19, 0.29][form], end = [0.81, 0.74, 0.69, 0.79, 0.78][form];
         q.yard(wingX + 0.04, 0.04, 0.96 - wingX, 0.96, stone3);
         q.way(0.5, 0, 0.5, 1);
         for (const x of [wingX, 1 - wingX]) {
           q.range(x - 0.052, start, x + 0.052, end, "gallery", 5);
-          if (q.w > 32 && q.d > 27) q.roof(x, 0.91, Math.min(10, q.w * 0.14), Math.min(10, q.d * 0.11), principal, ceremonial, 3, "guardhouse");
+          if (!shallow && q.w > 32 && q.d > 27) q.roof(x, 0.91, Math.min(10, q.w * 0.14), Math.min(10, q.d * 0.11), principal, ceremonial, 3, "guardhouse");
           if (form === 1 || form === 4) q.yard(x - 0.043, 0.09, x + 0.043, 0.17, planting);
           if (form === 2 || form === 4) q.range(x - 0.071, 0.035, x + 0.071, 0.11, "vestibule", 4, ordinary, 2);
-          if (form === 3) q.yard(x < 0.5 ? 0.23 : 0.62, 0.27, x < 0.5 ? 0.38 : 0.77, 0.46, earth3);
+          if (!shallow && form === 3) q.yard(x < 0.5 ? 0.23 : 0.62, 0.27, x < 0.5 ? 0.38 : 0.77, 0.46, earth3);
         }
-        if (q.w > 40 && q.d > 30) {
+        // 宽而浅的前庭把值房退到仪道两侧，保留完整的穿堂通道。
+        if (shallow) {
+          for (const x of [0.33, 0.67]) {
+            q.roof(x, 0.73, Math.min(q.w * 0.15, 14), q.d * 0.2, principal, ceremonial, 3, "guardhouse");
+            q.yard(x - 0.08, 0.19, x + 0.08, 0.46, planting);
+            q.way(x, 0.63, x, 0.54);
+            q.way(x, 0.54, 0.5, 0.54);
+          }
+        } else if (q.w > 40 && q.d > 30) {
           const halfGap = Math.min(0.13, Math.max(4, lane) / q.w), threshold = form === 2 ? 0.48 : 0.51;
           for (const s of [-1, 1]) {
             const gateX = 0.5 + s * (halfGap + 0.075);

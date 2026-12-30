@@ -3,8 +3,8 @@
 (function (G: any) {
     'use strict';
     const SEA = 32768, MAX = 65535;
-    const clamp = (v: any, a: any, b: any) => Math.max(a, Math.min(b, v));
-    const blue = (r: any, g: any, b: any) => b > r + 13 && b >= g * .91 && g > r * .85 && b > 55;
+    const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+    const blue = (r: number, g: number, b: number) => b > r + 13 && b >= g * .91 && g > r * .85 && b > 55;
     function validate(image: any, target: any) {
         const { width, height, bitDepth, data } = image || {}, { W, H } = target || {};
         if (!Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2 || width * height > 67108864 || ![8, 16].includes(bitDepth) || !data || data.length !== width * height * 4 || !(bitDepth === 16 ? data instanceof Uint16Array : data instanceof Uint8Array || data instanceof Uint8ClampedArray))
@@ -63,17 +63,62 @@
         }
         return { method, paper, hasBlue: seas > opaque * .001, unit };
     }
-    function sourceFields(image: any, description: any) {
+    function sourceFields(image: { width: number; height: number; data: Uint8Array | Uint8ClampedArray | Uint16Array }, description: { method: string; paper: number[] | null; hasBlue: boolean; unit: number }) {
         const { width: w, height: h, data } = image, { method, paper, hasBlue, unit } = description;
         const N = w * h, land = new Uint8Array(N), value = new Uint16Array(N);
-        for (let i = 0; i < N; i++) {
-            const k = i * 4, r = data[k] / unit, g = data[k + 1] / unit, b = data[k + 2] / unit;
-            if (method === 'grayscale') {
-                const tone = r === g && g === b ? r : .2126*r + .7152*g + .0722*b;
-                value[i] = data[k + 3] / unit < 128 ? 4096 : Math.round(tone * 257);
-                land[i] = value[i] > SEA ? 1 : 0;
+        let seaGray = SEA, padValue = 4096;
+        if (method === 'grayscale') {
+            let opaqueCount = 0, srcLand = 0, minV = MAX, maxV = 0;
+            for (let i = 0; i < N; i++) {
+                const k = i * 4;
+                if (data[k + 3] / unit < 128) continue;
+                const r = data[k] / unit, g = data[k + 1] / unit, b = data[k + 2] / unit;
+                const tone = r === g && g === b ? r : .2126 * r + .7152 * g + .0722 * b;
+                const v = Math.round(tone * 257);
+                value[i] = v;
+                opaqueCount++;
+                if (v < minV) minV = v;
+                if (v > maxV) maxV = v;
+                if (v > SEA) srcLand++;
             }
-            else {
+            if (opaqueCount && (srcLand === 0 || (srcLand === opaqueCount && opaqueCount === N))) {
+                if (opaqueCount < N && srcLand === 0 && (minV === maxV || minV >= 24 * 257)) {
+                    const span = maxV - minV;
+                    for (let i = 0; i < N; i++) {
+                        if (data[i * 4 + 3] / unit < 128) continue;
+                        value[i] = span > 0
+                            ? clamp(Math.round(SEA + 1 + ((value[i] - minV) / span) * (MAX - SEA - 1)), SEA + 1, MAX)
+                            : 49152;
+                    }
+                    seaGray = SEA;
+                } else if (minV < maxV) {
+                    if (maxV - minV < 2 || minV >= MAX - 1 || maxV <= 1) {
+                        const span = maxV - minV;
+                        for (let i = 0; i < N; i++) {
+                            if (data[i * 4 + 3] / unit < 128) continue;
+                            value[i] = Math.round(24576 + ((value[i] - minV) / span) * 16384);
+                        }
+                        seaGray = SEA;
+                    } else {
+                        seaGray = clamp(Math.floor((minV + maxV) / 2), 1, MAX - 2);
+                        if (seaGray >= maxV) seaGray = Math.max(1, maxV - 1);
+                        if (seaGray < minV) seaGray = Math.min(MAX - 2, minV);
+                    }
+                }
+            }
+            padValue = Math.min(4096, Math.max(0, seaGray - 1));
+            for (let i = 0; i < N; i++) {
+                if (data[i * 4 + 3] / unit < 128) {
+                    value[i] = padValue;
+                    land[i] = 0;
+                } else {
+                    land[i] = value[i] > seaGray ? 1 : 0;
+                }
+            }
+        }
+        else {
+            for (let i = 0; i < N; i++) {
+                const k = i * 4, r = data[k] / unit, g = data[k + 1] / unit, b = data[k + 2] / unit;
                 land[i] = data[k + 3] / unit >= 128 && !blue(r, g, b) ? 1 : 0;
                 const low = Math.min(r, g, b), high = Math.max(r, g, b);
                 let hint = .24;
@@ -90,14 +135,15 @@
         }
         if (paper) {
             // Flood only the exterior paper. Closed white outlines remain land.
+            const paperRgb = paper;
             const visited = new Uint8Array(N), queue = new Uint32Array(N);
             let first = 0, last = 0;
-            function visit(i: any) {
+            function visit(i: number) {
                 if (visited[i])
                     return;
                 visited[i] = 1;
                 const k = i * 4;
-                if (data[k + 3] / unit >= 128 && (Math.abs(data[k] / unit - paper[0]) > 28 || Math.abs(data[k + 1] / unit - paper[1]) > 28 || Math.abs(data[k + 2] / unit - paper[2]) > 28))
+                if (data[k + 3] / unit >= 128 && (Math.abs(data[k] / unit - paperRgb[0]) > 28 || Math.abs(data[k + 1] / unit - paperRgb[1]) > 28 || Math.abs(data[k + 2] / unit - paperRgb[2]) > 28))
                     return;
                 land[i] = 0;
                 queue[last++] = i;
@@ -143,13 +189,13 @@
                         land[i] = 0;
                 }
         }
-        return { land, value };
+        return { land, value, seaGray, padValue };
     }
-    function fit(image: any, target: any, source: any) {
+    function fit(image: { width: number; height: number }, target: { W: number; H: number }, source: { land: Uint8Array; value: Uint16Array; padValue: number }) {
         const { width: w, height: h } = image, { W, H } = target, scale = Math.min(W / w, H / h);
         const rw = Math.max(1, Math.round(w * scale)), rh = Math.max(1, Math.round(h * scale));
         const x0 = Math.floor((W - rw) / 2), y0 = Math.floor((H - rh) / 2);
-        const land = new Uint8Array(W * H), value = new Uint16Array(W * H).fill(4096);
+        const land = new Uint8Array(W * H), value = new Uint16Array(W * H).fill(source.padValue);
         const upscale = scale >= 1;
         for (let y = 0; y < rh; y++)
             for (let x = 0; x < rw; x++) {
@@ -192,18 +238,18 @@
             }
         return { land, value, sourceRect: { x0: x0 / W, y0: y0 / H, x1: (x0 + rw) / W, y1: (y0 + rh) / H } };
     }
-    function distances(mask: any, W: any, H: any, category: any) {
-        // 可分离的欧氏距离变换。四邻域步数会把斜岸的坡面与海底扩成菱形台阶。
-        // 每个像素只参与两次线性扫描；保留完整网格，不用降低分辨率换取平滑。
-        const d = new Float32Array(mask.length), size = Math.max(W, H), far = W * W + H * H;
+    function distances(mask: Uint8Array, W: number, H: number, category: number) {
+        // 可分离的欧氏距离变换；水平方向按周期环绕拼接左右半宽，消除 180° 经线硬断崖。
+        const d = new Float32Array(mask.length), padX = Math.min(W, Math.ceil(W / 2)), spanX = W + padX * 2;
+        const size = Math.max(spanX, H), far = W * W + H * H;
         const f = new Float64Array(size), v = new Int32Array(size), z = new Float64Array(size + 1);
-        function line(n: any, offset: any, stride: any, root: any) {
+        function line(n: number, outStart: number, outCount: number, offset: number, stride: number, root: boolean) {
             let k = 0;
             v[0] = 0;
             z[0] = -Infinity;
             z[1] = Infinity;
             for (let q = 1; q < n; q++) {
-                let s: any;
+                let s = 0;
                 do {
                     const p = v[k];
                     s = ((f[q] + q * q) - (f[p] + p * p)) / (2 * (q - p));
@@ -216,49 +262,53 @@
                 z[k + 1] = Infinity;
             }
             k = 0;
-            for (let q = 0; q < n; q++) {
+            for (let i = 0; i < outCount; i++) {
+                const q = outStart + i;
                 while (z[k + 1] < q)
                     k++;
                 const delta = q - v[k], squared = delta * delta + f[v[k]];
-                d[offset + q * stride] = root ? Math.sqrt(squared) : squared;
+                d[offset + i * stride] = root ? Math.sqrt(squared) : squared;
             }
         }
         for (let x = 0; x < W; x++) {
             for (let y = 0; y < H; y++)
                 f[y] = mask[y * W + x] === category ? far : 0;
-            line(H, x, W, false);
+            line(H, 0, H, x, W, false);
         }
         for (let y = 0; y < H; y++) {
-            for (let x = 0; x < W; x++)
-                f[x] = d[y * W + x];
-            line(W, y * W, 1, true);
+            const rowOff = y * W;
+            for (let i = 0; i < spanX; i++) {
+                const wx = (((i - padX) % W) + W) % W;
+                f[i] = d[rowOff + wx];
+            }
+            line(spanX, padX, W, rowOff, 1, true);
         }
         return d;
     }
     function smoothHints(value: any, land: any, W: any, H: any) {
         const radius = Math.max(1, Math.round(H / 180)), sums = new Float32Array(value.length), weights = new Uint16Array(value.length);
+        const r = Math.min(radius, Math.max(0, Math.floor((W - 1) / 2)));
         for (let y = 0; y < H; y++) {
+            const rowOff = y * W;
             let sum = 0, count = 0;
-            for (let x = -radius; x < W; x++) {
-                const add = x + radius, remove = x - radius - 1;
-                if (add < W) {
-                    const i = y * W + add;
-                    if (land[i]) {
-                        sum += value[i];
-                        count++;
-                    }
+            for (let k = -r; k <= r; k++) {
+                const wx = ((k % W) + W) % W;
+                const i = rowOff + wx;
+                if (land[i]) {
+                    sum += value[i];
+                    count++;
                 }
-                if (remove >= 0) {
-                    const i = y * W + remove;
-                    if (land[i]) {
-                        sum -= value[i];
-                        count--;
-                    }
-                }
-                if (x >= 0) {
-                    sums[y * W + x] = sum;
-                    weights[y * W + x] = count;
-                }
+            }
+            sums[rowOff] = sum;
+            weights[rowOff] = count;
+            for (let x = 1; x < W; x++) {
+                const addX = (x + r) % W;
+                const remX = ((x - r - 1) % W + W) % W;
+                const ai = rowOff + addX, ri = rowOff + remX;
+                if (land[ai]) { sum += value[ai]; count++; }
+                if (land[ri]) { sum -= value[ri]; count--; }
+                sums[rowOff + x] = sum;
+                weights[rowOff + x] = count;
             }
         }
         for (let x = 0; x < W; x++) {
@@ -280,10 +330,11 @@
             }
         }
     }
-    function convert(image: any, target: any, method: any = 'auto') {
+    function convert(image: any, target: any, method: string = 'auto') {
         validate(image, target);
         const description = describe(image, method), source = sourceFields(image, description), { W, H } = target;
         const { land, value, sourceRect } = fit(image, target, source);
+        let seaGray = source.seaGray;
         let count = 0;
         for (const on of land)
             count += on;
@@ -305,7 +356,7 @@
                 }
             }
         }
-        return { width: W, height: H, gray, seaGray: SEA, minElevation: -6000, maxElevation: 6000, method: description.method, landFraction: count / (W * H), sourceRect };
+        return { width: W, height: H, gray, seaGray, minElevation: -6000, maxElevation: 6000, method: description.method, landFraction: count / (W * H), sourceRect };
     }
     G.ImageHeightmap = { convert };
 })(typeof self !== 'undefined' ? self : globalThis);

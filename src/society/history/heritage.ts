@@ -4,31 +4,43 @@
  * 人文遗迹：古城废墟、古都、帝王陵、文明摇篮。 */
 (function (G: any) {
     'use strict';
-    const TYPE: any = { monotheist: '一神天启', dualist: '光暗二元', polytheist: '多神信仰', dharmic: '轮回觉悟', ancestral: '祖灵礼教', shamanic: '萨满万灵', philosophy: '哲学教化' };
-    function build(Hc: any, Cv: any, h: any) {
-        const { R, D, C, Pol } = Hc, end = Pol.end, P = Pol.polities, E = D.E, nR = R.nR, NN = nR + 1;
-        const out: any[] = [], km = (a: number, b: number) => h.gdist(R.center[a], R.center[b]) * h.cellKm;
-        const add = (o: any) => { o.id = out.length; out.push(o); return o; };
-        const RELS = end.religions || Cv.religions || [];
-        // 区块里现存最大的城（没有就用区块中心）
-        const bigIn = (r: number) => { let b = -1, bp = -1; C.cities.forEach((c: any, i: any) => { if (c.r === r && !c.lost && !c.fort && c.final > bp) {
-            bp = c.final;
-            b = i;
-        } }); return b; };
-        const at = (r: number, ci: number) => ci >= 0 ? { x: C.cities[ci].x, y: C.cities[ci].y, city: C.cities[ci].idx } : { x: R.cx[r], y: R.cy[r], city: -1 };
-        const cname = (ci: number) => ci >= 0 && C.cities[ci] ? C.cities[ci].name : '';
-        const dated = (list: any, y: number) => { let value = list[0]; for (const row of list) {
+    const TYPE: Record<string,string> = { monotheist: '一神天启', dualist: '光暗二元', polytheist: '多神信仰', dharmic: '轮回觉悟', ancestral: '祖灵礼教', shamanic: '萨满万灵', philosophy: '哲学教化' };
+    interface PolityName {
+        names: [number, string][];
+        titlesLog: [number, {
+            republic: string; theo: string; empire: string; nomadEmpire?: string; duchy?: string;
+            nomad: string; chief: string; city: string; vassal: string; kingdom: string;
+        }][];
+        caps: [number, number, number][];
+        gov?: [number, unknown, string][];
+        rtype?: string; rebelSince: number; rebelUntil?: number; rebelName: string;
+        theo?: number; nomad?: boolean; settled?: number; emp?: number[]; vas: number[]; king?: number;
+    }
+    interface NameHistory {
+        R: { nR: number };
+        D: { Y: ArrayLike<number> };
+        Pol: { polities: PolityName[]; own: { off: ArrayLike<number>; owner: ArrayLike<number>; year: ArrayLike<number> } };
+        _shortFn?: (q: PolityName, y: number) => string;
+    }
+    function dated<T extends [number, ...unknown[]]>(list: T[], y: number): T {
+        let value = list[0];
+        for (const row of list) {
             if (row[0] > y)
                 break;
             value = row;
-        } return value; };
-        const flatAt = (list: any, y: number, initial: any) => { let value = initial; for (let i = 0; i < list.length; i += 2) {
+        }
+        return value;
+    }
+    // 快照只保存推演数据。重摇奇观时可单独恢复历年国号，不必重建遗迹和圣城。
+    function polityNames({ R, D, Pol }: NameHistory) {
+        const P = Pol.polities, nR = R.nR, NN = nR + 1;
+        const flatAt = (list: number[], y: number, initial: number) => { let value = initial; for (let i = 0; i < list.length; i += 2) {
             if (list[i] > y)
                 break;
             value = list[i + 1];
         } return value; };
         // 疆土曲线是稀疏采样，不能据此把首次采样前的国家误称城邦。
-        const territory = P.map(() => new Map()), sizeLogs = new Map();
+        const territory = P.map(() => new Map<number, number>()), sizeLogs = new Map<PolityName, number[]>();
         const delta = (p: number, year: number, n: number) => { if (p >= 0)
             territory[p].set(year, (territory[p].get(year) || 0) + n); };
         for (let r = 1; r <= nR; r++) {
@@ -42,14 +54,14 @@
                 }
             }
         }
-        territory.forEach((changes: any, p: any) => { let n = 0; const list = []; for (const [year, d] of [...changes].sort((a, b) => a[0] - b[0])) {
+        territory.forEach((changes, p) => { let n = 0; const list = []; for (const [year, d] of [...changes].sort((a, b) => a[0] - b[0])) {
             const prior = n;
             n += d;
             if (!list.length || (prior <= 2) !== (n <= 2))
                 list.push(year, n);
         } sizeLogs.set(P[p], list); });
         // 遗迹叙述的是当年的国家，不能用今天的国号、帝号或王朝替换历史。
-        const short = (q: any, y: number) => {
+        const short = (q: PolityName, y: number) => {
             const nm = dated(q.names, y)[1], T = dated(q.titlesLog, y)[1], cap = dated(q.caps, y);
             let stage = 0;
             for (let k = 1; k <= 8; k++)
@@ -59,22 +71,40 @@
                     break;
             if (q.rtype && y >= q.rebelSince && (q.rebelUntil == null || y < q.rebelUntil))
                 return q.rebelName;
-            if (q.republic)
+            if (q.gov?.length && dated(q.gov,y)[2]==='republic')
                 return nm + T.republic;
             if (q.theo != null && y >= q.theo)
                 return nm + T.theo;
-            const nomad = q.nomad && !(q.settled != null && y >= q.settled), imperial = (q.emp || []).some((v: any, i: any, list: any) => i % 2 === 0 && y >= v && (list[i + 1] == null || y < list[i + 1]));
+            const nomad = q.nomad && !(q.settled != null && y >= q.settled), imperial = (q.emp || []).some((v, i, list) => i % 2 === 0 && y >= v && (list[i + 1] == null || y < list[i + 1]));
             if (imperial)
                 return nm + (nomad && T.nomadEmpire ? T.nomadEmpire : T.empire);
-            const n = flatAt(sizeLogs.get(q), y, 0), vassal = flatAt(q.vas, y, -1) >= 0;
+            const n = flatAt(sizeLogs.get(q)!, y, 0), vassal = flatAt(q.vas, y, -1) >= 0;
             const form = nomad ? (stage >= 3 ? 'nomad' : 'chief') : n <= 2 && stage <= 3 ? 'city' : vassal && stage >= 3 ? 'vassal' : stage <= 2 ? 'chief' : 'kingdom';
             return nm + (form === 'kingdom' && T.duchy && !(q.king != null && y >= q.king) ? T.duchy : T[form]);
         };
-        const capitalPeriods = (q: any, a: number, b: number, r: number) => {
-            const changes = [...q.names.map((x: any) => x[0]), ...q.titlesLog.map((x: any) => x[0]), ...(q.emp || []), ...sizeLogs.get(q).filter((_: any, i: any) => i % 2 === 0), ...q.vas.filter((_: any, i: any) => i % 2 === 0), q.king, q.theo, q.settled, q.rebelUntil];
+        return { short, sizeLogs };
+    }
+    function shortFor(Hc: NameHistory) {
+        return Hc._shortFn ??= polityNames(Hc).short;
+    }
+    function build(Hc: any, Cv: any, h: any) {
+        const { R, D, C, Pol } = Hc, end = Pol.end, P = Pol.polities, E = D.E, nR = R.nR, NN = nR + 1;
+        const out: any[] = [], km = (a: number, b: number) => h.gdist(R.center[a], R.center[b]) * h.cellKm;
+        const add = (o: any) => { o.id = out.length; out.push(o); return o; };
+        const RELS = end.religions || Cv.religions || [];
+        // 区块里现存最大的城（没有就用区块中心）
+        const bigIn = (r: number) => { let b = -1, bp = -1; C.cities.forEach((c: any, i: any) => { if (c.r === r && !c.lost && !c.fort && c.final > bp) {
+            bp = c.final;
+            b = i;
+        } }); return b; };
+        const at = (r: number, ci: number) => ci >= 0 ? { x: C.cities[ci].x, y: C.cities[ci].y, city: C.cities[ci].idx } : { x: R.cx[r], y: R.cy[r], city: -1 };
+        const cname = (ci: number) => ci >= 0 && C.cities[ci] ? C.cities[ci].name : '';
+        const { short, sizeLogs } = polityNames(Hc);
+        const capitalPeriods = (q: PolityName, a: number, b: number, r: number) => {
+            const changes = [...q.names.map(x => x[0]), ...q.titlesLog.map(x => x[0]), ...(q.emp || []), ...sizeLogs.get(q)!.filter((_, i) => i % 2 === 0), ...q.vas.filter((_, i) => i % 2 === 0), q.king, q.theo, q.settled, q.rebelUntil];
             for (let k = 1; k <= 8; k++)
                 changes.push(D.Y[k * NN + r]);
-            const years = [a, ...new Set(changes.filter(y => y != null && y > a && y < b))].sort((x, y) => x - y), periods: any[] = [];
+            const years = [a, ...new Set(changes.filter((y): y is number => y != null && y > a && y < b))].sort((x, y) => x - y), periods: [number, number, string][] = [];
             years.forEach((y, i) => { const name = short(q, y), end = years[i + 1] ?? b, prev = periods[periods.length - 1]; if (prev && prev[2] === name)
                 prev[1] = end;
             else
@@ -149,7 +179,7 @@
             if (!r) return;
             const ci = closestLiveCity(r, -1, 600), p = at(r, ci), par = F.parent >= 0 ? RELS[F.parent] : null;
             const holyName = par ? `${F.name}祖庭` : (F.holy || (cname(ci) || F.name) + '圣地');
-            const holyText = par ? `${F.name}自${par.name}分出，以此为中心（${G.HistoryDate.label(F.founded)}）` : `${F.name}（${TYPE[F.type] || '宗教'}）的发源地，${G.HistoryDate.label(F.founded)}在此创立${F.clergy && F.clergy.head ? `；${F.clergy.head}驻锡之地` : ''}`;
+            const holyText = par ? `${G.HistoryDate.label(F.founded)}，${F.name}自${par.name}别立一宗，奉此地为祖庭，法脉由此传布四方` : `${F.name}（${TYPE[F.type] || '宗教'}）肇兴之地，${G.HistoryDate.label(F.founded)}开宗立教于此${F.clergy && F.clergy.head ? `；向为${F.clergy.head}驻锡之所` : ''}`;
             const mergedCity = p.city >= 0 && Cv.cities[p.city] ? p.city : -1;
             add(Object.assign(p, { cat: 'religious', kind: 'holy', imp: par ? 2 : 3, year: F.founded, rel: f,
                 name: holyName, text: holyText, mergedCity }));
@@ -167,7 +197,7 @@
                     } });
                     if (best >= 0 && bd < 900) {
                         const q2 = at(C.cities[best].r, best);
-                        const tText = `${F.name}先知与圣徒长眠之地，信众朝圣不绝`;
+                        const tText = `${F.name}先知与历代圣徒归葬之所，四方信众朝谒，络绎于途`;
                         const mergedT = q2.city >= 0 && Cv.cities[q2.city] ? q2.city : -1;
                         add(Object.assign(q2, { cat: 'religious', kind: 'tomb', imp: 2, year: F.founded, rel: f, name: tn, text: tText, mergedCity: mergedT }));
                         markHoly(best, f, { kind: 'tomb', rel: f, name: tn, text: tText });
@@ -194,7 +224,7 @@
                 if (!best)
                     return;
                 taken.add(best);
-                add({ cat: 'religious', kind: 'mountain', elev: best.h, imp: 2, year: F.founded, rel: f, x: best.x, y: best.y, city: -1, name: best.name, text: `${F.name}信众朝拜的圣山（海拔 ${best.h.toLocaleString()} 米）` });
+                add({ cat: 'religious', kind: 'mountain', elev: best.h, imp: 2, year: F.founded, rel: f, x: best.x, y: best.y, city: -1, name: best.name, text: `${F.name}信众奉为神山，海拔 ${best.h.toLocaleString()} 米，岁时登临礼拜不绝` });
             });
         }
         // 神权国开国者之墓
@@ -207,7 +237,7 @@
                     rr = x;
             const cp = (q.caps.filter((c: any) => c[0] <= q.theo).pop() || q.caps[0]);
             const ci = cp[1];
-            add(Object.assign(at(cp[2], ci >= 0 && C.cities[ci] && !C.cities[ci].lost ? ci : -1), { cat: 'religious', kind: 'tomb', imp: 1, year: q.theo, rel: q.theoRel >= 0 ? q.theoRel : -1, name: `${rr[1]}墓`, text: `${short(q, q.theo)}政教合一后的首位${rr[2]}${rr[1]}长眠于此（${G.HistoryDate.label(q.theo)}）` }));
+            add(Object.assign(at(cp[2], ci >= 0 && C.cities[ci] && !C.cities[ci].lost ? ci : -1), { cat: 'religious', kind: 'tomb', imp: 1, year: q.theo, rel: q.theoRel >= 0 ? q.theoRel : -1, name: `${rr[1]}墓`, text: `${short(q, q.theo)}于${G.HistoryDate.label(q.theo)}政教合一，其后首位${rr[2]}${rr[1]}身后葬于此地` }));
         });
         // ---------- 战争遗迹 ----------
         {
@@ -227,7 +257,7 @@
                 const c = C.cities[ci], first = s.list[0], big = s.list.some((e: any) => e.major);
                 if (!big && s.n < 2)
                     continue; /* 只留名城大围：重大事件或多次被攻破 */
-                add({ cat: 'war', kind: 'siege', historicCity: ci, imp: big ? 2 : 1, year: first.year, x: c.x, y: c.y, city: c.lost ? -1 : c.idx, name: `${c.name}之围`, text: s.list.slice(0, 3).map((e: any) => `${G.HistoryDate.label(e.year)}，${e.text}`).join('；') + (s.n > 3 ? `；此城前后 ${s.n} 次被攻破` : '') });
+                add({ cat: 'war', kind: 'siege', historicCity: ci, imp: big ? 2 : 1, year: first.year, x: c.x, y: c.y, city: c.lost ? -1 : c.idx, name: `${c.name}之围`, text: s.list.slice(0, 3).map((e: any) => `${G.HistoryDate.label(e.year)}，${e.text}`).join('；') + (s.n > 3 ? `；此城前后凡 ${s.n} 度城破` : '') });
             }
         }
         // 古战场：不同国统之间反复易手最多的地方
@@ -273,7 +303,7 @@
                 }
                 const duo = bestK ? pairs.get(r + '|' + bestK.split(':').slice(1).join(':')) : null, ci = nearCity(r);
                 add(Object.assign(at(r, -1), { cat: 'war', kind: 'battle', imp: picked.length <= 4 ? 2 : 1, year: span[r][0], name: `${cname(ci) || farName(r) || '荒原'}古战场`,
-                    text: `第 ${Math.round(span[r][0])}–${Math.round(span[r][1])} 年间此地 ${cnt[r]} 次易手${duo ? `，${short(P[duo[0]], duo[2] - 1)}与${short(P[duo[1]], duo[2])}曾在此反复争夺` : ''}` }));
+                    text: `第 ${Math.round(span[r][0])}–${Math.round(span[r][1])} 年间，此地前后 ${cnt[r]} 度易手${duo ? `；${short(P[duo[0]], duo[2] - 1)}与${short(P[duo[1]], duo[2])}曾于此往复鏖战，互有得失` : ''}` }));
             }
         }
         // 战火焚毁的城
@@ -281,21 +311,21 @@
             if (!c.lost || c.cause !== '毁于战火')
                 return;
             const A = c.ancient >= 0 && D.ancient[c.ancient];
-            add({ cat: 'war', kind: 'ruin', historicCity: i, imp: 1, year: c.ruined, x: c.x, y: c.y, city: -1, name: `${c.name}遗址`, text: `${A ? A.name + '的城市，' : ''}${G.HistoryDate.label(c.founded)}建城，${G.HistoryDate.label(c.ruined)}毁于战火` });
+            add({ cat: 'war', kind: 'ruin', historicCity: i, imp: 1, year: c.ruined, x: c.x, y: c.y, city: -1, name: `${c.name}遗址`, text: `${A ? A.name + '旧城，' : ''}${G.HistoryDate.label(c.founded)}筑城，${G.HistoryDate.label(c.ruined)}毁于兵燹，自此废弃` });
         });
         // 起义起事处：推翻王朝或割据成国的起义
         P.forEach((q: any) => {
             if (!q.rtype || !(q.outcome === 'overthrow' || (q.outcome === 'state' && q.peakN >= 10)))
                 return;
             const r = q.caps[0][2], ci = nearCity(r);
-            add(Object.assign(at(r, ci), { cat: 'war', kind: 'revolt', imp: q.outcome === 'overthrow' ? 2 : 1, year: q.born, name: `${q.rebelName}起事处`, text: `${G.HistoryDate.label(q.born)}${q.rebelName}在此起事，${q.outcome === 'overthrow' ? '终于推翻王朝' : '割据成国'}` }));
+            add(Object.assign(at(r, ci), { cat: 'war', kind: 'revolt', imp: q.outcome === 'overthrow' ? 2 : 1, year: q.born, name: `${q.rebelName}起事处`, text: `${G.HistoryDate.label(q.born)}，${q.rebelName}于此揭竿而起，${q.outcome === 'overthrow' ? '其后终覆旧朝' : '其后割据一方，自立为国'}` }));
         });
         // ---------- 人文遗迹 ----------
         C.cities.forEach((c: any, i: any) => {
             if (!c.lost || c.cause === '毁于战火')
                 return;
             const A = c.ancient >= 0 && D.ancient[c.ancient];
-            add({ cat: 'culture', kind: 'ruin', historicCity: i, imp: A ? 2 : 1, year: c.ruined, x: c.x, y: c.y, city: -1, name: `${c.name}遗址`, text: `${A ? A.name + '的城市，' : ''}${G.HistoryDate.label(c.founded)}建城，${G.HistoryDate.label(c.ruined)}${c.cause || '荒废'}` });
+            add({ cat: 'culture', kind: 'ruin', historicCity: i, imp: A ? 2 : 1, year: c.ruined, x: c.x, y: c.y, city: -1, name: `${c.name}遗址`, text: `${A ? A.name + '旧城，' : ''}${G.HistoryDate.label(c.founded)}筑城，至${G.HistoryDate.label(c.ruined)}${c.cause || '荒废'}` });
         });
         // 废城沿用实际定都记录。古都图标仅标注为都较久的城市。
         const capitals = new Set();
@@ -311,7 +341,7 @@
                 if (!c || o.y < 250 || (!c.lost && c.idx >= 0 && Cv.cities[c.idx] && Cv.cities[c.idx].capital !== undefined))
                     continue;
                 o.list.sort((a: any, b: any) => a[0] - b[0]);
-                add({ cat: 'culture', kind: 'capital', historicCity: ci, ceased: o.list.at(-1)[1], imp: o.y >= 400 ? 3 : 2, year: o.list[0][0], x: c.x, y: c.y, city: c.lost ? -1 : c.idx, name: `${c.name}${c.lost ? '故都遗址' : '古都'}`, text: `${o.list.slice(0, 3).map((l: any) => `${l[2]}（${G.HistoryDate.shortLabel(l[0])}–${G.HistoryDate.shortLabel(l[1])}）`).join('、')}${o.list.length > 3 ? '等' + o.list.length + '段时期' : ''}的都城，前后为都 ${Math.round(o.y)} 年` });
+                add({ cat: 'culture', kind: 'capital', historicCity: ci, ceased: o.list.at(-1)[1], imp: o.y >= 400 ? 3 : 2, year: o.list[0][0], x: c.x, y: c.y, city: c.lost ? -1 : c.idx, name: `${c.name}${c.lost ? '故都遗址' : '古都'}`, text: `先后为${o.list.slice(0, 3).map((l: any) => `${l[2]}（${G.HistoryDate.shortLabel(l[0])}–${G.HistoryDate.shortLabel(l[1])}）`).join('、')}${o.list.length > 3 ? '等' + o.list.length + '段时期' : ''}的都城，累计为都 ${Math.round(o.y)} 年` });
             }
         }
         // 帝王陵：最强盛的若干国统的开国之君
@@ -322,12 +352,12 @@
                 byLin.set(q.lin, q); });
             const top = [...byLin.values()].sort((a, b) => b.peakN - a.peakN).slice(0, Math.max(6, Math.min(14, Math.round(nR / 120))));
             for (const q of top) {
-                const rr = q.rulers[0], cp = q.caps[0], ci = cp[1] >= 0 && C.cities[cp[1]] ? cp[1] : -1, temple = G.CultureExt.TEMPLE.find((t: any) => rr[1].startsWith(t + ' ')), house = q.houses[rr[3]][1];
-                add(Object.assign(at(cp[2], ci), { cat: 'culture', kind: 'mausoleum', imp: 2, year: rr[0], name: temple ? `${dated(q.names, rr[0])[1]}${temple}陵` : `${rr[1]}陵墓`, text: `${short(q, rr[0])}开国之君${rr[2]}${rr[1]}的陵墓（${G.HistoryDate.label(rr[0])}即位${house ? '，' + house : ''}）` }));
+                const rr = q.rulers[0], cp = q.caps[0], ci = cp[1] >= 0 && C.cities[cp[1]] ? cp[1] : -1, temple = G.CultureExt.TEMPLE.find((t: any) => rr[1].startsWith(t + ' ')), house = q.houses?.[rr[3]]?.[1] || '';
+                add(Object.assign(at(cp[2], ci), { cat: 'culture', kind: 'mausoleum', imp: 2, year: rr[0], name: temple ? `${dated(q.names, rr[0])[1]}${temple}陵` : `${rr[1]}陵墓`, text: `${short(q, rr[0])}开国之君${rr[2]}${rr[1]}的寝陵（${G.HistoryDate.label(rr[0])}即位${house ? '，' + house : ''}）` }));
             }
         }
         // 文明摇篮
-        D.cradles.forEach((cr: any) => { const y = D.Y[NN + cr.region], ci = bigIn(cr.region); add(Object.assign(at(cr.region, ci), { cat: 'culture', kind: 'cradle', imp: 3, year: G.HistoryDate.ceil(y), name: `${cr.name || cr.river || '大河'}摇篮`, text: `${cr.river ? cr.river + '河谷，' : ''}世上最早的农耕村落约在${G.HistoryDate.label(y)}于此出现` })); });
+        D.cradles.forEach((cr: any) => { const y = D.Y[NN + cr.region], ci = bigIn(cr.region); add(Object.assign(at(cr.region, ci), { cat: 'culture', kind: 'cradle', imp: 3, year: G.HistoryDate.ceil(y), name: `${cr.name || cr.river || '大河'}摇篮`, text: `${cr.river ? cr.river + '河谷，' : ''}约${G.HistoryDate.label(y)}，世间最早的一批农耕村落在此出现，文明由此发端` })); });
         // 同一处废城的都城、围城和遗址记录共用故址和弃城时间。
         for (const o of out) {
             const c = C.cities[o.historicCity];
@@ -350,5 +380,5 @@
         Hc._shortFn = short;
         return out;
     }
-    G.HistoryHeritage = { build };
+    G.HistoryHeritage = { build, shortFor };
 })(typeof self !== 'undefined' ? self : this);

@@ -14,7 +14,7 @@
         { id: 'plates', t: '板块与构造', o: [['8', '8 块', '偏稳定'], ['14', '14 块主要板块', '类地简化构造 · 中等活动'], ['20', '20 块', '活动较强'], ['earth', '类地板块体系', '随机世界按主要板块简化，地球档采用实测构造']], d: 'earth' },
         { id: 'land', t: '陆地占比', o: [['0.25', '25%', '海洋世界'], ['0.35', '35%', '大陆稍多'], ['0.45', '45%', '大陆世界'], ['0.29', '29%', '类地海陆比例']], d: '0.29' },
         { id: 'structure', t: '大陆总体结构', o: [['A', '偏聚合', '3–5 个大陆核心'], ['B', '相对分散', '6–8 个大陆核心'], ['C', '裂解附属陆块丰富', '9–12 个核心']], d: 'B' },
-        { id: 'coast', t: '海岸与岛屿倾向', o: [['A', '完整陆缘', '岛链适量'], ['B', '海湾半岛与岛弧均衡', '介于两者之间'], ['C', '破碎陆缘', '丰富岛链和群岛']], d: 'B' },
+        { id: 'coast', t: '海岸与岛屿倾向', o: [['A', '完整陆缘', '岛链适量'], ['B', '海湾半岛与岛弧均衡', '介于两者之间'], ['C', '破碎陆缘', '大岛、海峡与成片群岛']], d: 'B' },
         { id: 'interior', t: '内陆地形倾向', o: [['A', '低地较广', '平原与缓丘'], ['B', '山系、高原与盆地多样', '起伏丰富'], ['C', '山地较多', '崎岖多山']], d: 'B' },
         { id: 'era', t: '人口承载基线', o: [['A', '较低基线', '参考 1 亿–1.6 亿'], ['B', '中等基线', '参考 2.5 亿–4 亿'], ['C', '较高基线', '参考 6.5 亿–9.5 亿']], d: 'B', extra: 'pop' }, // 文明时代由 age 设定，最终人口由历史推演决定
         { id: 'culture', t: '文化与宗教复杂度', o: [['A', '8 个文化圈', '12 种语言 · 6 个宗教'], ['B', '14 个文化圈', '24 种语言 · 10 个宗教'], ['C', '20 个文化圈', '36 种语言 · 16 个宗教']], d: 'B' },
@@ -35,7 +35,7 @@
         random: [['说明', '·', '按种子在“有大陆 / 以海洋为主 / 单独大陆”中等概率抽一种']],
         separate: [['地理', '·', `${p}极有一块覆冰大陆（约 2–5%），与其他大陆隔海`], ['地理', '-', `宜居大陆的核心只落在 46° 以内，${p}半球高纬陆地少`], ['群系', '-', `${p}半球宜居大陆上的苔原与北方针叶林`], ['群系', '+', '冰盖（集中在孤立的极地大陆上）'], ['文明', '·', '极地大陆与人居大陆隔海，基本无人']]
     });
-    const HINTS: Record<string, any> = {
+    const HINTS: Record<string, Record<string, string[][]>> = {
         north: poleHint('北'), south: poleHint('南'),
         star: {
             1260: [['温度', '-', '全球约 −6 °C（与第 17 题叠加）'], ['群系', '+', '冰盖、苔原、北方针叶林'], ['群系', '-', '热带雨林、热带季雨林'], ['水汽', '-', '海面蒸发随温度降低，整体偏干'], ['文明', '-', '高纬可耕地，人口更集中到中低纬']],
@@ -91,7 +91,7 @@
         coast: {
             A: [['海岸', '-', '海岸平直，岛群少（约 3 组），零碎小岛少'], ['文明', '-', '沿海、航海生计文明']],
             B: [['海岸', '·', '海湾、半岛与岛弧均衡（约 12 组岛群）']],
-            C: [['海岸', '+', '海岸曲折，岛链与群岛多（约 36 组）'], ['文明', '+', '沿海、航海生计文明']]
+            C: [['海岸', '+', '陆缘被海峡分隔成大小岛群，搭配「裂解附属陆块丰富」更明显'], ['文明', '+', '沿海、航海生计文明']]
         },
         interior: {
             A: [['地形', '-', '山地被压低，平原缓丘为主'], ['群系', '+', '平坦低地上的湿地'], ['文明', '+', '连片农耕区'], ['文明', '-', '高地生计文明']],
@@ -193,11 +193,12 @@
     const SOIL_V = 1; // 1.6.3：土壤肥力计入农业潜力。没有 sv 的旧世界按原规则（柯本带粗估）重放
     const SOIL_VERSIONS = [SOIL_V];
     // 类地季节、纬向热量与海陆水汽收支共用此版本的物理缓存。
-    const CLIMATE_V = 8; // 暖湿环境下的大陆水汽输送。
-    const CLIMATE_VERSIONS = [2, 3, 4, 5, 6, 7, CLIMATE_V];
+    const CLIMATE_V = 9; // 按季节来风和山脊遮挡计算海洋水汽进入内陆的通道。
+    const CLIMATE_VERSIONS = [2, 3, 4, 5, 6, 7, 8, CLIMATE_V];
     // 1.6.5：参照地球史校准的通用人口、城市与列国史规则；1.6.5.2：按政体分省（hv=3）；1.6.6：重大工程实时反哺历史数值（hv=4）。旧世界按它自己的版本重放。
     const HISTORY_V = 4;
     const HISTORY_V_MIN = 2;
+    const GEO_V = 2, GEO_VERSIONS = [1, 2]; // 地理规则独立于历史，旧链接无 e 时按第一版派生。
     const POI_DEFAULTS: Record<string, string> = { workScale: 'normal', wonderDensity: 'normal', wonderSurvival: 'normal', wonderMyth: 'legend' };
     const POI_OPTS: Record<string, string[][]> = {
         workScale:      [['off', '关闭', '经典无工程推演'], ['modest', '节制', '工程较少，历史影响温和'], ['normal', '常见', '平衡的长城、运河与灌区（默认）'], ['grand', '宏大', '更多史诗工程与显著历史影响']],
@@ -205,7 +206,7 @@
         wonderSurvival: [['low', '多毁于历史', '劫难频繁，遗址众多'], ['normal', '默认', '约半数留存至今（默认）'], ['high', '多数留存', '更多古构完好传世']],
         wonderMyth:     [['realistic', '写实', '纯史实考据句式'], ['legend', '传说', '写实原型配民间志异传说（默认）'], ['fantasy', '奇幻', '开放浮空城与神异词条']]
     };
-    function normalizePoi(p: any) {
+    function normalizePoi(p: Record<string, string> | null | undefined) {
         const o = { ...POI_DEFAULTS };
         if (p && typeof p === 'object') {
             for (const k of Object.keys(POI_DEFAULTS)) {
@@ -219,14 +220,14 @@
         for (const q of Q)
             a[q.id] = q.d;
         return {
-            a, seed: (Math.random() * 1e9) | 0, res: null, tv: TERRAIN_V, sv: SOIL_V, cv: CLIMATE_V, hv: HISTORY_V,
+            a, seed: (Math.random() * 1e9) | 0, res: null, tv: TERRAIN_V, sv: SOIL_V, cv: CLIMATE_V, hv: HISTORY_V, gv: GEO_V,
             popMode: 'env', popLo: null, popHi: null,
             climateCustom: false, tempBias: 0, moisture: 1, custom: {},
             poi: { ...POI_DEFAULTS }
         };
     }
     const VERSION = '1.4.11'; // 区域生计、市场路网与海运。
-    const APP_VERSION = '1.7.11';
+    const APP_VERSION = '1.8.0';
     const verOf = (f: { engineVersion?: unknown } | null | undefined) => f && f.engineVersion ? String(f.engineVersion) : '';
     const verCmp = (a: unknown, b: unknown) => { const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0); const len = Math.max(pa.length, pb.length, 3); for (let k = 0; k < len; k++) {
         const d = (pa[k] || 0) - (pb[k] || 0);
@@ -237,7 +238,7 @@
     // 在现有地图上原地应用的河流存在人文编辑底稿里，像地形修改一样叠在既有历史之上。
     // k: draw 画河（沿笔迹强制流向，起点不足时补泉水）| cut 截断（河水在此渗入地下）；s: 1 小河 2 中河 3 大河 4 巨川（截断时为宽度 1–3）
     // 曲线河（1.6.4，可选）：j 各节点在 p 里的点序号（节点之间为一段，p 是穿过节点的平滑曲线），w 每段宽度（米，0 表示随流量自动计算）
-    function validateRivers(list: any[]) {
+    function validateRivers(list: unknown) {
         if (!Array.isArray(list) || list.length > 400)
             throw new Error('手绘河流记录无效');
         const unit = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
@@ -263,7 +264,7 @@
             if (r.outlet !== undefined) {
                 const o = r.outlet;
                 if (r.k !== 'draw' || !o || !['sea', 'lake', 'river'].includes(o.kind) ||
-                    !Array.isArray(o.cell) || o.cell.length !== 2 || !o.cell.every((v: any) => unit(v) && v < 1) ||
+                    !Array.isArray(o.cell) || o.cell.length !== 2 || !o.cell.every((v: number) => unit(v) && v < 1) ||
                     (o.river !== undefined && (o.kind !== 'river' || typeof o.river !== 'string' || o.river === r.id || !unit(o.at))))
                     throw new Error('河流下游连接无效');
             }
@@ -306,7 +307,7 @@
             ids.add(ref['id']);
         }
     }
-    function validateState(st: any) {
+    function validateState(st: any, prices: ResourcePriceContext = 'draft') {
         if (st?.earthReference !== undefined && typeof st.earthReference !== 'boolean') throw Error('地球底图标记必须为布尔值');
         if (st?.requiresCode !== undefined) throw Error('请使用对应的本机世界记录打开代码世界');
         if (st?.codeMount !== undefined) validateCodeMount(st.codeMount);
@@ -327,6 +328,8 @@
             throw new Error('土壤规则版本无效');
         if (st.cv !== undefined && !CLIMATE_VERSIONS.includes(st.cv))
             throw new Error('气候规则版本无效');
+        if (st.gv !== undefined && !GEO_VERSIONS.includes(st.gv))
+            throw new Error('地理规则版本无效');
         if (st.hv !== undefined && (!Number.isInteger(st.hv) || st.hv < HISTORY_V_MIN || st.hv > HISTORY_V))
             throw new Error('历史规则版本无效');
         if (st.earthReference === true && (st.res !== 2176 || st.terrainInput || st.rivers?.length || st.soloRolls?.plates))
@@ -388,8 +391,15 @@
             }
         }
         if (!st.slibs || !Array.isArray(st.slibs.libraries))
-            throw new Error('缺少完整种族库快照');
+            throw new Error('缺少完整物种库快照');
         G.HumanRules.species({ speciesLibraries: st.slibs.libraries });
+        const reserved: unknown = st.slibs.reservedCultures;
+        if (reserved !== undefined && (!Array.isArray(reserved) ||
+            reserved.some((id: unknown) => typeof id !== 'string' || !/^[a-zA-Z0-9_.:-]{1,100}$/.test(id)) ||
+            new Set(reserved).size !== reserved.length)) throw Error('专属文化列表无效');
+        // 资源单价参与世界签名。恢复时仍验证每个字段，不用现行估值重写已保存的价格。
+        if (st.resourceLib !== undefined)
+            st.resourceLib.libraries = G.ResourceRules.validateAll(st.resourceLib.libraries, prices);
         if (st.terrainInput) {
             const input = G.TerrainImport.validateInput(st.terrainInput), grid = gridOf(st);
             if (input.width > grid.W || input.height > grid.H)
@@ -403,7 +413,10 @@
                 throw new Error('世界创作重算设置无效');
             if (c.partial !== undefined && c.partial !== true)
                 throw new Error('世界创作重摇设置无效');
-            if (!st.terrainInput && st.earthReference !== true)
+            if (c.overlayTerrain !== undefined && !(c.overlayTerrain === true && c.partial && st.humanEdit && st.terrainInput && !st.earthReference))
+                throw new Error('原图叠加底稿缺少上传地形或当前编辑稿');
+            // 程序地形经过关联重摇再编辑，历史用旧底稿，当前地图用新底稿，原始地形仍按种子生成。
+            if (!st.terrainInput && st.earthReference !== true && !(c.partial && st.humanEdit))
                 throw new Error('世界创作底稿缺少地形');
         }
         if (st.humanEdit !== undefined) {
@@ -419,15 +432,15 @@
         if (st.rolls !== undefined && st.rolls !== null) {
             if (typeof st.rolls !== 'object' || Array.isArray(st.rolls))
                 throw new Error('专题重摇记录无效');
-            for (const [k, v] of Object.entries(st.rolls) as any[])
-                if (!ROLL_KEYS.includes(k) || !Number.isInteger(v) || v < 0 || v > 9999)
+            for (const [k, v] of Object.entries(st.rolls))
+                if (!ROLL_KEYS.includes(k) || typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > 9999)
                     throw new Error('专题重摇记录无效：' + k);
         }
         if (st.soloRolls !== undefined && st.soloRolls !== null) {
             if (typeof st.soloRolls !== 'object' || Array.isArray(st.soloRolls))
                 throw new Error('单图重摇记录无效');
-            for (const [k, v] of Object.entries(st.soloRolls) as any[])
-                if (!Number.isInteger(v) || v < 0 || v > 9999)
+            for (const [k, v] of Object.entries(st.soloRolls))
+                if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > 9999)
                     throw new Error('单图重摇记录无效：' + k);
         }
         return st;
@@ -435,19 +448,20 @@
     // 专题图单独重摇：t 地形与水系 · c 气候 · s 人文分布 · h 列国历史；soloRolls 记录仅重摇本图的独立版本
     const ROLL_KEYS = ['t', 'c', 's', 'h', 'm'];
     // 能单独重摇的图：地形与水系是整颗星球的底座，重大工程内嵌于列国历史；奇观拥有独立种子（poi）支持单独重摇
-    const SOLO_ROLL_TOPICS = ['plates', 'koppen', 'biome', 'soil', 'agri', 'habit', 'veg', 'sprecip', 'stemp', 'smonsoon', 'scurrent', 'pop', 'species', 'culture', 'language', 'religion', 'province', 'poi'];
-    const rollsOf = (st: any) => { const r: Record<string, number> = {}; for (const k of ROLL_KEYS) {
-        if (k === 'm' && !st?.magic) continue;
-        const v = st && st.rolls && st.rolls[k];
+    const SOLO_ROLL_TOPICS = ['plates', 'geology', 'hazard', 'koppen', 'biome', 'soil', 'agri', 'habit', 'veg', 'sprecip', 'stemp', 'smonsoon', 'scurrent', 'pop', 'species', 'culture', 'language', 'religion', 'province', 'poi'];
+    const isMagicEnabled = (m: unknown): boolean => Boolean(m && (typeof m !== 'object' || (m as { enabled?: boolean }).enabled !== false));
+    const rollsOf = (st: { magic?: unknown; rolls?: Record<string,number> }) => { const r: Record<string, number> = {}; for (const k of ROLL_KEYS) {
+        if (k === 'm' && !isMagicEnabled(st?.magic)) continue;
+        const v = st?.rolls?.[k] ?? 0;
         if (Number.isInteger(v) && v > 0)
             r[k] = v;
     } return r; };
-    const soloRollsOf = (st: any) => { const r: Record<string, number> = {}; for (const k of SOLO_ROLL_TOPICS) {
-        const v = st && st.soloRolls && st.soloRolls[k];
+    const soloRollsOf = (st: { soloRolls?: Record<string,number> }) => { const r: Record<string, number> = {}; for (const k of SOLO_ROLL_TOPICS) {
+        const v = st?.soloRolls?.[k] ?? 0;
         if (Number.isInteger(v) && v > 0)
             r[k] = v;
     } return r; };
-    function randomize(st: any) {
+    function randomize(st: ReturnType<typeof defaults> & { rivers?: unknown; magic?: unknown }) {
         const r = Math.random;
         for (const q of Q)
             st.a[q.id] = q.o[(r() * q.o.length) | 0][0];
@@ -456,15 +470,68 @@
         st.sv = SOIL_V;
         st.cv = CLIMATE_V;
         st.hv = HISTORY_V;
+        st.gv = GEO_V;
         delete st.rivers;
         st.climateCustom = false;
         st.popMode = 'env';
         st.custom = {};
         if (G.MilitarySettings)
             G.MilitarySettings.randomize(st);
-        if (st.magic)
+        if (isMagicEnabled(st.magic))
             G.MagicSettings.randomize(st);
         return st;
+    }
+    // 存档保留所选库，生成、重摇和展示只使用当前世界能出现的物种和产物。
+    function worldLibraries(st: {
+        slibs?: { libraries: PlanetSpecies[]; reservedCultures?: string[] };
+        resourceLib?: { libraries: ResourceItem[] };
+        magic?: unknown;
+    }): { speciesLibraries?: PlanetSpecies[]; resourceLibraries?: ResourceItem[]; reservedCultures?: string[] } {
+        const species = st.slibs?.libraries, items = st.resourceLib?.libraries;
+        const result: { speciesLibraries?: PlanetSpecies[]; resourceLibraries?: ResourceItem[]; reservedCultures?: string[] } = {};
+        const magicOn = Boolean(st.magic && (typeof st.magic !== 'object' || (st.magic as { enabled?: boolean }).enabled !== false));
+        const excluded = new Set<string>();
+        const allowedSpeciesIds = new Set<string>();
+        if (species) {
+            const allowed = magicOn ? species : species.filter(s => !s.magical);
+            if (!magicOn) {
+                for (const s of species) if (s.magical) excluded.add(s.id);
+                for (const s of (G.HumanRules?.SPECIES ?? [])) if (s.magical) excluded.add(s.id);
+            }
+            if (allowed.length !== species.length) {
+                const founder = (s: PlanetSpecies) => s.intelligent && s.spaces.includes('surface');
+                if (!allowed.some(founder)) {
+                    const defaults: PlanetSpecies[] = G.HumanRules.SPECIES;
+                    const first = defaults.find(s => founder(s) && !s.magical && !species.some(t => t.id === s.id));
+                    if (!first) throw Error('请启用一种可在地表生活的非魔法智慧物种，或开启世界魔法');
+                    allowed.unshift(structuredClone(first));
+                }
+            }
+            for (const s of allowed) allowedSpeciesIds.add(s.id);
+            result.speciesLibraries = allowed;
+            const reserved = new Set(st.slibs?.reservedCultures);
+            for (const [culture, owner] of G.HumanRules.exclusiveCultures(species)) {
+                if (excluded.has(owner)) reserved.add(culture);
+            }
+            if (reserved.size) result.reservedCultures = [...reserved];
+        }
+        if (items) {
+            // 资源库只保存原价与亲合度。世界建立时结算一次，切换世界不叠加，也不回写用户库。
+            result.resourceLibraries = magicOn ? items.map(item =>
+                item.magicAffinity ? { ...item, anchorValue: ResourceRules.magicQuote(item) } : item
+            ) : items.flatMap(item => {
+                if (item.magical) return [];
+                const sources = item.sources.filter(source =>
+                    source.mineral !== 'mana' && (!source.species || (!excluded.has(source.species) && (!allowedSpeciesIds.size || allowedSpeciesIds.has(source.species)))));
+                if (!sources.length) return [];
+                if (item.magicAffinity !== undefined) {
+                    const { magicAffinity, ...plain } = item;
+                    return [{ ...plain, sources }];
+                }
+                return [sources.length === item.sources.length ? item : { ...item, sources }];
+            });
+        }
+        return result;
     }
     function toCfg(st: any) {
         const a = st.a, rnd = mulberry(st.seed ^ 0x5bd1e995);
@@ -502,7 +569,7 @@
             tempBias: st.climateCustom ? +st.tempBias : cl[0], moisture: st.climateCustom ? +st.moisture : cl[1],
             lakeFactor: ({ A: 0.45, B: 1, C: 2.2 } as Record<string, number>)[a.lakes || 'B'],
             newWorld: a.newWorld === 'yes' ? true : a.newWorld === 'no' ? false : 'random',
-            rolls: rollsOf(st), soloRolls: soloRollsOf(st), soilV: st.sv >= 1 ? st.sv : 0, climateV: st.cv || 1, histV: st.earthReference === true ? HISTORY_V : st.hv >= 2 ? st.hv : 0,
+            rolls: rollsOf(st), soloRolls: soloRollsOf(st), soilV: st.sv >= 1 ? st.sv : 0, climateV: st.cv || 1, geoV: st.gv >= 2 ? 2 : 1, histV: st.earthReference === true ? HISTORY_V : st.hv >= 2 ? st.hv : 0,
             ...normalizePoi(st.poi)
         };
         if (st.earthReference === true) out.earthReference = true;
@@ -518,30 +585,32 @@
             out.religionSelection = st.rlibs.ids;
             out.customReligions = st.rlibs.custom || [];
         } // 宗教库快照
-        if (st.slibs)
-            out.speciesLibraries = st.slibs.libraries;
+        Object.assign(out, worldLibraries(st));
         if (st.terrainInput)
             out.terrainInput = G.TerrainImport.validateInput(st.terrainInput);
         out.militaryRules = G.Military.validateRules(st.militaryRules);
-        if (st.magic) {
+        if (isMagicEnabled(st.magic)) {
             out.magic = G.MagicSettings.validate(st.magic);
             out.wonderMyth = 'magic';
+        } else if (st.magic !== undefined) {
+            out.magic = false;
         }
         // 自定义数值覆盖（与原版问卷的“自定义”字段一致）
         out.polarArea = { N: cu('north', 'areaPercent'), S: cu('south', 'areaPercent') };
         out.flux = pick(cu('star', 'solarConstantWm2'), out.flux);
         out.radius = pick(cu('radius', 'radiusKm'), out.radius);
         // 网格精度由星球大小决定：每格约 18.5 km（与原版类地星球 2176 格一致），宽度取 544 的整数倍
-        out.creationTerrain = !!(st.creation && st.terrainInput); // 地形来自世界编辑器：水系按程序地形的规则处理小洼（不留断头河）
+        out.creationTerrain = !!(st.creation && st.terrainInput && !st.creation.overlayTerrain); // 地形来自世界编辑器：水系按程序地形的规则处理小洼（不留断头河）
         out.W = st.res || gridFor(out.radius);
         out.H = out.W / 2;
         out.day = pick(cu('day', 'rotationPeriodHours'), out.day);
         out.yearDays = pick(cu('orbit', 'orbitalPeriodDays'), out.yearDays);
         out.tilt = pick(cu('orbit', 'axialTiltDegrees'), out.tilt);
-        if (a.moons !== 'ring') {
+        if (moonCount !== undefined) {
             out.moonCount = moonCount;
-            if (moonCount !== undefined)
-                out.moons = moonCount === 0 ? 'none' : moonCount === 1 ? 'one' : 'many';
+            out.moons = moonCount === 0 ? 'none' : moonCount === 1 ? 'one' : 'many';
+        } else if (a.moons !== 'ring') {
+            out.moonCount = undefined;
         }
         const pc = cu('plates', 'plateCount'), act = cu('plates', 'tectonicActivity');
         if (pc)
@@ -578,24 +647,39 @@
             out.era = out.endYear >= INDUSTRIAL_FROM ? 2 : 1;
             out.ageLabel = ageLabel(out.endYear);
         }
-        if (st.modSnapshot?.length) out.modVisuals = G.ModManifest.pick(G.ModManifest.restore(st.modSnapshot),'map','town');
+        if (st.modSnapshot?.length) {
+            const rules = G.ModManifest.restore(st.modSnapshot);
+            out.modVisuals = G.ModManifest.pick(rules, 'map', 'town', 'scene');
+            // Canonical order keeps the physical cache key independent of manifest field order.
+            const geo: Record<string, string> = G.ModManifest.pick(rules, 'geo');
+            const keys = Object.keys(geo).sort();
+            if (keys.length) out.geoMods = Object.fromEntries(keys.map(key => [key, Number(geo[key]) / 100]));
+        }
         return out;
     }
     function gridFor(radiusKm: number) { const k = Math.round(2 * Math.PI * radiusKm / 18.48 / 544); return 544 * Math.max(2, Math.min(5, k)); }
-    function gridOf(st: any) { const r = st.custom && st.custom.radius && st.custom.radius.on && isFinite(+st.custom.radius.v.radiusKm) ? +st.custom.radius.v.radiusKm : +st.a.radius; const W = st.res || gridFor(r); return { W, H: W / 2, km: 2 * Math.PI * r / W }; }
+    function gridOf(st: { a: { radius: number | string }; res?: number; custom?: { radius?: { on?: boolean; v: { radiusKm: number | string } } } }) { const r = st.custom && st.custom.radius && st.custom.radius.on && isFinite(+st.custom.radius.v.radiusKm) ? +st.custom.radius.v.radiusKm : +st.a.radius; const W = st.res || gridFor(r); return { W, H: W / 2, km: 2 * Math.PI * r / W }; }
     function mulberry(a: number) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
     // 对库快照做稳定摘要；对象键顺序不影响结果，数组顺序仍然有意义。
-    function libraryDigest(st: any) {
+    function libraryDigest(st: {
+        libs?: unknown; rlibs?: unknown; slibs?: unknown; requiresLibraries?: string;
+        modSnapshot?: readonly unknown[]; resourceLib?: unknown; rivers?: readonly unknown[];
+        terrainInput?: unknown; militaryRules?: unknown;
+        creation?: { pack: { hash: string }; rev: number; recomputeAutoHuman?: boolean; partial?: boolean; overlayTerrain?: boolean };
+        humanEdit?: { pack: { hash: string }; rev: number; partial?: boolean };
+    }): string {
         if (!st.libs && !st.rlibs && !st.slibs && st.requiresLibraries)
             return st.requiresLibraries;
-        function stable(value: any): string {
+        function stable(value: unknown): string {
             if (Array.isArray(value))
                 return '[' + value.map(stable).join(',') + ']';
-            if (value && typeof value === 'object')
-                return '{' + Object.keys(value).sort().filter(k => value[k] !== undefined).map(k => JSON.stringify(k) + ':' + stable(value[k])).join(',') + '}';
+            if (value && typeof value === 'object') {
+                const obj = value as Record<string, unknown>;
+                return '{' + Object.keys(obj).sort().filter(k => obj[k] !== undefined).map(k => JSON.stringify(k) + ':' + stable(obj[k])).join(',') + '}';
+            }
             return JSON.stringify(value === undefined ? null : value);
         }
-        const data = stable({ ...(st.modSnapshot?.length ? { modSnapshot: st.modSnapshot } : {}), engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, ...(st.rivers?.length ? { rivers: st.rivers } : {}), terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
+        const data = stable({ ...(st.modSnapshot?.length ? { modSnapshot: st.modSnapshot } : {}), engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, ...(st.resourceLib ? {resourceLib: st.resourceLib} : {}), ...(st.rivers?.length ? { rivers: st.rivers } : {}), terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}), ...(st.creation.overlayTerrain ? { overlayTerrain: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
         let a = 2166136261, b = 2246822519;
         for (let i = 0; i < data.length; i++) {
             const n = data.charCodeAt(i);
@@ -607,7 +691,7 @@
     // URL：#w=<答案串>&s=<种子>&r=<分辨率>&x=<附加>
     // 瓦片缓存键与分享链接分离：个人地球的分享键固定不变，但种子/重摇/编辑一变，
     // 旧像素必须失效，故瓦片键走普通编码（种子 s、重摇 x 段、编辑摘要 h 全在内）。
-    function tileKey(st: any) {
+    function tileKey(st: WorldKeyState) {
         return st.earthReference === true ? 'earth:' + encode({ ...st, earthReference: false }) : encode(st);
     }
     function popRangeBounds(st: { a?: Record<string, string>; popLo?: unknown; popHi?: unknown }): [number, number] {
@@ -619,29 +703,38 @@
         const hi = Number.isFinite(rawHi) ? Math.max(lo, Math.min(range[1], rawHi)) : range[1];
         return [lo, hi];
     }
-    function encode(st: any) {
+    type WorldKeyState = Parameters<typeof libraryDigest>[0] & {
+        a: Record<string, string>; seed: number; res?: number | null;
+        tv: number; sv: number; cv: number; hv: number; gv: number;
+        poi?: Record<string, string>; custom?: Record<string, { on?: boolean; v?: Record<string, unknown> }>;
+        climateCustom?: boolean; tempBias?: number; moisture?: number; popMode?: string; popLo?: number; popHi?: number;
+        rolls?: Record<string, number>; soloRolls?: Record<string, number>; magic?: unknown;
+        codeMount?: { codeKey: string }; earthReference?: boolean;
+    };
+    function encode(st: WorldKeyState): string {
         if (isPersonalEarthSlot(st)) return G.BuiltinEarth.record.key;
         const ans = Q.map(q => q.o.findIndex(o => o[0] === st.a[q.id])).join('');
-        const cj = (Object.entries(st.custom || {}) as [string, { on?: boolean; v?: Record<string, unknown> }][]).filter(([, o]) => o.on).map(([q, o]) => q + ':' + Object.entries(o.v || {}).map(([k, v]) => k + '=' + v).join(',')).join(';');
+        const cj = Object.entries(st.custom || {}).filter(([, o]) => o.on).map(([q, o]) => q + ':' + Object.entries(o.v || {}).map(([k, v]) => k + '=' + v).join(',')).join(';');
         const poiP = normalizePoi(st.poi);
         const poiTag = Object.keys(POI_DEFAULTS).some(k => poiP[k] !== POI_DEFAULTS[k])
             ? 'w' + [poiP['workScale'], poiP['wonderDensity'], poiP['wonderSurvival'], poiP['wonderMyth']].join('-') : '';
         const popTag = st.popMode === 'range' ? (() => { const [lo, hi] = popRangeBounds(st); return `p${lo}-${hi}`; })() : '';
         const x = [cj ? 'u' + encodeURIComponent(cj) : '', popTag, st.climateCustom ? `c${st.tempBias}_${st.moisture}` : '', (r => Object.keys(r).length ? 'g' + ROLL_KEYS.filter(k => k !== 'm' || r['m']).map(k => r[k] || 0).join('-') : '')(rollsOf(st)), (sr => Object.keys(sr).length ? 'm' + Object.entries(sr).map(([k, v]) => k + ':' + v).join(',') : '')(soloRollsOf(st)), poiTag].filter(Boolean).join('~');
-        const q = new URLSearchParams({ w: ans, s: st.seed });
+        const q = new URLSearchParams({ w: ans, s: String(st.seed) });
         if (st.res)
-            q.set('r', st.res);
+            q.set('r', String(st.res));
         if (st.tv >= 2)
             q.set('v', String(st.tv));
         if (st.sv >= 1)
             q.set('o', String(st.sv));
         if (st.cv >= 2)
             q.set('k', String(st.cv));
+        if (st.gv >= 2) q.set('e', String(st.gv));
         if (st.hv >= 2)
             q.set('y', String(st.hv));
         if (x)
             q.set('x', x);
-        if (st.magic)
+        if (isMagicEnabled(st.magic))
             q.set('m', G.MagicSettings.encode(st.magic));
         q.set('h', libraryDigest(st));
         if (st.codeMount) {
@@ -666,6 +759,12 @@
             st.a[Q[i].id] = opt[0];
         }
         st.seed = seed;
+        st.gv = 1;
+        if (q.has('e')) {
+            const gv = Number(q.get('e'));
+            if (!GEO_VERSIONS.includes(gv)) return null;
+            st.gv = gv;
+        }
         st.tv = 1; // 没有 v 参数的链接与存档键来自旧版地形规则
         if (q.has('v')) {
             const v = Number(q.get('v'));
@@ -791,5 +890,5 @@
     // 选项查找：含只为旧存档保留的档位（问卷只显示 q.o）
     function optOf(q: {o:string[][]}, v: string) { return q.o.find((x: string[]) => x[0] === v) || null; }
     // 用旧存档的设置重新打开问卷时，把旧档位换成新问卷里对应的档位（重新推演会生成新世界，原存档不变）
-    G.Config = { isPersonalEarthSlot, validateCodeMount, TERRAIN_V, SOIL_V, CLIMATE_V, HISTORY_V, HISTORY_V_MIN, POI_DEFAULTS, POI_OPTS, normalizePoi, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, tileKey, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
+    G.Config = { isPersonalEarthSlot, validateCodeMount, GEO_V, GEO_VERSIONS, TERRAIN_V, SOIL_V, CLIMATE_V, HISTORY_V, HISTORY_V_MIN, POI_DEFAULTS, POI_OPTS, normalizePoi, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, worldLibraries, toCfg, encode, decode, tileKey, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
 })(window);

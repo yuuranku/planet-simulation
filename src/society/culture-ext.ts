@@ -57,11 +57,11 @@
             titles: { vassal: '公国', colony: '总督区' } },
         steppe: { label: '草原', regnal: 'plain', house: '{s}氏',
             people: { surnames: ['阿史那', '孛儿只斤', '耶律', '完颜', '拓跋', '乞颜', '札剌亦儿', '克烈', '斡亦剌', '挛鞮', '药罗葛', '绰罗斯'], given: ['铁木真', '阿骨打', '阿保机', '冒顿', '也先', '俺答', '脱欢', '忽必烈', '拔都', '窝阔台', '蒙哥', '土门', '室点密', '颉利', '骨力裴罗', '达延'] },
-            ruler: { chief: '首领', city: '伯克', king: '汗', empire: '大汗', nomad: '可汗', republic: '议长', vassal: '汗', colony: '达鲁花赤', rebel: '首领' },
-            gov: { style: 'tribal', minister: '大那颜', org: { clan: '宗王分地与黄金家族', chief: '氏族议事', city: '伯克与商队首领', king: '汗廷与千户', empire: '大汗廷与行省', feudal: '兀鲁思分封', central: '中书省与达鲁花赤', nomad: '库里台大会与万户', republic: '部族议会', theo: '大萨满与汗廷', vassal: '汗帐', colony: '达鲁花赤', rebel: '部众大帐' } },
+            ruler: { chief: '首领', city: '伯克', king: '国王', empire: '皇帝', nomad: '可汗', nomadEmpire: '大汗', republic: '议长', vassal: '领主', colony: '达鲁花赤', rebel: '首领' },
+            gov: { style: 'tribal', minister: '大那颜', org: { clan: '宗王分地与黄金家族', chief: '氏族议事', city: '伯克与商队首领', king: '王廷与千户', empire: '朝廷与行省', feudal: '宗王分封', central: '中书省与达鲁花赤', nomad: '库里台大会与万户', republic: '部族议会', theo: '大萨满与王廷', vassal: '领主府', colony: '达鲁花赤', rebel: '部众大帐' } },
             rebel: { style: 'symbol', fmt: '{sym}部众', symbols: ['青旗', '白旗', '苍狼', '鹰旗', '黑帐', '红缨'] },
             places: { port: ['渡'], fort: ['城', '营', '寨'], pass: ['口', '达坂'] },
-            titles: { vassal: '兀鲁思', colony: '达鲁花赤辖地', nomadEmpire: '大汗国' } },
+            titles: { vassal: '公国', colony: '达鲁花赤辖地', nomadEmpire: '大汗国' } },
         persian: { label: '伊朗', regnal: 'number', house: '{s}王朝',
             people: { surnames: ['阿契美尼德', '安息', '萨珊', '萨法维', '塞尔柱', '伽色尼', '白益', '萨曼', '恺加', '阿夫沙尔'], given: ['居鲁士', '大流士', '薛西斯', '沙普尔', '霍斯劳', '阿尔达希尔', '伊斯迈尔', '阿拔斯', '纳迪尔', '卡瓦德', '巴赫拉姆', '米特拉达梯', '塔赫马斯普', '亚兹德'] },
             ruler: { chief: '族长', city: '总督', king: '沙阿', empire: '万王之王', nomad: '汗', republic: '议长', vassal: '萨特拉普', colony: '总督', rebel: '首领' },
@@ -167,7 +167,7 @@
         latin: { monarchy: ['王国'], duchy: [], empire: ['帝国'], city: ['城邦'], cityRepublic: ['城邦'] },
         romance: { monarchy: ['王国'], duchy: ['公国', '伯国'], empire: ['帝国'], cityRepublic: ['共和国'] },
         slavic: { monarchy: ['王国', '大公国'], duchy: ['公国'], empire: ['沙皇国'] },
-        steppe: { monarchy: ['汗国'], duchy: [], empire: ['大汗国'], nomadic: ['汗国'], chiefdom: ['部'], league: ['部落联盟'] },
+        steppe: { monarchy: ['王国'], duchy: [], empire: ['帝国'], nomadic: ['汗国'], chiefdom: ['部'], league: ['部落联盟'] },
         persian: { monarchy: ['王朝', '沙阿国'], duchy: ['埃米尔国'], empire: ['帝国'] },
         arabic: { monarchy: ['苏丹国'], duchy: ['埃米尔国'], empire: ['帝国'], chiefdom: ['谢赫国'], nomadic: ['部落联盟'], cityRepublic: ['城邦'] },
         indic: { monarchy: ['国'], duchy: [], empire: ['王朝'], chiefdom: ['部'], city: ['国'], cityRepublic: ['国'] },
@@ -213,8 +213,8 @@
         'fantasy-eastern-riverlands': { league: ['商盟'] },
         'fantasy-new-world-arctic': { league: ['诸部会盟'] }
     };
-    const famOfLib = (lib: any) => (lib.x && lib.x.family) || FAMILY_OF[lib.id] || CAT_FAMILY[lib.cat] || 'sinitic';
-    const presetOf = (lib: any) => { const fam = famOfLib(lib); return Object.assign({}, TP_FAM[fam] || {}, TP_LIB[lib.id] || {}); };
+    const famOfLib = (lib?: { id?: string; cat?: string; x?: { family?: string } } | null) => !lib ? 'sinitic' : (lib.x && lib.x.family) || (lib.id ? FAMILY_OF[lib.id] : '') || (lib.cat ? CAT_FAMILY[lib.cat] : '') || 'sinitic';
+    const presetOf = (lib: { id: string; cat?: string; x?: { family?: string } }) => { const fam = famOfLib(lib); return Object.assign({}, TP_FAM[fam] || {}, TP_LIB[lib.id] || {}); };
     const RAW_T: any = {}; // 内置库原始的 t（打补丁之前）；改过的内置库只有没改过的项才换成预设
     const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
     // 给内置库（或改过的内置库）补上后缀预设：用户改过的项原样保留；自定义库（不在内置名单里）不动
@@ -254,7 +254,10 @@
     const PFX = /^(前|后|东|西|南|北|新|大|小)(.+)$/;
     const BARE_DENY = new Set(['新罗', '南诏', '大理', '北山', '中山', '南山', '大宛', '大秦', '大食', '大夏', '大月氏', '小月氏']);
     const BARE_OK = new Set(['凉', '哥特', '沃沮', '濊', '瓯']);
-    let KNOWN: any = null;
+    let KNOWN: Set<string> | null = null;
+    let knownLibsRef: unknown = null;
+    let knownLibsCount = -1;
+    let knownStatesCount = -1;
     function bareName(s: string, extra: any) {
         if (!s || BARE_DENY.has(s))
             return s;
@@ -262,11 +265,17 @@
         if (!m)
             return s;
         const st = m[2];
-        if (!KNOWN) {
+        const libs = G.CULTURE_LIBRARIES || [];
+        let statesTotal = 0;
+        for (const l of libs) statesTotal += (l?.n?.states?.length || 0);
+        if (!KNOWN || knownLibsRef !== libs || knownLibsCount !== libs.length || knownStatesCount !== statesTotal) {
             KNOWN = new Set();
-            for (const l of G.CULTURE_LIBRARIES || [])
+            for (const l of libs)
                 for (const x of (l.n && l.n.states) || [])
                     KNOWN.add(x);
+            knownLibsRef = libs;
+            knownLibsCount = libs.length;
+            knownStatesCount = statesTotal;
         }
         return KNOWN.has(st) || BARE_OK.has(st) || (extra && extra.has(st)) ? st : s;
     }
@@ -307,11 +316,16 @@
         return x;
     }
     // 政体称号补充：神权、附庸、殖民地
-    function extraTitle(lib: any, key: string) { const t = lib && lib.t && lib.t[key] && lib.t[key][0]; if (t)
+    function extraTitle(lib: { t?: Record<string, string[]> }, key: string) { const t = lib && lib.t && lib.t[key] && lib.t[key][0]; if (t)
         return t; const x = ext(lib); return x.titles && x.titles[key] || null; }
     // 人名
     function personName(lib: any, rnd: any, opt: any) {
-        const x = ext(lib), P = x.people, pick = (a: any) => a[Math.floor(rnd() * a.length) % a.length];
+        const x = ext(lib), P = x.people;
+        const pick = (a: any) => {
+            const r = rnd();
+            if (!Array.isArray(a) || !a.length) return '';
+            return a[Math.floor(r * a.length) % a.length];
+        };
         let given = pick(P.given);
         if (x.family === 'sinitic' || x.family === 'korean') {
             given = pick(P.given);
@@ -371,6 +385,328 @@
     const composition = (lib: any) => lib && lib.c && Array.isArray(lib.c.roots) && lib.c.roots.length ? lib.c : autoComposition(lib || {});
     const NUM = ['', '一世', '二世', '三世', '四世', '五世', '六世', '七世', '八世', '九世', '十世', '十一世', '十二世', '十三世', '十四世', '十五世'];
     const TEMPLE = ['太祖', '太宗', '世宗', '高宗', '仁宗', '英宗', '神宗', '哲宗', '孝宗', '光宗', '宁宗', '理宗', '中宗', '睿宗', '玄宗', '肃宗', '代宗', '德宗', '顺宗', '宪宗', '穆宗', '敬宗', '文宗', '武宗', '宣宗', '懿宗', '僖宗', '昭宗', '景宗', '显宗', '成宗', '明宗'];
+    // ---------- 跨文化 × 国内治理制式 区划称谓矩阵 ----------
+    interface ProvinceTermSet {
+        royal: string;
+        major: string;
+        mid: string;
+        minor: string;
+        march: string;
+        holderRole: string;
+        holderFmt: string;
+        directRole: string;
+    }
+    interface FrontierVassalTerm {
+        suffix: string;
+        role: string;
+        label: string;
+    }
+    type TermPatch = Partial<ProvinceTermSet>;
+    const BASE_MODE_TERMS: Record<string, ProvinceTermSet> = {
+        clan: { royal: '王畿', major: '封国', mid: '封国', minor: '采邑', march: '边镇', holderRole: '宗室封君', holderFmt: '{name}氏', directRole: '朝廷直辖' },
+        feudal: { royal: '王领', major: '公爵领', mid: '伯爵领', minor: '男爵领', march: '边伯领', holderRole: '封臣领主', holderFmt: '{name}家族', directRole: '王室直领' },
+        admin: { royal: '京畿', major: '州', mid: '郡', minor: '县', march: '都护府', holderRole: '流官', holderFmt: '{name}府', directRole: '中央直辖' },
+        dual: { royal: '京畿', major: '封国', mid: '郡', minor: '郡', march: '边镇', holderRole: '宗室封君', holderFmt: '{name}氏', directRole: '中央直辖' },
+        military: { royal: '京营', major: '军镇', mid: '军区', minor: '卫所', march: '边镇', holderRole: '镇帅', holderFmt: '{name}氏', directRole: '中枢直领' },
+        merchant: { royal: '主港', major: '商港', mid: '自治市', minor: '商站', march: '海外港', holderRole: '港督', holderFmt: '{name}商团', directRole: '议会直辖' },
+        republic: { royal: '首府区', major: '大区', mid: '行省', minor: '县区', march: '边区', holderRole: '行政长官', holderFmt: '{name}议会', directRole: '议会直辖' },
+        theo: { royal: '圣城', major: '大教区', mid: '教区', minor: '堂区', march: '边教区', holderRole: '主教', holderFmt: '{name}教区', directRole: '教廷直辖' },
+        monarchy: { royal: '王畿', major: '总督区', mid: '省', minor: '郡', march: '边镇', holderRole: '总督', holderFmt: '{name}总督府', directRole: '王室直领' },
+        city: { royal: '主城', major: '盟城', mid: '属邑', minor: '村镇', march: '边寨', holderRole: '执政官', holderFmt: '{name}议会', directRole: '主城直辖' },
+        nomad: { royal: '大汗中帐', major: '兀鲁思', mid: '鄂托克', minor: '牧部', march: '边翼', holderRole: '宗王', holderFmt: '{name}部', directRole: '汗庭直辖' },
+        tribal: { royal: '主部', major: '大盟', mid: '部', minor: '氏族', march: '边部', holderRole: '部酋', holderFmt: '{name}部', directRole: '大酋直辖' },
+        arcane: { royal: '总塔区', major: '高塔区', mid: '秘塔区', minor: '学区', march: '边脉塔区', holderRole: '镇塔法师', holderFmt: '{name}学派', directRole: '议会直辖' },
+        rebel: { royal: '大营', major: '战区', mid: '军区', minor: '分营', march: '前哨', holderRole: '军将', holderFmt: '{name}营', directRole: '帅府直领' }
+    };
+    const PROVINCE_TERMS: Record<string, Record<string, TermPatch>> = {
+        sinitic: {
+            clan: { royal: '王畿', major: '封国', mid: '封国', minor: '采邑', march: '边镇', holderRole: '宗室封君', holderFmt: '{name}氏', directRole: '朝廷直辖' },
+            feudal: { royal: '王畿', major: '侯国', mid: '伯国', minor: '子国', march: '方镇', holderRole: '封爵诸侯', holderFmt: '{name}氏', directRole: '王室直领' },
+            admin: { royal: '京畿', major: '州', mid: '郡', minor: '县', march: '都护府', holderRole: '太守', holderFmt: '{name}府', directRole: '中央直辖' },
+            dual: { royal: '京畿', major: '封国', mid: '郡', minor: '郡', march: '边郡', holderRole: '宗室诸侯', holderFmt: '{name}氏', directRole: '朝廷直辖' },
+            military: { royal: '京营', major: '节度镇', mid: '军府', minor: '卫所', march: '都护府', holderRole: '节度使', holderFmt: '{name}氏', directRole: '中枢直领' },
+            merchant: { royal: '主港府', major: '市舶港', mid: '商市', minor: '镇', march: '海外市舶区', holderRole: '港监', holderFmt: '{name}商帮', directRole: '议会直辖' },
+            monarchy: { royal: '王畿', major: '行台', mid: '府', minor: '县', march: '边镇', holderRole: '刺史', holderFmt: '{name}府', directRole: '王室直领' }
+        },
+        japanese: {
+            clan: { royal: '御料', major: '一门藩', mid: '藩', minor: '支藩', march: '镇守府', holderRole: '一门大名', holderFmt: '{name}氏', directRole: '幕府直领' },
+            feudal: { royal: '天领', major: '国持藩', mid: '大藩', minor: '小藩', march: '镇守领', holderRole: '大名', holderFmt: '{name}氏', directRole: '天领直辖' },
+            admin: { royal: '畿内', major: '道', mid: '国', minor: '郡', march: '镇守府', holderRole: '国司', holderFmt: '{name}国衙', directRole: '朝廷直辖' },
+            dual: { royal: '御料', major: '藩', mid: '天领', minor: '直辖郡', march: '镇守府', holderRole: '大名', holderFmt: '{name}氏', directRole: '幕府直领' },
+            military: { royal: '幕府直领', major: '守护领', mid: '军团领', minor: '砦领', march: '探题府', holderRole: '守护', holderFmt: '{name}氏', directRole: '幕府直领' },
+            merchant: { royal: '自治港', major: '奉行港', mid: '町市', minor: '津', march: '贸易馆', holderRole: '町众', holderFmt: '{name}会所', directRole: '合议直辖' },
+            theo: { royal: '神宫领', major: '本山领', mid: '寺领', minor: '社领', march: '边寺领', holderRole: '座主', holderFmt: '{name}院', directRole: '神宫直辖' }
+        },
+        korean: {
+            clan: { royal: '王畿', major: '宗亲邑', mid: '宗藩邑', minor: '采邑', march: '镇', holderRole: '宗室君', holderFmt: '{name}氏', directRole: '王室直辖' },
+            feudal: { royal: '王领', major: '功臣邑', mid: '食邑', minor: '庄领', march: '边镇', holderRole: '领主', holderFmt: '{name}氏', directRole: '王室直辖' },
+            admin: { royal: '京畿', major: '道', mid: '牧', minor: '郡', march: '都护府', holderRole: '观察使', holderFmt: '{name}监营', directRole: '中央直辖' },
+            dual: { royal: '京畿', major: '宗亲邑', mid: '郡', minor: '县', march: '都护府', holderRole: '宗室君', holderFmt: '{name}氏', directRole: '朝廷直辖' },
+            military: { royal: '京营', major: '节度营', mid: '兵营', minor: '堡', march: '边镇', holderRole: '节度使', holderFmt: '{name}营', directRole: '朝廷直领' }
+        },
+        germanic: {
+            clan: { royal: '王室直领', major: '分封公国', mid: '封领', minor: '支领', march: '边疆伯爵领', holderRole: '王室封君', holderFmt: '{name}家族', directRole: '王室直领' },
+            feudal: { royal: '皇领', major: '公爵领', mid: '伯爵领', minor: '男爵领', march: '边疆伯爵领', holderRole: '领主', holderFmt: '{name}家族', directRole: '皇室直领' },
+            admin: { royal: '皇领', major: '大区', mid: '行政省', minor: '行政区', march: '边省', holderRole: '总督', holderFmt: '{name}总督府', directRole: '帝国直辖' },
+            dual: { royal: '皇领', major: '公爵领', mid: '直辖省', minor: '直辖区', march: '边疆伯爵领', holderRole: '公爵领主', holderFmt: '{name}家族', directRole: '皇室直领' },
+            military: { royal: '王团领', major: '骑士团领', mid: '军区', minor: '堡领', march: '边堡领', holderRole: '骑士团长', holderFmt: '{name}骑士团', directRole: '直辖军区' },
+            merchant: { royal: '自由市', major: '汉萨港', mid: '贸易市', minor: '商站', march: '海外商区', holderRole: '市政官', holderFmt: '{name}商会', directRole: '议会直辖' },
+            theo: { royal: '圣都', major: '大主教领', mid: '主教领', minor: '修院领', march: '骑士边区', holderRole: '主教', holderFmt: '{name}主教座', directRole: '教廷直辖' }
+        },
+        latin: {
+            clan: { royal: '皇室领', major: '亲王领', mid: '宗领', minor: '采邑', march: '边区', holderRole: '亲王', holderFmt: '{name}氏族', directRole: '元老直辖' },
+            feudal: { royal: '王室领', major: '公爵领', mid: '伯爵领', minor: '子爵领', march: '边侯领', holderRole: '领主', holderFmt: '{name}家族', directRole: '王室直领' },
+            admin: { royal: '首府省', major: '管区', mid: '行省', minor: '自治市', march: '边疆行省', holderRole: '总督', holderFmt: '{name}总督府', directRole: '帝国直辖' },
+            dual: { royal: '首府省', major: '亲王领', mid: '行省', minor: '自治市', march: '边疆行省', holderRole: '总督', holderFmt: '{name}氏族', directRole: '中央直辖' },
+            military: { royal: '近卫省', major: '军团行省', mid: '军区', minor: '驻防区', march: '边疆军区', holderRole: '军团长', holderFmt: '{name}军团', directRole: '中枢直领' },
+            merchant: { royal: '主港城', major: '共和商港', mid: '自治城邦', minor: '商馆', march: '海外领', holderRole: '总督', holderFmt: '{name}商会', directRole: '议会直辖' }
+        },
+        romance: {
+            clan: { royal: '王室领', major: '亲王领', mid: '宗族领', minor: '采邑', march: '边区', holderRole: '亲王', holderFmt: '{name}家族', directRole: '王室直领' },
+            feudal: { royal: '王领', major: '公爵领', mid: '伯爵领', minor: '子爵领', march: '边侯领', holderRole: '领主', holderFmt: '{name}家族', directRole: '王室直领' },
+            admin: { royal: '首都省', major: '总管区', mid: '行省', minor: '郡区', march: '边疆省', holderRole: '总督', holderFmt: '{name}省署', directRole: '王室直辖' },
+            dual: { royal: '王领', major: '公爵领', mid: '直辖省', minor: '郡区', march: '边侯领', holderRole: '领主', holderFmt: '{name}家族', directRole: '中央直辖' },
+            merchant: { royal: '主港城', major: '自治港', mid: '城邦区', minor: '商站', march: '海外属地', holderRole: '执政', holderFmt: '{name}商团', directRole: '议会直辖' },
+            military: { royal: '王家军区', major: '骑士领', mid: '军区', minor: '堡区', march: '边疆军区', holderRole: '将军', holderFmt: '{name}团', directRole: '直辖军区' }
+        },
+        slavic: {
+            clan: { royal: '大公直领', major: '分封公国', mid: '公国领', minor: '采邑', march: '哥萨克边区', holderRole: '分封王公', holderFmt: '{name}氏', directRole: '大公直领' },
+            feudal: { royal: '大公领', major: '公国', mid: '波雅尔领', minor: '庄园领', march: '边疆区', holderRole: '波雅尔', holderFmt: '{name}家族', directRole: '大公直领' },
+            admin: { royal: '首都省', major: '总督区', mid: '省', minor: '县', march: '边疆区', holderRole: '总督', holderFmt: '{name}省署', directRole: '中央直辖' },
+            dual: { royal: '大公直领', major: '分封公国', mid: '省', minor: '县', march: '哥萨克边区', holderRole: '分封王公', holderFmt: '{name}氏', directRole: '中央直辖' },
+            military: { royal: '卫戍省', major: '哥萨克营', mid: '军镇', minor: '堡垒区', march: '边疆营', holderRole: '盖特曼', holderFmt: '{name}营', directRole: '大公直领' },
+            merchant: { royal: '主商市', major: '贸易港', mid: '商民公社', minor: '驿镇', march: '河港属区', holderRole: '市长', holderFmt: '{name}商社', directRole: '公社直辖' }
+        },
+        steppe: {
+            clan: { royal: '大汗中帐', major: '兀鲁思', mid: '鄂托克', minor: '牧部', march: '边翼', holderRole: '宗王', holderFmt: '{name}部', directRole: '汗庭直辖' },
+            feudal: { royal: '汗帐', major: '万户领', mid: '千户领', minor: '百户领', march: '边疆万户', holderRole: '那颜', holderFmt: '{name}部', directRole: '汗庭直辖' },
+            admin: { royal: '汗庭', major: '行省', mid: '路', minor: '县', march: '宣慰司', holderRole: '达鲁花赤', holderFmt: '{name}司', directRole: '汗庭直辖' },
+            dual: { royal: '汗庭', major: '兀鲁思', mid: '直辖路', minor: '鄂托克', march: '边翼', holderRole: '宗王', holderFmt: '{name}部', directRole: '汗庭直辖' },
+            military: { royal: '中军帐', major: '左翼', mid: '右翼', minor: '军牧区', march: '远征翼', holderRole: '万户长', holderFmt: '{name}部', directRole: '大汗直领' },
+            nomad: { royal: '大汗中帐', major: '兀鲁思', mid: '鄂托克', minor: '牧部', march: '边翼', holderRole: '那颜', holderFmt: '{name}部', directRole: '汗庭直辖' }
+        },
+        arabic: {
+            clan: { royal: '哈里发直领', major: '大埃米尔领', mid: '埃米尔领', minor: '宗族领', march: '边塞军领', holderRole: '埃米尔', holderFmt: '{name}氏', directRole: '官署直辖' },
+            feudal: { royal: '苏丹直领', major: '大埃米尔领', mid: '埃米尔领', minor: '采邑', march: '边关领', holderRole: '埃米尔', holderFmt: '{name}氏', directRole: '苏丹直领' },
+            admin: { royal: '京省', major: '瓦利行省', mid: '管区', minor: '县区', march: '边疆行省', holderRole: '瓦利总督', holderFmt: '{name}省署', directRole: '哈里发直辖' },
+            dual: { royal: '京省', major: '埃米尔领', mid: '瓦利省', minor: '管区', march: '边塞军领', holderRole: '埃米尔', holderFmt: '{name}氏', directRole: '中央直辖' },
+            military: { royal: '禁卫领', major: '伊克塔军领', mid: '伊克塔领', minor: '军庄', march: '边塞军区', holderRole: '艾米尔将领', holderFmt: '{name}氏', directRole: '苏丹直领' },
+            merchant: { royal: '主商港', major: '海贸港', mid: '贸易市', minor: '商站', march: '属港', holderRole: '港长', holderFmt: '{name}商会', directRole: '议会直辖' },
+            theo: { royal: '圣城', major: '大教法区', mid: '教法区', minor: '清真领', march: '边教区', holderRole: '卡迪', holderFmt: '{name}教区', directRole: '哈里发直辖' }
+        },
+        persian: {
+            clan: { royal: '王畿', major: '宗王领', mid: '藩领', minor: '封邑', march: '马尔兹班边镇', holderRole: '宗室藩王', holderFmt: '{name}氏', directRole: '萨特拉普直辖' },
+            feudal: { royal: '沙阿直领', major: '萨特拉普封领', mid: '藩领', minor: '采邑', march: '边镇', holderRole: '藩王', holderFmt: '{name}氏', directRole: '沙阿直领' },
+            admin: { royal: '宫廷省', major: '萨特拉普省', mid: '省', minor: '区', march: '边省', holderRole: '萨特拉普', holderFmt: '{name}省署', directRole: '王室直辖' },
+            dual: { royal: '王畿', major: '宗王领', mid: '萨特拉普省', minor: '区', march: '马尔兹班边镇', holderRole: '藩王', holderFmt: '{name}氏', directRole: '王室直辖' },
+            military: { royal: '禁军领', major: '伊克塔领', mid: '军镇', minor: '采邑', march: '马尔兹班边区', holderRole: '马尔兹班', holderFmt: '{name}氏', directRole: '沙阿直领' },
+            merchant: { royal: '主港城', major: '商栈城', mid: '港省', minor: '商站', march: '属地', holderRole: '商督', holderFmt: '{name}商团', directRole: '议会直辖' }
+        },
+        indic: {
+            clan: { royal: '王畿', major: '摩诃罗阇领', mid: '宗藩土邦', minor: '萨曼塔领', march: '边藩土邦', holderRole: '土邦主', holderFmt: '{name}氏', directRole: '王室直辖' },
+            feudal: { royal: '王领', major: '摩诃罗阇领', mid: '萨曼塔领', minor: '采邑', march: '边藩土邦', holderRole: '萨曼塔', holderFmt: '{name}氏', directRole: '王室直领' },
+            admin: { royal: '京省', major: '曼荼罗省', mid: '管区', minor: '县', march: '边省', holderRole: '总督', holderFmt: '{name}省署', directRole: '中央直辖' },
+            dual: { royal: '王畿', major: '土邦', mid: '曼荼罗省', minor: '管区', march: '边藩土邦', holderRole: '土邦主', holderFmt: '{name}氏', directRole: '王室直辖' },
+            military: { royal: '王营', major: '曼萨卜辖区', mid: '军区', minor: '贾吉尔领', march: '边镇', holderRole: '曼萨卜达尔', holderFmt: '{name}氏', directRole: '王室直领' },
+            merchant: { royal: '主港邦', major: '贸易港', mid: '商馆市', minor: '属港', march: '海外商邦', holderRole: '港主', holderFmt: '{name}商行', directRole: '议会直辖' }
+        },
+        malay: {
+            clan: { royal: '王港直领', major: '王族属邦', mid: '属邦', minor: '岛领', march: '边岛领', holderRole: '拉惹', holderFmt: '{name}氏', directRole: '王港直辖' },
+            feudal: { royal: '王港', major: '苏丹支领', mid: '酋领', minor: '岛领', march: '边岛领', holderRole: '拿督', holderFmt: '{name}氏', directRole: '王港直领' },
+            admin: { royal: '王港省', major: '岛省', mid: '辖区', minor: '镇', march: '外岛区', holderRole: '总督', holderFmt: '{name}港署', directRole: '王港直辖' },
+            dual: { royal: '王港', major: '属邦', mid: '岛省', minor: '镇', march: '外岛区', holderRole: '拉惹', holderFmt: '{name}氏', directRole: '王港直辖' },
+            military: { royal: '主舰港', major: '舰队港', mid: '驻防区', minor: '哨岛', march: '外堡', holderRole: '海将', holderFmt: '{name}舰队', directRole: '王港直领' },
+            merchant: { royal: '主贸易港', major: '自由港', mid: '商站', minor: '泊港', march: '海外商港', holderRole: '港督', holderFmt: '{name}商会', directRole: '议会直辖' }
+        },
+        celtic: {
+            clan: { royal: '高王领', major: '宗族图阿', mid: '图阿', minor: '氏族领', march: '边领', holderRole: '氏族长', holderFmt: '{name}氏族', directRole: '高王直辖' },
+            feudal: { royal: '高王领', major: '大领地', mid: '氏族领', minor: '堡领', march: '边领', holderRole: '领主', holderFmt: '{name}氏族', directRole: '高王直领' },
+            admin: { royal: '主领', major: '行省', mid: '郡区', minor: '乡', march: '边疆区', holderRole: '总督', holderFmt: '{name}省署', directRole: '中央直辖' },
+            dual: { royal: '高王领', major: '图阿', mid: '郡区', minor: '乡', march: '边领', holderRole: '氏族长', holderFmt: '{name}氏族', directRole: '高王直辖' },
+            military: { royal: '主堡领', major: '战团领', mid: '边堡区', minor: '哨区', march: '边塞', holderRole: '战团长', holderFmt: '{name}氏族', directRole: '高王直领' }
+        },
+        finnic: {
+            clan: { royal: '主部直领', major: '大氏族领', mid: '氏族领', minor: '林领', march: '边地', holderRole: '氏族长', holderFmt: '{name}氏', directRole: '主部直辖' },
+            feudal: { royal: '王领', major: '公领', mid: '长老领', minor: '林堡领', march: '边地', holderRole: '领主', holderFmt: '{name}家族', directRole: '王室直领' },
+            admin: { royal: '首府区', major: '大区', mid: '省', minor: '区', march: '边区', holderRole: '总督', holderFmt: '{name}省署', directRole: '中央直辖' }
+        },
+        arctic: {
+            clan: { royal: '主营直领', major: '大部', mid: '部领', minor: '营地', march: '极边地', holderRole: '部酋', holderFmt: '{name}部', directRole: '主营直辖' },
+            feudal: { royal: '王营', major: '大领地', mid: '猎区', minor: '营地', march: '极边地', holderRole: '领主', holderFmt: '{name}部', directRole: '王营直领' },
+            admin: { royal: '首府区', major: '大区', mid: '辖区', minor: '站', march: '极边区', holderRole: '总督', holderFmt: '{name}署', directRole: '中央直辖' }
+        }
+    };
+    const FRONTIER_VASSAL: Record<string, Record<string, FrontierVassalTerm>> = {
+        sinitic: {
+            admin: { suffix: '都护府', role: '都护', label: '都护府' },
+            military: { suffix: '节度府', role: '节度使', label: '边疆节度府' },
+            feudal: { suffix: '边藩', role: '藩王', label: '边藩国' },
+            clan: { suffix: '藩国', role: '宗室藩王', label: '宗室边藩' },
+            merchant: { suffix: '市舶司', role: '市舶使', label: '海外市舶司' },
+            theo: { suffix: '教区府', role: '大祭司', label: '边疆教区' },
+            arcane: { suffix: '秘塔府', role: '镇塔大法师', label: '边疆秘塔都护府' }
+        },
+        japanese: {
+            admin: { suffix: '镇守府', role: '镇守府将军', label: '镇守府' },
+            military: { suffix: '探题府', role: '探题', label: '边疆探题府' },
+            feudal: { suffix: '边藩', role: '大名', label: '边疆藩领' },
+            clan: { suffix: '支藩', role: '一门大名', label: '宗室边藩' },
+            merchant: { suffix: '贸易馆', role: '奉行', label: '海外贸易馆' },
+            arcane: { suffix: '阴阳寮', role: '阴阳头', label: '边疆阴阳寮' }
+        },
+        korean: {
+            admin: { suffix: '都护府', role: '都护使', label: '都护府' },
+            military: { suffix: '节度营', role: '兵马节度使', label: '边疆节度营' },
+            feudal: { suffix: '边邑', role: '领主', label: '边疆邑' },
+            clan: { suffix: '宗藩', role: '宗室君', label: '宗室边藩' }
+        },
+        germanic: {
+            feudal: { suffix: '边疆伯爵领', role: '边疆伯爵', label: '边疆伯爵领' },
+            clan: { suffix: '边疆伯爵领', role: '边疆伯爵', label: '边疆伯爵领' },
+            admin: { suffix: '总督区', role: '总督', label: '独立总督区' },
+            military: { suffix: '骑士团边区', role: '团长', label: '骑士团边区' },
+            theo: { suffix: '主教边区', role: '主教', label: '边疆主教领' },
+            merchant: { suffix: '海外商区', role: '港督', label: '海外汉萨商区' },
+            arcane: { suffix: '秘塔边区', role: '镇塔法师', label: '边疆秘塔领' }
+        },
+        latin: {
+            admin: { suffix: '总督区', role: '总督', label: '独立总督区' },
+            military: { suffix: '边疆军区', role: '军团长', label: '边疆军区' },
+            feudal: { suffix: '边侯领', role: '边侯', label: '边侯国' },
+            clan: { suffix: '边侯领', role: '亲王', label: '宗室边区' },
+            merchant: { suffix: '海外商馆领', role: '商督', label: '海外商馆领' },
+            theo: { suffix: '边疆教区', role: '主教', label: '边疆教区' },
+            arcane: { suffix: '秘塔行省', role: '大法师', label: '边疆秘塔行省' }
+        },
+        romance: {
+            admin: { suffix: '总督区', role: '总督', label: '独立总督区' },
+            military: { suffix: '边疆军区', role: '将军', label: '边疆军区' },
+            feudal: { suffix: '边侯领', role: '边侯', label: '边侯国' },
+            clan: { suffix: '边领', role: '亲王', label: '宗室边领' },
+            merchant: { suffix: '海外总督领', role: '总督', label: '海外总督领' },
+            theo: { suffix: '边疆教区', role: '主教', label: '边疆教区' }
+        },
+        slavic: {
+            admin: { suffix: '总督区', role: '总督', label: '独立总督区' },
+            military: { suffix: '哥萨克边区', role: '盖特曼', label: '哥萨克边区' },
+            feudal: { suffix: '哥萨克边区', role: '边公', label: '边疆公国' },
+            clan: { suffix: '边疆公国', role: '王公', label: '分封边公国' },
+            merchant: { suffix: '河港属区', role: '市长', label: '边疆商港区' }
+        },
+        steppe: {
+            nomad: { suffix: '兀鲁思', role: '宗王', label: '远征兀鲁思' },
+            clan: { suffix: '兀鲁思', role: '宗王', label: '远征兀鲁思' },
+            feudal: { suffix: '边疆万户', role: '那颜', label: '边疆万户' },
+            military: { suffix: '边翼', role: '万户长', label: '远征边翼' },
+            admin: { suffix: '宣慰司', role: '达鲁花赤', label: '边疆宣慰司' }
+        },
+        arabic: {
+            admin: { suffix: '瓦利总督区', role: '瓦利', label: '独立总督区' },
+            military: { suffix: '伊克塔边领', role: '艾米尔', label: '边疆伊克塔领' },
+            feudal: { suffix: '埃米尔边领', role: '埃米尔', label: '边藩埃米尔领' },
+            clan: { suffix: '埃米尔领', role: '埃米尔', label: '宗室埃米尔领' },
+            merchant: { suffix: '海外商港领', role: '港长', label: '海外商港领' },
+            theo: { suffix: '边疆教区', role: '卡迪', label: '边疆教区' }
+        },
+        persian: {
+            admin: { suffix: '萨特拉普总督区', role: '萨特拉普', label: '萨特拉普总督区' },
+            military: { suffix: '马尔兹班边区', role: '马尔兹班', label: '马尔兹班边区' },
+            feudal: { suffix: '边藩', role: '藩王', label: '边藩王国' },
+            clan: { suffix: '宗王边领', role: '宗室藩王', label: '宗室边领' },
+            merchant: { suffix: '商栈总督区', role: '商督', label: '海外商栈区' }
+        },
+        indic: {
+            admin: { suffix: '曼荼罗总督区', role: '总督', label: '曼荼罗总督区' },
+            military: { suffix: '曼萨卜边区', role: '曼萨卜达尔', label: '曼萨卜边区' },
+            feudal: { suffix: '边藩土邦', role: '土邦主', label: '边藩土邦' },
+            clan: { suffix: '边藩土邦', role: '萨曼塔', label: '边藩土邦' },
+            merchant: { suffix: '海外商邦', role: '港主', label: '海外商邦' }
+        },
+        malay: {
+            admin: { suffix: '外岛总督区', role: '总督', label: '外岛总督区' },
+            merchant: { suffix: '海外商港领', role: '港督', label: '海外商港领' },
+            feudal: { suffix: '边岛属邦', role: '拉惹', label: '边岛属邦' },
+            clan: { suffix: '边岛属邦', role: '拉惹', label: '边岛属邦' }
+        },
+        celtic: {
+            feudal: { suffix: '边领', role: '领主', label: '边疆领' },
+            clan: { suffix: '边疆图阿', role: '氏族长', label: '边疆图阿' },
+            admin: { suffix: '边疆总督区', role: '总督', label: '边疆总督区' }
+        },
+        finnic: {
+            admin: { suffix: '边区总督领', role: '总督', label: '边区总督领' },
+            feudal: { suffix: '边地领', role: '领主', label: '边地领' },
+            clan: { suffix: '边疆氏族领', role: '氏族长', label: '边疆氏族领' }
+        },
+        arctic: {
+            admin: { suffix: '极边总督区', role: '总督', label: '极边总督区' },
+            feudal: { suffix: '极边猎领', role: '领主', label: '极边猎领' },
+            clan: { suffix: '极边部', role: '部酋', label: '极边部' }
+        }
+    };
+    const REGIME_LOCAL_NAMES: Record<string, Record<string, string>> = {
+        sinitic: { zhou: '宗法封国', dual: '郡国并行', county: '编户郡县', exam: '取士文官制', rank: '府兵节镇制', iqta: '军功授税制', elective: '方伯会盟制', king: '早期王权' },
+        japanese: { zhou: '幕藩分国制', dual: '天领藩国制', feudal: '守护大名制', county: '律令国郡制', exam: '公卿官僚制', iqta: '知行采邑制', merchant: '自治港众制', theo: '神宫祭政制' },
+        korean: { zhou: '宗藩分封制', dual: '道郡宗藩制', county: '观察郡县制', exam: '科举两班制', iqta: '科田军役制' },
+        germanic: { feudal: '领主契约制', elective: '选侯帝国', zhou: '王公分封制', dual: '皇领选侯制', merchant: '汉萨商港盟', theo: '主教骑士领', iqta: '骑士采邑制' },
+        latin: { roman: '行省自治市', county: '行省官僚制', elective: '元老共主制', merchant: '海上共和国', theo: '教廷治国' },
+        romance: { feudal: '领主契约制', elective: '诸侯共主制', roman: '行省自治制', merchant: '商港共和国', king: '王权总督制' },
+        slavic: { zhou: '王公分封制', feudal: '波雅尔领主制', elective: '王公推举制', dual: '直领分封制', iqta: '服役封地制', merchant: '商民公社制' },
+        steppe: { khan: '会盟汗庭', camp: '逐水草部盟', zhou: '宗王兀鲁思制', dual: '汗庭兀鲁思制', iqta: '千户军领制', elective: '库里台共主制' },
+        arabic: { diwan: '哈里发官署制', iqta: '伊克塔军领制', zhou: '埃米尔分封制', dual: '官署埃米尔制', theo: '教法共治制', merchant: '海贸港邦制' },
+        persian: { county: '萨特拉普官署制', diwan: '沙阿官署制', iqta: '伊克塔军役制', zhou: '宗王藩镇制', dual: '行省宗王制' },
+        indic: { zhou: '宗藩土邦制', feudal: '萨曼塔领主制', iqta: '曼萨卜军领制', dual: '王畿土邦制', county: '曼荼罗省制' },
+        malay: { merchant: '港市联盟制', zhou: '王族属邦制', feudal: '拉惹分领制', dual: '王港属邦制' },
+        celtic: { zhou: '高王诸部制', feudal: '氏族领主制', dual: '高王氏族制', elective: '诸部推王制' },
+        finnic: { zhou: '氏族分领制', league: '林部同盟' },
+        arctic: { zhou: '猎部宗领制', camp: '逐鹿部盟' }
+    };
+    function provinceTerms(lib: { id?: string; cat?: string; x?: { family?: string; provinceTerms?: Record<string, TermPatch> } } | null | undefined, mode: string, customTerms?: TermPatch | null): ProvinceTermSet {
+        const fam = famOfLib(lib);
+        const base = BASE_MODE_TERMS[mode] || BASE_MODE_TERMS['feudal'];
+        const famPatch = PROVINCE_TERMS[fam]?.[mode] || PROVINCE_TERMS[fam]?.['feudal'] || {};
+        const libPatch = lib?.x?.provinceTerms?.[mode] || {};
+        const out: ProvinceTermSet = { ...base, ...famPatch, ...libPatch };
+        if (customTerms) {
+            for (const key of ['royal', 'major', 'mid', 'minor', 'march', 'holderRole', 'holderFmt', 'directRole'] as const) {
+                const v = customTerms[key];
+                if (typeof v === 'string' && v.trim()) out[key] = v.trim();
+            }
+        }
+        return out;
+    }
+    function formatHolder(terms: ProvinceTermSet | null | undefined, holderName: string | null | undefined): string {
+        if (!holderName) return '';
+        const fmt = terms?.holderFmt || '{name}氏';
+        return fmt.includes('{name}') ? fmt.replace('{name}', holderName) : holderName + fmt;
+    }
+    function frontierVassalTerm(lib: { id?: string; cat?: string; x?: { family?: string } } | null | undefined, charter?: { id?: string; district?: string; style?: string; districtFamily?: string; terms?: { march?: string } } | null): FrontierVassalTerm {
+        const fam = charter?.districtFamily || famOfLib(lib);
+        const id = charter?.id || '';
+        const styleKey = ['mage', 'arcane', 'guild', 'relief'].includes(id)
+            ? 'arcane'
+            : ['rank', 'iqta'].includes(id)
+              ? 'military'
+              : ['merchant', 'city'].includes(id)
+                ? 'merchant'
+                : ['theo', 'temple'].includes(id)
+                  ? 'theo'
+                  : charter?.district === 'nomad'
+                    ? 'nomad'
+                    : charter?.district === 'clan' || id === 'zhou' || id === 'dual'
+                      ? 'clan'
+                      : charter?.district === 'feudal' || id === 'feudal' || id === 'elective'
+                        ? 'feudal'
+                        : 'admin';
+        const names = FRONTIER_VASSAL[fam];
+        const term = names?.[styleKey] || names?.['admin'] || names?.['feudal'] || { suffix: '边区', role: '长官', label: '边疆属地' };
+        const suffix = charter?.terms?.march?.trim();
+        return suffix ? { suffix, label: suffix, role: term.role } : term;
+    }
+    function localizedRegimeName(profileId: string, lib: { id?: string; cat?: string; x?: { family?: string } } | null | undefined): string | null {
+        const fam = famOfLib(lib);
+        return REGIME_LOCAL_NAMES[fam]?.[profileId] || null;
+    }
     applyBuiltin();
-    G.CultureExt = { composition, autoComposition, looseTitles, LOOSE_DEF, LOOSE_FAM, FAMILIES: F, FAMILY_OF, ORG_KEYS, ext, extraTitle, preset, applyBuiltin, bareName, TITLE_PRESET: { family: TP_FAM, lib: TP_LIB }, personName, NUM, TEMPLE, GOV_STYLE: { bureaucratic: '官僚制', feudal: '封建制', tribal: '部族制', mercantile: '商贸型', temple: '神庙型' } };
+    G.CultureExt = { famOfLib, composition, autoComposition, looseTitles, LOOSE_DEF, LOOSE_FAM, FAMILIES: F, FAMILY_OF, ORG_KEYS, ext, extraTitle, preset, applyBuiltin, bareName, TITLE_PRESET: { family: TP_FAM, lib: TP_LIB }, personName, NUM, TEMPLE, GOV_STYLE: { bureaucratic: '官僚制', feudal: '封建制', tribal: '部族制', mercantile: '商贸型', temple: '神庙型' }, PROVINCE_TERMS, FRONTIER_VASSAL, REGIME_LOCAL_NAMES, provinceTerms, formatHolder, frontierVassalTerm, localizedRegimeName };
 })(typeof self !== 'undefined' ? self : this);

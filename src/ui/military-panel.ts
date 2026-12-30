@@ -582,34 +582,62 @@
             : `${log}${result}`;
     }
     // 国家页、月报和战史共用原生 details。按历史隔离请求，避免换档后沿用同编号的旧战报。
-    const reportCache = new WeakMap<any, any>();
-    async function openReport(event: any) {
-        const card = event.target, data = card.dataset;
-        if (!card.open || !data?.reportTime || data.loading) return;
-        const H = G.Timeline?.data, time = Number(data.reportTime), campaignId = data.militaryCampaign;
-        if (!H || String(H.military.historyId) !== data.historyId) return;
-        const body = card.querySelector('.wr-body');
-        data.loading = '1';
+    const reportCache = new WeakMap<object, Map<string, Promise<{ data?: Record<string, unknown> }>>>();
+    async function loadReport(card: EventTarget | null) {
+        if (!card || typeof card !== 'object' || (card as Element).tagName !== 'DETAILS') return;
+        const details = card as HTMLDetailsElement;
+        const data = details.dataset;
+        if (!details.open || !data['reportTime'] || data['loading']) return;
+        const deepH = (G as { DeepMap?: { layer?: { history?: { military?: { historyId?: unknown } } } } }).DeepMap?.layer?.history;
+        const H = deepH && String(deepH.military?.historyId) === data['historyId'] ? deepH : G.Timeline?.data;
+        const time = Number(data['reportTime']), campaignId = data['militaryCampaign'];
+        const historyId = H?.military?.historyId;
+        if (!campaignId || historyId == null || String(historyId) !== data['historyId']) return;
+        const body = details.querySelector('.wr-body');
+        if (!body) return;
+        data['loading'] = '1';
+        body.innerHTML = '<p class="wr-empty">正在读取战报…</p>';
         let reports = reportCache.get(H);
-        if (!reports) reportCache.set(H, reports = new Map<any, any>());
+        if (!reports) reportCache.set(H, reports = new Map<string, Promise<{ data?: Record<string, unknown> }>>());
+        let req = reports.get(campaignId);
         try {
-            if (!reports.has(campaignId)) {
-                if (reports.size >= 80) reports.delete(reports.keys().next().value);
-                const request = G.app.call('historyCampaign', { campaignId, historyId: H.military.historyId });
-                reports.set(campaignId, request);
+            if (!req) {
+                if (reports.size >= 80) {
+                    const oldest = reports.keys().next().value;
+                    if (oldest !== undefined) reports.delete(oldest);
+                }
+                req = G.app.call('historyCampaign', { campaignId, historyId });
+                reports.set(campaignId, req!);
             }
-            const { data: c } = await reports.get(campaignId);
-            if (!card.isConnected || G.Timeline.data !== H) return;
-            const state = atMonth(c, time, { includeEnded: true });
+            const { data: c } = await req!;
+            const liveDeep = (G as { DeepMap?: { layer?: { history?: unknown } } }).DeepMap?.layer?.history;
+            if (!details.isConnected || !details.open || (G.Timeline?.data !== H && liveDeep !== H)) return;
+            const state = c ? atMonth(c, time, { includeEnded: true }) : null;
+            if (!state) {
+                body.innerHTML = '<p class="wr-empty">该战役暂无详细战报记录。</p>';
+                delete data['reportTime'];
+                return;
+            }
             state.time = time;
-            body.innerHTML = reportBody(H, c, state, time, verdict(c, state, data.reportSide || null));
-            delete data.reportTime;
-        } catch (error) {
-            reports.delete(campaignId);
-            body.textContent = '战报读取失败，请收起后重新展开。';
+            body.innerHTML = reportBody(H, c, state, time, verdict(c, state, data['reportSide'] || null));
+            delete data['reportTime'];
+        } catch (_error) {
+            if (reports.get(campaignId) === req) reports.delete(campaignId);
+            if (body.isConnected) body.textContent = '战报读取失败，请收起后重新展开。';
         } finally {
-            delete data.loading;
+            delete data['loading'];
         }
+    }
+    function openReport(event: Event) {
+        void loadReport(event.target);
+    }
+    // 初始已带 open 属性的 <details> 不会触发浏览器 toggle 事件，渲染后主动批量水合加载。
+    function hydrateReports(root?: ParentNode | null) {
+        const host = root || (typeof document !== 'undefined' ? document : null);
+        if (!host || typeof host.querySelectorAll !== 'function') return;
+        host.querySelectorAll('details.wr-card[open][data-report-time]').forEach((card) => {
+            void loadReport(card);
+        });
     }
     if (typeof document !== 'undefined') document.addEventListener('toggle', openReport, true);
     function campaign(H: any, c: any, { open = false, time, perspective }: any = {}) {
@@ -648,7 +676,7 @@
         for (const s of cap)
             byUnit.set(s.unit, (byUnit.get(s.unit) || 0) + s.n);
         const ideas = (q.ideaAdopt || []).filter(([k, _t]: any) => H.ideas[k]?.mil || ['iron', 'feudal', 'gunpowder'].includes(H.ideas[k]?.id)).filter(([, t]: any) => t <= year);
-        const L = q.msys.filter((x: any, i: number) => i === 0 || x[1] !== q.msys[i - 1][1]);
+        const L = q.msys.filter((x: [number, string], i: number) => x[0] <= year && (i === 0 || x[1] !== q.msys[i - 1][1]));
         return `<section class="tf-sec wr-sys"><h4><span>军制</span><small>${esc(S.name)}</small></h4>
       <p class="wr-sysdesc">${esc(S.desc)}</p>
       <div class="wr-syskpi"><div><small>常备兵</small><b>${army ? count(army.total) : '0'}</b></div><div><small>驻地</small><b>${new Set(cap.map((s: any) => s.r)).size}</b></div><div><small>应召</small><b>${esc(S.reserve.map((r: any) => unitName(r[0])).join('、') || '—')}</b></div></div>
@@ -687,5 +715,5 @@
       ${aid ? `<p class="wr-tiny">主力参战 ${rows.length - aid} 场 · 出兵援盟 ${aid} 场（援攻 ${aidAttack}，援守 ${aidDefense}）</p>` : ''}
       ${recent.map(c => campaign(H, c, { time: year, perspective: polityId })).join('') || '<p class="tf-none">截至此月没有战役记录。</p>'}${rows.length > 20 ? '<p class="tf-none">只列最近 20 场；拖动时间轴可查看更早的战报。</p>' : ''}</section>`;
     }
-    G.MilitaryUI = { render, campaign, involves, name, date, dateShort, phaseLabel, atMonth, timelineOf, title, placeName, short, colorOf, msysAt, armyAt, movesAt, siegesOf, garrisonOf, sysName, unitName, SIEGE_OUT, POSTURE };
+    G.MilitaryUI = { render, campaign, hydrateReports, involves, name, date, dateShort, phaseLabel, atMonth, timelineOf, title, placeName, short, colorOf, msysAt, armyAt, movesAt, siegesOf, garrisonOf, sysName, unitName, SIEGE_OUT, POSTURE };
 })(typeof window !== 'undefined' ? window : globalThis);

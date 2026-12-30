@@ -125,7 +125,7 @@ interface Window {
         return result;
     }
     /* Recipe preprocessing: era / culture preset, industrial growth and rail. */
-    function apply(recipe: any, { era = null, culture = null }: { era?: string | null; culture?: any } = {}): any {
+    function apply(recipe: any, { era = null, culture = null }: { era?: string | null; culture?: { culture?: Record<string, unknown>; naming?: unknown; namePool?: unknown } | null } = {}): any {
         const result = structuredClone(recipe);
         if (culture) {
             result.culture = { ...result.culture, ...structuredClone(culture.culture),
@@ -195,8 +195,13 @@ interface Window {
                 decor.push(...[0, 1, 2, 3].map(i => [[-templeW / 2 + 2, h * 0 - h + templeH + 3 + i * 1.6], [templeW / 2 - 2, -h + templeH + 3 + i * 1.6]]));
                 const basilicaH = Math.min(26, w * .32), basilicaL = Math.min(110, h * 1.5);
                 add(rect(w - basilicaH / 2 - 2, h * .1, basilicaH, basilicaL), 'gable', 'basilica', STONE);
-                add(ellipse(w - basilicaH / 2 - 2, h * .1 - basilicaL / 2, basilicaH * .38, basilicaH * .3, 20).filter(([, y]) => y <= h * .1 - basilicaL / 2 + .01)
-                    .concat([[w - basilicaH / 2 - 2 - basilicaH * .38, h * .1 - basilicaL / 2]]), 'flat', 'apse', STONE_DARK);
+                const apseCx = w - basilicaH / 2 - 2, apseCy = h * .1 - basilicaL / 2;
+                const apseRx = basilicaH * .38, apseRy = basilicaH * .3;
+                const apsePts: [number, number][] = Array.from({ length: 11 }, (_, i) => {
+                    const ang = Math.PI + (Math.PI * i) / 10;
+                    return [apseCx + Math.cos(ang) * apseRx, apseCy + Math.sin(ang) * apseRy];
+                });
+                add(apsePts, 'flat', 'apse', STONE_DARK);
                 const porticoL = Math.min(130, h * 1.7);
                 add(rect(-w + 5, h * .05, 8, porticoL), 'flat', 'portico', STONE);
                 decor.push(...colonnade(rect(-w + 5, h * .05, 8, porticoL), Math.max(6, Math.round(porticoL / 6))));

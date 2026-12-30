@@ -59,8 +59,10 @@
             let length = 0;
             for (let i = a + 2; i <= b; i += 2)
                 length += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
-            if (!length)
+            if (!length) {
+                result.push(rising ? next[2 * node] : pts[b], rising ? next[2 * node + 1] : pts[b + 1]);
                 return;
+            }
             const wholeRoad = offsets.length === 2;
             const subdivisions = wholeRoad ? 1 : Math.sqrt(48 * Math.hypot(dx, dy)); // 1/64 cell interpolation error
             let travelled = 0;
@@ -199,13 +201,15 @@
             return null;
         let best: any = null, bestD = limit;
         for (let k = 2; k < road.pts.length; k += 2) {
-            const ax = road.pts[k - 2], ay = road.pts[k - 1], bx = road.pts[k], by = road.pts[k + 1];
+            const ax = road.pts[k - 2], ay = road.pts[k - 1], rawBx = road.pts[k], by = road.pts[k + 1];
             if (y < Math.min(ay, by) - limit || y > Math.max(ay, by) + limit)
                 continue;
-            const shift = Math.round((x - (ax + bx) / 2) / width) * width;
+            const dx = width > 0 ? (rawBx - ax) - Math.round((rawBx - ax) / width) * width : (rawBx - ax);
+            const bx = ax + dx;
+            const shift = width > 0 ? Math.round((x - (ax + bx) / 2) / width) * width : 0;
             if (x < Math.min(ax, bx) + shift - limit || x > Math.max(ax, bx) + shift + limit)
                 continue;
-            const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+            const dy = by - ay, len = dx * dx + dy * dy;
             const t = len ? clampSim(((x - ax - shift) * dx + (y - ay) * dy) / len, 0, 1) : 0;
             const px = ax + shift + dx * t, py = ay + dy * t, distance = Math.hypot(px - x, py - y);
             if (distance <= bestD) {
@@ -250,15 +254,18 @@
         road.pts.splice(hit.segment, 0, snap.x - hit.shift, snap.y);
         return true;
     };
-    CSim.forEachRoadCell = (pts: number[], scale: number, visit: any) => {
+    CSim.forEachRoadCell = (pts: number[], scale: number, visit: any, wrapW?: number) => {
         for (let i = 2; i < pts.length; i += 2) {
-            const ax = pts[i - 2] * scale, ay = pts[i - 1] * scale, bx = pts[i] * scale, by = pts[i + 1] * scale;
+            const ax = pts[i - 2] * scale, ay = pts[i - 1] * scale, rawBx = pts[i] * scale, by = pts[i + 1] * scale;
+            const dx = wrapW && wrapW > 0 ? (rawBx - ax) - Math.round((rawBx - ax) / wrapW) * wrapW : (rawBx - ax);
+            const bx = ax + dx;
             let x = Math.floor(ax), y = Math.floor(ay);
             const endX = Math.floor(bx), endY = Math.floor(by);
-            const dx = bx - ax, dy = by - ay, sx = Math.sign(dx), sy = Math.sign(dy);
+            const dy = by - ay, sx = Math.sign(dx), sy = Math.sign(dy);
             // Walk successive grid crossings, including small provinces along long straight spans.
             visit(x, y);
-            while (x !== endX || y !== endY) {
+            let guard = Math.abs(endX - x) + Math.abs(endY - y) + 4;
+            while ((x !== endX || y !== endY) && guard-- > 0) {
                 const tx = x === endX ? Infinity : (x + (sx > 0 ? 1 : 0) - ax) / dx;
                 const ty = y === endY ? Infinity : (y + (sy > 0 ? 1 : 0) - ay) / dy;
                 if (tx <= ty)
@@ -280,7 +287,7 @@
                 countries.add(h.layers.country[cell]);
             if (h.layers.province[cell] >= 0)
                 provinces.add(h.layers.province[cell]);
-        });
+        }, h.W);
         return { countries: [...countries], provinces: [...provinces] };
     };
     // 附属表只需保存对象，国界和省界需要同时保存格网。
@@ -297,17 +304,23 @@
         return [layer];
     };
     function clearMissingEntityLinks(doc: any, layer: string) {
-        const ref = CSim.COUNTRY_LINKS.find((r: any) => r.layer === layer);
+        const ref = CSim.COUNTRY_LINKS.find((r: { layer: string }) => r.layer === layer);
         if (ref) {
-            const valid = new Set(doc[CSim.TABLE[layer]].map((e: any) => e.id));
+            const valid = new Set(doc[CSim.TABLE[layer]].map((e: { id: number }) => e.id));
             for (const country of doc.countries) {
-                if (country[ref.current] != null && !valid.has(country[ref.current]))
+                const previous = country.liegeOverride ?? country.currentLiege;
+                if (country[ref.current] != null && !valid.has(country[ref.current])) {
                     country[ref.current] = null;
-                if (country[ref.selected] == null || country[ref.selected] === -1 || valid.has(country[ref.selected]))
-                    continue;
-                delete country[ref.selected];
-                if (country.src === 'auto') country.src = 'edited';
-                CSim.touch(doc, 'country');
+                }
+                if (country[ref.selected] != null && country[ref.selected] !== -1 && !valid.has(country[ref.selected])) {
+                    delete country[ref.selected];
+                    if (layer === 'country' && CSim.liegeCycle(doc.countries) != null)
+                        country[ref.selected] = -1;
+                    if (country.src === 'auto') country.src = 'edited';
+                    CSim.touch(doc, 'country');
+                }
+                if (layer === 'country' && previous !== (country.liegeOverride ?? country.currentLiege))
+                    CSim.clearSubject(country);
             }
         }
         if (layer === 'culture') {
@@ -345,8 +358,16 @@
                 }
         }
         clearMissingEntityLinks(doc, layer);
-        CSim.syncHumanCoarse(doc, [layer]);
-        CSim.touch(doc, layer);
+        CSim.syncHumanCoarse(doc, layer === 'country' ? ['country', 'province'] : [layer]);
+        if (!doc[CSim.TABLE[layer]].length && doc.buildMode !== 'authored') {
+            doc.modes[layer] = 'empty';
+            if (layer === 'country' && !doc.provinces.length) doc.modes.province = 'empty';
+            doc.updated = Date.now();
+        } else {
+            CSim.touch(doc, layer);
+            if (layer === 'country' && !doc.provinces.length && doc.buildMode !== 'authored')
+                doc.modes.province = 'empty';
+        }
     };
     // ---------- 检查与补全 ----------
     CSim.check = (doc: any) => {
@@ -364,7 +385,7 @@
         else if (!authored && fineLandN / fineN < 0.02)
             add('warn', `陆地只占 ${(fineLandN / fineN * 100).toFixed(1)}%，文明可能很难兴起。`);
         if (fineLandN > 0) {
-            const count = (k: string) => { const s = new Map<any, number>(), h = CSim.humanView(doc), L = h.layers[k]; for (let i = 0; i < L.length; i++)
+            const count = (k: string) => { const s = new Map<number, number>(), h = CSim.humanView(doc), L = h.layers[k]; for (let i = 0; i < L.length; i++)
                 if (L[i] >= 0 && h.land[i])
                     s.set(L[i], (s.get(L[i]) || 0) + 1); return s; };
             const distribution: any = {};
@@ -428,8 +449,55 @@
             const cycle = CSim.liegeCycle(doc.countries);
             if (cycle != null)
                 add('error','「'+CSim.entity(doc,'country',cycle).name+'」存在循环宗主关系，请将其中一国改为独立。');
-            if (!doc.baseState?.magic?.enabled && doc.countries.some((e: any)=>e.regimeOverride?.startsWith('arcane-')))
-                add('error','有国家选用了魔法政体，请从右侧魔法地貌调整设置。');
+            if (!doc.baseState?.magic?.enabled && doc.countries.some((e: { regimeOverride?: string; institutionOverride?: { base?: string } }) => e.regimeOverride?.startsWith('arcane-') || ['mage', 'guild', 'arcane', 'relief'].includes(e.institutionOverride?.base || '')))
+                add('error','有国家选用了魔法政体或魔法制度，请从右侧魔法地貌开启魔法，或调整该国政体。', (d: { countries: { regimeOverride?: string; institutionOverride?: { base?: string } }[] }) => {
+                    const plain = G.AdminSys?.plainRegime;
+                    for (const e of d.countries) {
+                        if (e.regimeOverride?.startsWith('arcane-')) e.regimeOverride = plain ? plain(e.regimeOverride) : 'monarchy';
+                        if (['mage', 'guild', 'arcane', 'relief'].includes(e.institutionOverride?.base || '')) delete e.institutionOverride;
+                    }
+                    CSim.touch(d, 'country');
+                }, '转为普通政体');
+            // 文明种族与文化专属绑定校验（防止关闭魔法后生成崩溃）
+            if (doc.cultures.length) {
+                const validSpecies = CSim.cultureSpecies(doc);
+                const validSpeciesIds = new Set(validSpecies.map((s: { id: string }) => s.id));
+                const badSpecies = doc.cultures.filter((c: { species?: string }) => !c.species || !validSpeciesIds.has(c.species));
+                if (badSpecies.length)
+                    add('error', `${badSpecies.length} 个文明使用了当前未启用的地表种族：${badSpecies.slice(0, 4).map((c: { name: string }) => c.name).join('、')}。`, validSpecies.length ? (d: { cultures: { species?: string; libraryId?: string; library?: string; src?: string }[] }) => {
+                        const fallbackSpecies = CSim.cultureSpecies(d)[0];
+                        if (!fallbackSpecies) return;
+                        const pool = CSim.cultureLibraries(d, fallbackSpecies.id);
+                        for (const c of d.cultures) {
+                            if (!c.species || !validSpeciesIds.has(c.species)) {
+                                c.species = fallbackSpecies.id;
+                                if (pool.length && (!c.libraryId || !pool.some((l: { id: string }) => l.id === c.libraryId))) {
+                                    c.libraryId = pool[0].id;
+                                    c.library = pool[0].label;
+                                }
+                                if (c.src === 'auto') c.src = 'edited';
+                            }
+                        }
+                        CSim.touch(d, 'culture');
+                    } : null, '改为默认种族');
+                const badCultureLib = doc.cultures.filter((c: { species?: string; libraryId?: string; src?: string }) => {
+                    if (!c.species || !validSpeciesIds.has(c.species) || !c.libraryId) return false;
+                    const pool = CSim.cultureLibraries(doc, c.species, c);
+                    return !pool.some((l: { id: string }) => l.id === c.libraryId);
+                });
+                if (badCultureLib.length)
+                    add('error', `${badCultureLib.length} 个文明的文化与所选种族专属绑定冲突：${badCultureLib.slice(0, 4).map((c: { name: string }) => c.name).join('、')}。`, (d: { cultures: { species?: string; libraryId?: string; library?: string; src?: string }[] }) => {
+                        for (const c of d.cultures) {
+                            const pool = CSim.cultureLibraries(d, c.species, c);
+                            if (pool.length && !pool.some((l: { id: string }) => l.id === c.libraryId)) {
+                                c.libraryId = pool[0].id;
+                                c.library = pool[0].label;
+                                if (c.src === 'auto') c.src = 'edited';
+                            }
+                        }
+                        CSim.touch(d, 'culture');
+                    }, '自动匹配文化');
+            }
             // 改过分布或海岸后，原发源地可能已不在所属区域内；避免推演时悄悄改成自动位置。
             for (const k of ['culture', 'language', 'religion']) {
                 const invalid = doc[CSim.TABLE[k]].filter((e: any) => e.origin && (!CSim.humanView(doc).land[CSim.cellOf(CSim.humanView(doc), e.origin[0] * 2, e.origin[1] * 2)] || CSim.humanAt(doc, k, e.origin[0], e.origin[1]) !== e.id));
@@ -534,19 +602,58 @@
         const wet = doc.cities.filter((c: any) => !land[CSim.cellOf(h, c.x * 2, c.y * 2)]);
         if (!wet.length || !land.some(Boolean))
             return null;
+        const wetIds = new Set(wet.map((c: { id: number }) => c.id));
+        const affected = new Set<number>();
+        for (const p of doc.provinces)
+            if (wetIds.has(p.seat) || wetIds.has(p.autoSeat)) affected.add(p.id);
+        for (const city of wet) {
+            const p0 = CSim.cityAffiliation(doc, city).province;
+            if (p0 >= 0) affected.add(p0);
+        }
+        const snapSeats = () => doc.provinces.filter((p: { id: number }) => affected.has(p.id)).map((p: { id: number; seat: number | null; autoSeat: number | null }) => ({ id: p.id, seat: p.seat, autoSeat: p.autoSeat }));
         const nearest = CSim.nearestCellFinder(W, H, land), before = CSim.snapshotCityMoves(doc, wet);
+        before.seats = snapSeats();
         for (const city of wet) {
             const best = nearest(city.x * 2 - .5, city.y * 2 - .5);
             city.x = (best % W + .5) / 2;
             city.y = (Math.floor(best / W) + .5) / 2;
+            const p1 = CSim.cityAffiliation(doc, city).province;
+            if (p1 >= 0) affected.add(p1);
+        }
+        // 新迁入省份也纳入治所快照与重算，确保撤销可完整还原。
+        before.seats = snapSeats();
+        for (const p of doc.provinces) {
+            if (!affected.has(p.id)) continue;
+            if (p.seat != null && wetIds.has(p.seat)) {
+                const c = doc.cities.find((x: { id: number }) => x.id === p.seat);
+                const a = c && CSim.cityAffiliation(doc, c);
+                if (!a || a.province !== p.id || a.country !== p.country) {
+                    p.seat = null;
+                    CSim.touch(doc, 'province');
+                }
+            }
+            if (p.autoSeat != null && wetIds.has(p.autoSeat)) {
+                const c = doc.cities.find((x: { id: number }) => x.id === p.autoSeat);
+                const a = c && CSim.cityAffiliation(doc, c);
+                if (!a || a.province !== p.id || a.country !== p.country) p.autoSeat = null;
+            }
         }
         CSim.finishCityMoves(doc, wet);
-        return { type: 'cityMove', before, after: CSim.snapshotCityMoves(doc, wet) };
+        if (affected.size && doc._seatScores)
+            CSim.ensureProvinceSeats(doc, affected);
+        const after = CSim.snapshotCityMoves(doc, wet);
+        after.seats = snapSeats();
+        return { type: 'cityMove', before, after };
     };
     // ---------- 存储：底稿 ↔ 二进制包（JSON 头 + 类型化数组） ----------
-    CSim.pack = (doc: any, currentElevation: any, currentLakes: any) => {
+    const maxDraftBytesSim = 256 * 1024 * 1024;
+    CSim.pack = (doc: any, currentElevation?: Float32Array, currentLakes?: Uint8Array) => {
         CSim.brushWeights(doc);
         const arrays: any = [['terrain', doc.terrain], ['coastStrength', doc.coastStrength], ['reliefStrength', doc.reliefStrength]].concat(CSim.LABELS.map((k: string) => ['L_' + k, doc.layers[k]]));
+        validateGeoSim(doc);
+        if (doc.geoEditMeta) {
+            for (const key of geoKeysSim) arrays.push([key, doc[key]]);
+        }
         if (currentElevation) {
             arrays.push(['currentElevation', currentElevation]);
             const lakes = currentLakes || (currentElevation === doc.currentElevation && doc.currentLakes) || (doc.generatedLakes && CSim.outlineLakes(doc, currentElevation));
@@ -558,9 +665,10 @@
             if (doc.generatedLakes)
                 arrays.push(['generatedLakes', doc.generatedLakes]);
         }
-        if (doc.sculptOrigin)
+        const hasSculpt = !!(doc.sculptOrigin && doc.sculptOrigin.some((v: number) => v !== 0));
+        if (hasSculpt)
             arrays.push(['sculptOrigin', doc.sculptOrigin]);
-        if (doc.sculptOrigin && doc.substrateStrength)
+        if (hasSculpt && doc.substrateStrength)
             arrays.push(['substrateStrength', doc.substrateStrength]);
         if (doc.preciseOutline)
             arrays.push(['preciseOutline', doc.preciseOutline]);
@@ -575,9 +683,9 @@
             for (const k of CSim.LABELS)
                 arrays.push(['H_' + k, doc.human.layers[k]]);
         }
-        const meta: any = {};
+        const meta: Record<string, unknown> = {};
         for (const k of Object.keys(doc))
-            if (k !== 'generatedLakes' && k !== 'currentLakes' && k !== 'generatedElevation' && k !== 'currentElevation' && k !== 'sculptOrigin' && k !== 'substrateStrength' && k !== 'terrain' && k !== 'coastStrength' && k !== 'reliefStrength' && k !== 'preciseOutline' && k !== 'preciseHeight' && k !== 'preciseOrigin' && k !== 'fineOutline' && k !== 'layers' && k !== 'human' && k[0] !== '_')
+            if (!Object.hasOwn(geoColumnsSim, k) && k !== 'generatedLakes' && k !== 'currentLakes' && k !== 'generatedElevation' && k !== 'currentElevation' && k !== 'sculptOrigin' && k !== 'substrateStrength' && k !== 'terrain' && k !== 'coastStrength' && k !== 'reliefStrength' && k !== 'preciseOutline' && k !== 'preciseHeight' && k !== 'preciseOrigin' && k !== 'fineOutline' && k !== 'layers' && k !== 'human' && k[0] !== '_')
                 meta[k] = doc[k];
         const head: any = { magic: 'planet-creation', version: CSim.VERSION, meta, arrays: [] };
         let off = 0;
@@ -586,44 +694,96 @@
             off += a.byteLength;
             off = (off + 7) & ~7;
         }
-        const hj = new TextEncoder().encode(JSON.stringify(head)), hl = (hj.length + 8 + 7) & ~7, buf = new Uint8Array(hl + off), dv = new DataView(buf.buffer);
+        const hj = new TextEncoder().encode(JSON.stringify(head)), hl = (hj.length + 15) & ~7;
+        if (hl + off > maxDraftBytesSim) throw Error('创作底稿超过 256 MiB');
+        const buf = new Uint8Array(hl + off), dv = new DataView(buf.buffer);
         dv.setUint32(0, 0x50464331);
         dv.setUint32(4, hj.length);
         buf.set(hj, 8);
         for (const [name, a] of arrays) {
-            const e = head.arrays.find((x: any) => x.name === name);
+            const e = head.arrays.find((x: { name: string }) => x.name === name);
             buf.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), hl + e.off);
         }
         return buf;
     };
+    // 本机草稿和世界包共用一条读取路径，gzip 内层按流量计数，不能信任尾部声明。
+    CSim.unpackAsset = async (blob: Blob, metadataOnly = false) => {
+        const unpack = (bytes: ArrayBuffer) => {
+            const doc = CSim.unpack(bytes, metadataOnly);
+            return metadataOnly ? doc : CSim.validate(doc);
+        };
+        const magic = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+        if (blob.size > maxDraftBytesSim) throw Error('创作底稿超过 256 MiB');
+        if (magic[0] !== 31 || magic[1] !== 139)
+            return unpack(await blob.arrayBuffer());
+        const reader = blob.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+        const chunks: BlobPart[] = [];
+        let length = 0;
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            length += value.byteLength;
+            if (length > maxDraftBytesSim) {
+                await reader.cancel();
+                throw Error('创作底稿解压超过 256 MiB');
+            }
+            chunks.push(value);
+        }
+        return unpack(await new Blob(chunks).arrayBuffer());
+    };
+    function validGridSim(doc: { W: number; H: number }) {
+        return doc && Number.isInteger(doc.W) && Number.isInteger(doc.H) && doc.W === doc.H * 2 && doc.W >= 64 && doc.W <= 2048;
+    }
     CSim.unpack = (bytes: Uint8Array | ArrayBuffer, metadataOnly = false) => {
         const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-        if (dv.getUint32(0) !== 0x50464331)
+        if (buf.length < 8 || buf.length > maxDraftBytesSim || dv.getUint32(0) !== 0x50464331)
             throw new Error('不是世界创作底稿文件');
-        const hl0 = dv.getUint32(4), head = JSON.parse(new TextDecoder().decode(buf.subarray(8, 8 + hl0))), hl = (hl0 + 8 + 7) & ~7;
-        if (head.magic !== 'planet-creation' || head.version > CSim.VERSION)
+        const hl0 = dv.getUint32(4);
+        if (hl0 > buf.length - 8) throw Error('创作底稿文件头不完整');
+        const head = JSON.parse(new TextDecoder().decode(buf.subarray(8, 8 + hl0))), hl = (hl0 + 15) & ~7;
+        if (head?.magic !== 'planet-creation' || head.version !== CSim.VERSION ||
+            !validGridSim(head.meta) || !Array.isArray(head.arrays) || head.arrays.length > 64 ||
+            Object.hasOwn(head.meta, '__proto__') || geoKeysSim.some(k => Object.hasOwn(head.meta, k)))
             throw new Error('创作底稿版本无效');
         if (metadataOnly) return head.meta;
         const doc = Object.assign({}, head.meta, { layers: {} }), T: any = { Float32Array, Int16Array, Int32Array, Int8Array, Uint8Array, Uint16Array };
+        const loaded = new Set<string>();
+        let end = 0;
         for (const e of head.arrays) {
-            const Ty: any = T[e.type];
-            const src = buf.subarray(hl + e.off, hl + e.off + e.len * Ty.BYTES_PER_ELEMENT);
+            if (!e || typeof e.name !== 'string' || typeof e.type !== 'string' ||
+                !Object.hasOwn(T, e.type) || !Number.isSafeInteger(e.off) || !Number.isSafeInteger(e.len) ||
+                e.off < end || e.off % 8 || e.len < 0 || loaded.has(e.name)) throw Error('创作底稿数组布局无效');
+            loaded.add(e.name);
+            const Ty: typeof Int32Array | typeof Float32Array | typeof Uint8Array | typeof Int8Array | typeof Uint16Array | typeof Int16Array = T[e.type];
+            end = e.off + e.len * Ty.BYTES_PER_ELEMENT;
+            if (end > buf.length - hl) throw Error('创作底稿数据不完整');
+            const geo = Object.hasOwn(geoColumnsSim, e.name);
+            if (geo) {
+                const col = e.name as keyof typeof geoColumnsSim;
+                const n = doc.W * doc.H * 4;
+                const limit = col === 'geoWadiAnchors' ? 65536 : col === 'geoWadiMode' ? 32768 :
+                    col.startsWith('geoOre') ? Math.min(12 * n, 262144) : n;
+                if (!doc.geoEditMeta || Ty !== geoColumnsSim[col] || e.len > limit) throw Error('地理底稿列格式或长度无效');
+            }
+            const src = buf.subarray(hl + e.off, hl + end);
             if (src.byteLength !== e.len * Ty.BYTES_PER_ELEMENT)
                 throw new Error('创作底稿数据不完整');
             const a = new Ty(e.len);
             new Uint8Array(a.buffer).set(src);
-            if (e.name === 'generatedLakes' || e.name === 'currentLakes' || e.name === 'generatedElevation' || e.name === 'currentElevation' || e.name === 'sculptOrigin' || e.name === 'substrateStrength' || e.name === 'terrain' || e.name === 'coastStrength' || e.name === 'reliefStrength' || e.name === 'preciseOutline' || e.name === 'preciseHeight' || e.name === 'preciseOrigin' || e.name === 'fineOutline')
+            if (geo || e.name === 'generatedLakes' || e.name === 'currentLakes' || e.name === 'generatedElevation' || e.name === 'currentElevation' || e.name === 'sculptOrigin' || e.name === 'substrateStrength' || e.name === 'terrain' || e.name === 'coastStrength' || e.name === 'reliefStrength' || e.name === 'preciseOutline' || e.name === 'preciseHeight' || e.name === 'preciseOrigin' || e.name === 'fineOutline')
                 doc[e.name] = a;
-            else if (e.name === 'humanLand' || e.name.startsWith('H_')) {
+            else if (e.name === 'humanLand' || e.name.startsWith('H_') && CSim.LABELS.includes(e.name.slice(2))) {
                 const h = doc.human || (doc.human = { W: doc.W * 2, H: doc.H * 2, layers: {} });
                 if (e.name === 'humanLand')
                     h.land = a;
                 else
                     h.layers[e.name.slice(2)] = a;
             }
-            else
+            else if (e.name.startsWith('L_') && CSim.LABELS.includes(e.name.slice(2)))
                 doc.layers[e.name.slice(2)] = a;
+            else throw Error('创作底稿包含未登记的二进制列');
         }
+        validateGeoSim(doc);
         CSim.brushWeights(doc);
         for (const k of CSim.LABELS)
             if (!doc.layers[k])
@@ -634,21 +794,22 @@
         return doc;
     };
     CSim.validate = (doc: any) => {
-        if (!doc || !Number.isInteger(doc.W) || !Number.isInteger(doc.H) || doc.W !== doc.H * 2 || doc.W < 64 || doc.W > 2048)
+        if (!validGridSim(doc))
             throw new Error('创作底稿网格无效');
+        validateGeoSim(doc);
         const N = doc.W * doc.H;
         if (!(doc.terrain instanceof Float32Array) || doc.terrain.length !== N)
             throw new Error('创作底稿地形数据无效');
         for (const [lakes, elev] of [[doc.generatedLakes, doc.generatedElevation], [doc.currentLakes, doc.currentElevation]])
             if (lakes && (!elev || !(lakes instanceof Uint8Array) || lakes.length !== N * 4 || lakes.some((v: any) => v > 1)))
                 throw Error('地形与湖泊掩膜不一致');
-        if (doc.generatedElevation && (!(doc.generatedElevation instanceof Float32Array) || doc.generatedElevation.length !== N * 4 || doc.generatedElevation.some((v: any) => !Number.isFinite(v))))
+        if (doc.generatedElevation && (!(doc.generatedElevation instanceof Float32Array) || doc.generatedElevation.length !== N * 4 || doc.generatedElevation.some((v: number) => !Number.isFinite(v))))
             throw Error('自动地形物理高程无效');
         if (doc.substrateStrength && (!(doc.substrateStrength instanceof Uint8Array) || doc.substrateStrength.length !== N))
             throw new Error('地形基底纹理数据无效');
-        if (doc.sculptOrigin && (!(doc.sculptOrigin instanceof Float32Array) || doc.sculptOrigin.length !== N || doc.sculptOrigin.some((v: any) => !Number.isFinite(v))))
+        if (doc.sculptOrigin && (!(doc.sculptOrigin instanceof Float32Array) || doc.sculptOrigin.length !== N || doc.sculptOrigin.some((v: number) => !Number.isFinite(v))))
             throw new Error('新地形的塑形基准数据无效');
-        if (doc.currentElevation && (!(doc.currentElevation instanceof Float32Array) || doc.currentElevation.length !== N * 4 || doc.currentElevation.some((v: any) => !Number.isFinite(v))))
+        if (doc.currentElevation && (!(doc.currentElevation instanceof Float32Array) || doc.currentElevation.length !== N * 4 || doc.currentElevation.some((v: number) => !Number.isFinite(v))))
             throw new Error('当前世界的完整高程数据无效');
         if (doc.preciseOutline && (!(doc.preciseOutline instanceof Uint8Array) || doc.preciseOutline.length !== N || doc.preciseOutline.some((v: any) => v > 3)))
             throw new Error('精细海陆数据无效');
@@ -672,12 +833,19 @@
         for (const language of doc.languages)
             if (language.culture != null && !CSim.entity(doc, 'culture', language.culture))
                 throw new Error('语言关联的文明不存在');
+        for (const c of doc.countries) {
+            if (c.vassalKindOverride != null && !CSim.SUBJECT_KINDS.includes(c.vassalKindOverride))
+                throw new Error('附庸类型无效，请重新选择');
+            if (c.electorOverride != null && typeof c.electorOverride !== 'boolean')
+                throw new Error('选侯设置无效，请重新选择');
+        }
         if (doc.rivers !== undefined && G.Config?.validateRivers)
             doc.rivers = G.Config.validateRivers(doc.rivers);
         if (doc.rivers && G.Hydro)
             doc.rivers = G.Hydro.uniqueRiverEdits(doc.rivers);
+        const maxAbsX = Math.max(1024, doc.W * 4);
         const validCoords = (pts: any) => Array.isArray(pts) && pts.length >= 4 && pts.length % 2 === 0 &&
-            pts.every((v: any, i: number) => Number.isFinite(v) && (i % 2 ? v >= 0 && v < doc.H : Number.isSafeInteger(Math.floor(v * 2))));
+            pts.every((v: any, i: number) => Number.isFinite(v) && (i % 2 ? v >= 0 && v < doc.H : Math.abs(v) <= maxAbsX && Number.isSafeInteger(Math.floor(v * 2))));
         for (const road of doc.roads) {
             if (!validCoords(road.pts))
                 throw new Error('路线坐标无效');
@@ -703,6 +871,7 @@
         // 地形发生变化时，旧世界自动导入的人文数据是派生结果，必须重新推演；玩家亲自设置的图层仍作为约束。
         const set = (k: string) => opt.selected ? opt.selected.has(k) : opt.current || (doc.modes[k] && doc.modes[k] !== 'empty' && !(opt.recomputeAutoHuman && doc.modes[k] === 'auto'));
         const out: any = { version: CSim.VERSION, W: doc.W, H: doc.H, seed: doc.seed, modes: Object.assign({}, doc.modes), layers: {} };
+        Object.assign(out, geoInputSim(doc));
         // 手绘河流（全图比例坐标）：随“当前地图”一起交给推演，水系按它重算
         if (opt.current)
             out.riverEdits = JSON.parse(JSON.stringify(doc.rivers || []));

@@ -15,8 +15,8 @@
         // 曲线河（1.6.4）每段可定宽度：第一段与旧版一样只补不减；之后设了宽度的段在段首补泉水变宽，或让多出的水渗入地下变窄；“自动”段随汇入的水量自然变化
         const RIVER_Q = [1.6, 6, 30, 120];
         const riverWidthsByCell = new Map<any, any>(), riverEditsByCell = new Map<any, any>(), riverVertexWidths = new Map<any, any>(), nativeRiverWidths = new Map<any, any>();
-        const flowBeforeDraw: any = edits ? new Map<any, any>() : null;
-        const shiftFlow = (from: number, delta: number) => {
+        const flowBeforeDraw = new Map<number, number>();
+        const shiftFlow = (from: number, delta: number): void => {
             for (let c = from, n = 0; c >= 0 && n < NHyd; c = down[c], n++) {
                 if (cut?.has(c))
                     break;
@@ -24,6 +24,8 @@
                 if (!flowBeforeDraw.has(c)) flowBeforeDraw.set(c, before);
                 qHyd[c] = after;
                 // 泉源全年补水。渗漏按各季流量等比例扣除，四季平均始终等于年流量。
+                // 人工补泉只稀释融雪占比，渗漏与各季径流使用相同的剩余比例。
+                if (delta < 0) qSnowHyd[c] = before > 0 ? qSnowHyd[c] * after / before : 0;
                 for (const season of qs) season[c] = delta >= 0 ? season[c] + delta : before > 0 ? season[c] * after / before : 0;
                 if (oceanHyd[c])
                     break;

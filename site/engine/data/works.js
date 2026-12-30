@@ -25,7 +25,7 @@
             years: [18, 55], labor: 'huge', maxSegs: 4, extendable: true,
             effect: { carry: 0.12, flood: 0.12, drought: 0.18, speed: 0.58, border: 0, coast: 0, unrestBuild: 0.11, breachRisk: 0.08 },
             suffix: '运河',
-            desc: '贯通两大流域的宏伟人工水道，沟通南北漕运与政令。',
+            desc: '贯通两大流域的人工水道，南北漕粮与政令皆赖以通达。',
             prestige: 95
         },
         {
@@ -35,7 +35,7 @@
             years: [10, 28], labor: 'huge', maxSegs: 1, extendable: false,
             effect: { carry: 0.10, flood: 0, drought: 0, speed: 0.42, border: 0, coast: 0, unrestBuild: 0.06, breachRisk: 0.03 },
             suffix: '地峡运河',
-            desc: '凿穿狭窄陆桥连接两大洋海，彻底改写全球远洋航线格局。',
+            desc: '凿穿狭窄地峡，沟通两片大洋，远洋船只从此免去绕行大陆的万里航程。',
             prestige: 98
         },
         {
@@ -45,7 +45,7 @@
             years: [10, 30], labor: 'medium', maxSegs: 2, extendable: true,
             effect: { carry: 0.22, flood: 0.18, drought: 0.42, speed: 1, border: 0, coast: 0, unrestBuild: 0.03, breachRisk: 0.10 },
             suffix: '灌区',
-            desc: '引大河之水漫灌旱地平原，化干涸河谷为千里天府粮仓。',
+            desc: '开渠引大河之水灌溉旱原，干涸的河谷平野由此化为千里粮仓。',
             prestige: 76
         },
         {
@@ -55,7 +55,7 @@
             years: [15, 45], labor: 'medium', maxSegs: 2, extendable: true,
             effect: { carry: 0.18, flood: 0, drought: 0.46, speed: 1, border: 0, coast: 0, unrestBuild: 0.02, breachRisk: 0.02 },
             suffix: '坎儿井',
-            desc: '自山前冲积扇掘暗渠引雪水潜行数十里，免于烈日蒸发，在荒漠中养活繁华绿洲。',
+            desc: '自山前冲积扇掘竖井、连暗渠，引雪水在地下潜行数十里，免受烈日蒸发，在荒漠中养活繁盛的绿洲。',
             prestige: 72
         },
         {
@@ -65,7 +65,7 @@
             years: [12, 35], labor: 'large', maxSegs: 3, extendable: true,
             effect: { carry: 0.14, flood: 0.50, drought: 0.06, speed: 0.94, border: 0, coast: 0, unrestBuild: 0.06, breachRisk: 0.28 },
             suffix: '河堤',
-            desc: '沿下游巨川两岸绵延筑起的千里夯土石堤，束水归槽以护两岸百万生灵，唯乱世失修则决口为患。',
+            desc: '沿大河下游两岸绵延千里的夯土石堤，束水归槽，护住两岸百万生民；一旦乱世失修，便易决口成灾。',
             prestige: 78
         },
         {
@@ -75,7 +75,7 @@
             years: [15, 40], labor: 'large', maxSegs: 2, extendable: true,
             effect: { carry: 0.12, flood: 0.42, drought: 0, speed: 0.96, border: 0, coast: 0.12, unrestBuild: 0.05, breachRisk: 0.20 },
             suffix: '海堤',
-            desc: '以巨石铁榫沿低平海岸筑成的捍海大堤，抵御飓风狂潮侵蚀良田盐场。',
+            desc: '以巨石铁榫沿低平海岸砌成的捍海长堤，挡住风暴大潮，护卫堤内良田与盐场。',
             prestige: 75
         },
         {
@@ -85,7 +85,7 @@
             years: [20, 60], labor: 'medium', maxSegs: 2, extendable: true,
             effect: { carry: 0.24, flood: 0.25, drought: 0.10, speed: 1, border: 0, coast: 0.08, unrestBuild: 0.03, breachRisk: 0.22 },
             suffix: '圩田',
-            desc: '向浅海与潮滩筑堤排卤、围垦出纵横方正的肥沃低地农田。',
+            desc: '在浅海与潮滩上筑堤排水、洗去盐卤，围出阡陌方正的肥沃低田。',
             prestige: 77
         },
         {
@@ -95,7 +95,7 @@
             years: [10, 28], labor: 'large', maxSegs: 1, extendable: false,
             effect: { carry: 0.15, flood: 0.45, drought: 0.32, speed: 1, border: 0, coast: 0, unrestBuild: 0.05, breachRisk: 0.26 },
             suffix: '大坝',
-            desc: '锁住峡谷奔流的巨型石筑拦河大坝，兼司蓄水抗旱与削峰防洪，一旦溃决则下游尽为泽国。',
+            desc: '横截峡谷急流的巨型石坝，蓄水以抗旱，削峰以防洪；一旦溃决，下游尽成泽国。',
             prestige: 80
         },
         {
@@ -105,7 +105,7 @@
             years: [8, 22], labor: 'small', maxSegs: 1, extendable: false,
             effect: { carry: 0.10, flood: 0, drought: 0.25, speed: 1, border: 0, coast: 0, unrestBuild: 0.02, breachRisk: 0.04 },
             suffix: '渡槽',
-            desc: '跨越河谷的连拱石砌渡槽，将数里外山泉源源送入城内浴场、宫苑与民井。',
+            desc: '跨越河谷的连拱石砌渡槽，把数里外的山泉源源送入城中浴场、宫苑与民井。',
             prestige: 70
         },
 
@@ -117,7 +117,7 @@
             years: [10, 32], labor: 'large', maxSegs: 4, extendable: true,
             effect: { carry: 0.06, flood: 0, drought: 0.08, speed: 0.72, border: 0, coast: 0, unrestBuild: 0.07, breachRisk: 0 },
             suffix: '驰道',
-            desc: '以碎石夯土与条石铺就的宽阔帝国干道，车轨划一、驿站密布，令诏书与兵马旬日达于边陲。',
+            desc: '以碎石夯实路基、条石铺面的宽阔官道，车轨划一，驿站相望，诏令与兵马旬日之间可达边陲。',
             prestige: 84
         },
         {
@@ -127,7 +127,7 @@
             years: [10, 26], labor: 'medium', maxSegs: 2, extendable: true,
             effect: { carry: 0.05, flood: 0, drought: 0, speed: 0.65, border: 0, coast: 0, unrestBuild: 0.05, breachRisk: 0.05 },
             suffix: '栈道',
-            desc: '凿壁架木、悬于万仞峡谷之上的惊险通途，打破崇山阻隔，将山外险省纳入王化。',
+            desc: '在万仞峭壁上凿孔架木、悬空而行的险道，穿越崇山阻隔，把山后偏远之地纳入治下。',
             prestige: 76
         },
         {
@@ -137,7 +137,7 @@
             years: [6, 18], labor: 'large', maxSegs: 1, extendable: false,
             effect: { carry: 0.14, flood: 0, drought: 0.12, speed: 0.38, border: 0, coast: 0, unrestBuild: 0.03, breachRisk: 0 },
             suffix: '铁路',
-            desc: '蒸汽机车在沿线城站间往返，将工场货物和旅客送往邻城。',
+            desc: '蒸汽机车往返于沿线城站之间，把工场货物与旅客送往邻城。',
             prestige: 92
         },
         {
@@ -147,7 +147,7 @@
             years: [8, 22], labor: 'medium', maxSegs: 1, extendable: false,
             effect: { carry: 0.08, flood: 0.10, drought: 0, speed: 0.78, border: 0.12, coast: 0, unrestBuild: 0.03, breachRisk: 0.08 },
             suffix: '堤道',
-            desc: '以木桩与块石填湖而筑的笔直通岛长堤，设活动木桥以兼顾通航与守城。',
+            desc: '以木桩与块石填湖筑成的笔直长堤，连通湖畔城池与对岸，中设活动木桥，既便行船，又利守城。',
             prestige: 74
         },
         {
@@ -157,7 +157,7 @@
             years: [10, 26], labor: 'medium', maxSegs: 1, extendable: false,
             effect: { carry: 0.09, flood: 0.15, drought: 0, speed: 0.88, border: 0, coast: 0.20, unrestBuild: 0.02, breachRisk: 0.06 },
             suffix: '防波堤',
-            desc: '伸入外海的巨石人工长堤，硬生生在风浪险恶的直岸造出一座可泊百舰的深水良港。',
+            desc: '伸入外海的巨石长堤，在风浪险恶的平直海岸上围出一座可泊百船的深水良港。',
             prestige: 73
         },
         {
@@ -167,7 +167,7 @@
             years: [6, 18], labor: 'small', maxSegs: 1, extendable: false,
             effect: { carry: 0.04, flood: 0, drought: 0, speed: 0.78, border: 0, coast: 0, unrestBuild: 0.01, breachRisk: 0.06 },
             suffix: '大桥',
-            desc: '凌波飞架大河主干道的多孔石拱或铁索长桥，终结了千百年摆渡受风浪阻隔之苦。',
+            desc: '横跨大河主流的多孔石拱桥或铁索长桥，两岸往来从此不再受摆渡与风浪之阻。',
             prestige: 71
         },
         {
@@ -177,7 +177,7 @@
             years: [12, 30], labor: 'medium', maxSegs: 1, extendable: false,
             effect: { carry: 0.04, flood: 0, drought: 0, speed: 0.62, border: 0, coast: 0, unrestBuild: 0.03, breachRisk: 0.03 },
             suffix: '隧道',
-            desc: '以铁凿火烧或黑火药硬生生贯通狭窄山岭的地下通道，变天堑绝岭为坦途。',
+            desc: '以铁凿火烧或黑火药凿通山岭的地下通道，昔日难越的山梁从此化为坦途。',
             prestige: 74
         },
 
@@ -189,7 +189,7 @@
             years: [20, 65], labor: 'huge', maxSegs: 5, extendable: true,
             effect: { carry: 0, flood: 0, drought: 0, speed: 0.92, border: 0.50, coast: 0, unrestBuild: 0.12, breachRisk: 0 },
             suffix: '长城',
-            desc: '因山就势、绵延千里的砖石夯土巨墙与雄关阵列，将农耕疆域与草原铁骑隔为两个世界。',
+            desc: '因山就势、绵延千里的砖石夯土长墙与座座雄关，把农耕之地与草原骑兵隔在两侧。',
             prestige: 98
         },
         {
@@ -199,7 +199,7 @@
             years: [6, 18], labor: 'small', maxSegs: 4, extendable: true,
             effect: { carry: 0, flood: 0, drought: 0, speed: 0.95, border: 0.26, coast: 0, unrestBuild: 0.02, breachRisk: 0 },
             suffix: '烽火台',
-            desc: '每隔十里筑于高岗的孤烟烽火台链，昼燃狼烟、夜举烽火，数个时辰即可将敌情传至数千里外军府。',
+            desc: '每隔十里筑于高岗之上的烽火台，连成一线，昼燃狼烟，夜举烽火，数个时辰内便能把敌情传到数千里外的军府。',
             prestige: 68
         },
         {
@@ -209,7 +209,7 @@
             years: [10, 26], labor: 'medium', maxSegs: 3, extendable: true,
             effect: { carry: 0, flood: 0, drought: 0, speed: 0.96, border: 0, coast: 0.42, unrestBuild: 0.04, breachRisk: 0 },
             suffix: '海防线',
-            desc: '沿多事海岸星罗排布的卫所堡垒与岸防炮台链，扼守海湾岛口，抵御跨海劫掠与舰队登陆。',
+            desc: '沿多事海岸依次排布的卫所堡垒与岸防炮台，扼守湾口与岛隘，抵御跨海劫掠与舰队登陆。',
             prestige: 75
         },
 
@@ -221,7 +221,7 @@
             years: [25, 80], labor: 'medium', maxSegs: 2, extendable: true,
             effect: { carry: 0.20, flood: 0.12, drought: 0.15, speed: 1, border: 0, coast: 0, unrestBuild: 0.01, breachRisk: 0 },
             suffix: '梯田',
-            desc: '世代山民依等高线层层削坡筑埂而成的壮丽田海，蓄水保土，几乎不随王朝兴亡而湮灭。',
+            desc: '山民世代顺等高线削坡筑埂，层层叠叠铺满山坡的田地。梯田蓄水保土，几乎不随王朝兴亡而荒废。',
             prestige: 79
         },
         {
@@ -231,7 +231,7 @@
             years: [14, 36], labor: 'medium', maxSegs: 2, extendable: false,
             effect: { carry: 0.22, flood: 0.22, drought: 0, speed: 0.90, border: 0, coast: 0, unrestBuild: 0.04, breachRisk: 0.12 },
             suffix: '垦区',
-            desc: '深挖排涝主渠并修筑涵闸，将瘴疠丛生的荒凉大泽化为京畿近旁的高产沃土。',
+            desc: '深挖排涝干渠，修筑涵闸，把瘴疠丛生的荒凉大泽改造成京畿近旁的高产良田。',
             prestige: 72
         },
         {
@@ -241,7 +241,7 @@
             years: [10, 28], labor: 'medium', maxSegs: 2, extendable: true,
             effect: { carry: 0.16, flood: 0, drought: 0.20, speed: 0.95, border: 0.18, coast: 0, unrestBuild: 0.03, breachRisk: 0 },
             suffix: '屯田区',
-            desc: '寓兵于农、引渠垦荒的边塞军屯基地，就地筹粮以供长城与雄关长期驻守，免去万里转饷之苦。',
+            desc: '寓兵于农、引渠垦荒的边塞军屯，就地产粮，供长城与雄关长年驻守，免去万里转运粮饷之劳。',
             prestige: 74
         }
     ];
@@ -321,10 +321,10 @@
     }
     // 魔法设施依附在真实工程段上，沿用该段的建设、失修和复建记录。
     const MAGIC = {
-        canal: { name: '灵脉运河', desc: '水道引入灵脉，为沿线的水车和提灌井供能，提高土地承载力。' },
-        gate: { name: '传送阵网络', desc: '沿线驿站接力传送旅客与公文，缩短这一段路上的通行时间。' },
-        weather: { name: '天候结界', desc: '利用水利和农垦设施调蓄雨水，在受益区减轻旱涝损失。' },
-        seal: { name: '封魔长墙', desc: '边墙符印守护沿线聚落。完好时，负魔潮对粮食产能的冲击减半。' }
+        canal: { name: '灵脉运河', desc: '水道引入灵脉，驱动沿线水车与提灌井，提高土地承载力。' },
+        gate: { name: '传送阵网络', desc: '沿线驿站以传送阵接力递送旅客与公文，缩短这一段路程的通行时间。' },
+        weather: { name: '天候结界', desc: '借水利与农垦设施调蓄雨水，减轻受益区的旱涝损失。' },
+        seal: { name: '封魔长墙', desc: '边墙上的符印守护沿线聚落；墙体完好时，负魔潮对粮食产能的冲击减半。' }
     };
     function baseEffect(proto, seg) {
         const ef = proto.effect;

@@ -1,6 +1,6 @@
   // 星球推演 · 城市生成器源码/src/rural.js
   var COVER: Record<string, number> = { none: 0, field: 1, meadow: 2, forest: 3, garden: 4, marsh: 5, rock: 6, terrace: 7, barren: 8, strand: 9 };
-  function rasterPoly(M: any, bn: number, bc: number, half: number, poly: any, v: number): void {
+  function rasterPoly(M: Uint8Array, bn: number, bc: number, half: number, poly: ArrayLike<number>, v: number): void {
     let y0 = Infinity, y1 = -Infinity;
     for (let i = 1; i < poly.length; i += 2) {
       y0 = Math.min(y0, poly[i]);
@@ -100,10 +100,38 @@
       tryJoin(track[i - 2], track[i - 1], track[i], track[i + 1], 2.6, true);
     return best;
   }
-  function plotOccupancy(blocks: any[]): any {
-    const grid = new Grid(96), stamp: any[] = [], near: any[] = [], occupied: any[] = [];
+  const ruralTrackClearance = 2.6 / 2 + .01; // 路面半宽，加上坐标存入 Float32Array 的余量。
+  // 小路按村心到大路的顺序存放。从接入点向村心走，圆形路头碰到第一处院界时停下。
+  function hamletApproach(track: number[], plots: { pq: number[] }[]): number[] | null {
+    for (let i = track.length - 2; i >= 2; i -= 2) {
+      const x = track[i], y = track[i + 1], dx = track[i - 2] - x, dy = track[i - 1] - y;
+      const clear = (t: number) => plots.every(({pq}) => distPolySeg(pq, x, y, x + t * dx, y + t * dy) >= ruralTrackClearance);
+      if (clear(1)) continue;
+      let lo = 0, hi = 1;
+      for (let j = 0; j < 12; j++) {
+        const t = (lo + hi) / 2;
+        if (clear(t)) lo = t;
+        else hi = t;
+      }
+      if (Math.hypot(dx, dy) * lo < .1) return i + 2 < track.length ? track.slice(i) : null;
+      return [x + lo * dx, y + lo * dy, ...track.slice(i)];
+    }
+    return track;
+  }
+  // 距离场在放置农庄前生成。已建农庄的新小路要直接按线段和路宽检查。
+  function farmClearOfTracks(poly: number[], tracks: number[][], start: number): boolean {
+    for (let j = start; j < tracks.length; j++) {
+      const pts = tracks[j];
+      for (let k = 2; k < pts.length; k += 2) {
+        if (distPolySeg(poly, pts[k-2], pts[k-1], pts[k], pts[k+1]) < ruralTrackClearance) return false;
+      }
+    }
+    return true;
+  }
+  function plotOccupancy(blocks: {poly: number[]; bbox: number[]}[]) {
+    const grid = new Grid(96), stamp: number[] = [], near: number[] = [], occupied: { poly: number[]; bbox: number[] }[] = [];
     let mark = 0;
-    const add = (block: any) => {
+    const add = (block: typeof blocks[number]) => {
       grid.insertBox(occupied.length, ...(block.bbox as [number, number, number, number]));
       occupied.push(block);
     };
@@ -116,7 +144,12 @@
         return bounds[0] < bb[2] && bounds[2] > bb[0] && bounds[1] < bb[3] && bounds[3] > bb[1] && blockInteriorsOverlap(poly, block.poly);
       });
     };
-    return { add, overlaps };
+    const clearsTrack = (ax: number, ay: number, bx: number, by: number) => {
+      near.length = 0;
+      grid.query(Math.min(ax,bx)-2, Math.min(ay,by)-2, Math.max(ax,bx)+2, Math.max(ay,by)+2, near, stamp, ++mark);
+      return near.every(id => distPolySeg(occupied[id].poly, ax, ay, bx, by) >= ruralTrackClearance);
+    };
+    return { add, overlaps, clearsTrack };
   }
   function countryside(c: any): any {
     const { site, p, input, g, blocks, M, builtR, docks, fort, trackClear, precincts = [] } = c;
@@ -140,13 +173,15 @@
     for (let e = 0; e < g.ea.length; e++) if (g.alive[e]) rasterLine(built, bn, bc, half, g.x[g.ea[e]], g.y[g.ea[e]], g.x[g.eb[e]], g.y[g.eb[e]], g.ew[e] / 2 + 1.5, 1);
     for (const d of docks) rasterPoly(built, bn, bc, half, d.poly, 1);
     if (fort) for (const s of fort.mask) rasterLine(built, bn, bc, half, s[0], s[1], s[2], s[3], s[4], 1);
-    const tracks: any[] = [];
-    const reserveTrack = (track: any) => {
+    const tracks: number[][] = [];
+    const reserveTrack = (track: number[]) => {
       tracks.push(track);
       for (let i = 2; i < track.length; i += 2)
         rasterLine(built, bn, bc, half, track[i - 2], track[i - 1], track[i], track[i + 1], 2.5, 1);
     };
     const villages: any[] = [], plotsInUse = plotOccupancy([...blocks, ...precincts.map((pr: any) => ({ poly: pr.ring, bbox: pr.bounds }))]);
+    const clearPath = (ax: number, ay: number, bx: number, by: number) =>
+      trackClear(ax, ay, bx, by) && plotsInUse.clearsTrack(ax, ay, bx, by);
     {
       const spacing = 1050 + 500 * R(), cand: any[] = [];
       for (let e = 0; e < g.ea.length; e++) {
@@ -224,7 +259,7 @@
           if (at2(dBu, q.x, q.y) < 26 || site.wet(q.x, q.y, 30) || site.slopeAt(q.x, q.y) > 0.09) continue;
           if (!habitableOutlyingLand(q.x, q.y)) continue;
           const ae = nearestArterialAngle(g, q.x, q.y, 300), a0 = ae ? ae[0] + (RH() < 0.5 ? 0 : Math.PI / 2) : RH() * Math.PI;
-          const nH = 2 + Math.floor(RH() * 4), plots: any[] = [];
+          const nH = 2 + Math.floor(RH() * 4), plots: { pq: number[]; cx: number; cy: number }[] = [];
           for (let t = 0; t < nH * 3 && plots.length < nH; t++) {
             const r: number = plots.length ? 18 + RH() * 34 : RH() * 8, a = RH() * Math.PI * 2;
             const cx: number = q.x + Math.cos(a) * r, cy: number = q.y + Math.sin(a) * r, ang = a0 + (RH() - 0.5) * 0.7 + (RH() < 0.3 ? Math.PI / 2 : 0);
@@ -238,6 +273,12 @@
               for (const o of plots) if (polysOverlap(pq, o.pq, -4) || Math.hypot(o.cx - cx, o.cy - cy) < (w + d) * 0.45) ok = false;
             }
             if (!ok || plotsInUse.overlaps(pq)) continue;
+            // dBu 是挑选聚落之前的快照，后来选中的宅地还须让开已接通的村道。
+            if (tracks.some(path => {
+              for (let i = 2; i < path.length; i += 2)
+                if (distPolySeg(pq, path[i-2], path[i-1], path[i], path[i+1]) < ruralTrackClearance) return true;
+              return false;
+            })) continue;
             plots.push({ pq, cx, cy });
           }
           if (plots.length < 2) continue;
@@ -250,6 +291,17 @@
           }
           mx /= plots.length;
           my /= plots.length;
+          // 村心来路受阻时，靠路一侧的宅地仍可接入。先裁到院外，再登记为后续村庄可共用的路。
+          const blocked = (x: number, y: number) => at2(dT, x, y) < 12;
+          for (const {cx, cy} of [{cx: mx, cy: my}, ...plots]) {
+            const track = countryTrack(site, g, tracks, [cx, cy], 220, 22, blocked, clearPath);
+            if (!track) continue;
+            const path = hamletApproach(track, plots);
+            if (path) {
+              reserveTrack(path);
+              break;
+            }
+          }
           for (const pl of plots) {
             const pq = pl.pq, ec = [255, 255, 255, 255];
             let fe = 0, fd = Infinity;
@@ -265,17 +317,6 @@
             plotsInUse.add(blocks[blocks.length - 1]);
             rasterPoly(built, bn, bc, half, pq, 1);
           }
-          const track = countryTrack(
-            site,
-            g,
-            tracks,
-            [mx, my],
-            220,
-            22,
-            (x: number, y: number) => at2(dT, x, y) < 12,
-            trackClear
-          );
-          if (track) reserveTrack(track);
         }
         if (hamlets) notes.push(`\u57CE\u90CA\u6563\u7740 ${hamlets} \u7C07\u5C0F\u805A\u843D\uFF0C\u5176\u4E2D ${tracks.length} \u7C07\u6709\u5C0F\u8DEF\u63A5\u5165\u8DEF\u7F51\u3002`);
       }
@@ -457,6 +498,7 @@
         const v = coverAt(x, y);
         return v === COVER['field'] || v === COVER['garden'] || v === COVER['meadow'] || v === COVER['terrace'];
       };
+      const farmTrackStart = tracks.length;
       for (let gj = gi0; gj <= gi1; gj++) for (let gi = gi0; gi <= gi1; gi++) {
         const h = hash32(seed, "farm", gi, gj), x = (gi + 0.5 + ((h & 1023) / 1023 - 0.5) * 0.8) * spF, y = (gj + 0.5 + ((h >>> 10 & 1023) / 1023 - 0.5) * 0.8) * spF;
         if (Math.abs(x) > half - 60 || Math.abs(y) > half - 60) continue;
@@ -479,7 +521,7 @@
             break;
           }
         }
-        if (!clear || !site.polyDry(q, 3, 6) || precinctOverlap(precincts, q)) continue;
+        if (!clear || !site.polyDry(q, 3, 6) || precinctOverlap(precincts, q) || !farmClearOfTracks(q, tracks, farmTrackStart)) continue;
         const ec = [255, 255, 255, 255];
         let front = 0;
         if (ae) {
@@ -494,7 +536,9 @@
         } else front = fr0() < 0.5 ? 0 : 2;
         ec[front] = 2;
         const fx = (q[front * 2] + q[(front + 1) % 4 * 2]) / 2, fy = (q[front * 2 + 1] + q[(front + 1) % 4 * 2 + 1]) / 2;
-        if (rAt(fx, fy) < 220) {
+        // 农庄与村落采用相同的接路半径，避免找到邻近道路后又被更短的搜索范围排除。
+        const reach = 220;
+        if (rAt(fx, fy) < reach) {
           const gap = Math.hypot(fx - x, fy - y);
           const blocked = (px: number, py: number) => {
             const i = Math.round((px + half) / bc), j = Math.round((py + half) / bc);
@@ -505,16 +549,17 @@
             g,
             tracks,
             [fx, fy],
-            155,
+            reach,
             8,
             blocked,
-            trackClear,
+            clearPath,
             [(fx - x) / gap, (fy - y) / gap]
           );
           if (track) reserveTrack(track);
         }
         const id = blocks.length;
         blocks.push({ id, poly: Float32Array.from(q), edgeCls: Uint8Array.from(ec), kind: BLOCK_KIND.res, density: 0.12, bbox: bbox(q), area: area(q), face: Float32Array.from(q), village: true, farm: true });
+        plotsInUse.add(blocks[id]);
         rasterPoly(built, bn, bc, half, q, 1);
         farms++;
       }
@@ -721,6 +766,7 @@
         wet,
         notes,
         villages: villages.length,
+        builtDistance: bAt,
         cover: { n: cn, c: cc, v: cover }
       };
     }

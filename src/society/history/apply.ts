@@ -11,7 +11,7 @@
     // 同一国家的历代政权共用一个色标；完成当代对账后，再为各时代相邻的国家分色。
     function colorCountries(R: any, Pol: any) {
         const { polities, own, end } = Pol, count = polities.length;
-        const adj: any = Array.from({ length: count }, () => new Set());
+        const adj = Array.from({ length: count }, () => new Set<number>());
         function connect(p: number, q: number) {
             if (p >= 0 && q >= 0 && p !== q) { adj[p].add(q); adj[q].add(p); }
         }
@@ -33,7 +33,14 @@
         }
         const current = Int32Array.from(end.owner, (p: any) => p >= 0 && end.countryOfP[p] >= 0 ? end.countries[end.countryOfP[p]].p : -1);
         for (const edge of R.edges) connect(current[edge.a], current[edge.b]);
-        const parent = Int32Array.from(polities, (_: any, i: any) => i), fixed: any[] = [];
+        // 改朝换代、封建篡权或地名国换朝（未指定继承旧色时）与前朝添加配色排斥边，确保地图换新色以示易代
+        for (let p = 0; p < count; p++) {
+            const cp = polities[p].colorParent;
+            for (const pa of polities[p].parents || [])
+                if (pa.kind === 'dynasty' && pa.id >= 0 && pa.id < count && cp !== pa.id)
+                    connect(p, pa.id);
+        }
+        const parent = Int32Array.from(polities, (_, i) => i), fixed: any[] = [];
         const root = (p: number) => {
             while (parent[p] !== p) { parent[p] = parent[parent[p]]; p = parent[p]; }
             return p;
@@ -62,6 +69,34 @@
         const present = new Set(end.countries.map((c: any) => identity[c.p]));
         const order = [...new Set(identity)].sort((a: any, b: any) => Number(present.has(b)) - Number(present.has(a)) || adj[b].size - adj[a].size || a - b);
         const colors = G.Render.assignCountryColors(adj, order, fixed);
+        // 改朝换代与篡权硬防撞：若邻国色槽耗尽导致后继王朝与直系前朝撞上同色，从可用色盘中顺选远离前朝的新色
+        const sameRgb = (a: number[] | undefined, b: number[] | undefined) => !!a && !!b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+        const rgbDist = (a: number[], b: number[]) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+        for (let p = 0; p < count; p++) {
+            const cp = polities[p].colorParent;
+            const idP = identity[p];
+            if (fixed[idP]) continue;
+            const forbidden: number[][] = [];
+            for (const pa of polities[p].parents || []) {
+                if (pa.kind === 'dynasty' && pa.id >= 0 && pa.id < count && cp !== pa.id) {
+                    const pc = colors[identity[pa.id]];
+                    if (pc) forbidden.push(pc);
+                }
+            }
+            if (!forbidden.length || !forbidden.some((fc) => sameRgb(colors[idP], fc))) continue;
+            let bestRgb: number[] | null = null, bestScore = -1;
+            const nbColors: number[][] = [];
+            for (const nb of adj[idP]) if (colors[nb]) nbColors.push(colors[nb]);
+            for (let k = 0; k < 24; k++) {
+                const cand: number[] = G.Render.countryInk ? G.Render.countryInk(k) : [(150 + k * 29) % 210 + 30, (120 + k * 47) % 190 + 40, (130 + k * 61) % 190 + 40];
+                if (forbidden.some((fc) => sameRgb(cand, fc))) continue;
+                let minD = Infinity;
+                for (const fc of forbidden) minD = Math.min(minD, rgbDist(cand, fc));
+                for (const nc of nbColors) minD = Math.min(minD, rgbDist(cand, nc) * 0.85);
+                if (minD > bestScore) { bestScore = minD; bestRgb = cand; }
+            }
+            if (bestRgb) colors[idP] = bestRgb;
+        }
         for (let p = 0; p < count; p++) {
             polities[p].colorIdentity = identity[p];
             polities[p].color = colors[identity[p]];
@@ -260,7 +295,7 @@
         const roads = C.roads.filter((r: any) => r.year <= E && present(r.sa) && present(r.sb));
         const lanes = C.lanes.filter((l: any) => l.year <= E && (l.kind === 'sea'
             ? present(l.sa) && present(l.sb)
-            : l.sas.some((i: any) => present(i) && D.Y[3 * D.NN + bySite[i].r] <= E)));
+            : l.sas.some((i: number) => present(i) && D.Y[3 * D.NN + bySite[i].r] <= E)));
         const closed = new Set();
         for (const r of [...h.roads, ...h.seaLanes, ...h.riverLanes]) {
             if (r.creation === undefined)
@@ -303,15 +338,16 @@
             if (c.idx < 0 || !G.HistoryCities.cityExists(c, D.E))
                 return;
             const site = h.settlements[c.idx], k = ownerOf(site.cell);
-            const f = Math.floor(c.y) * P.W + Math.floor(c.x);
+            const cx = ((Math.floor(c.x) % P.W) + P.W) % P.W, cy = Math.max(0, Math.min(P.H - 1, Math.floor(c.y)));
+            const f = cy * P.W + cx;
             if ((regionF && regionF[f] !== c.r) || !G.Society.settlementClimateAt(h, c.x, c.y))
                 return;
             bySite.set(c.idx, ci);
             if (k >= 0)
                 local[k].push(ci);
         });
-        const pending: any = new Set();
-        end.countries.forEach((country: any, k: any) => {
+        const pending = new Set<number>();
+        end.countries.forEach((country: { capital: number }, k: number) => {
             const ci = bySite.get(country.capital), city = C.cities[ci];
             if (!city || ownerOf(h.settlements[city.idx].cell) !== k || city.tier === 'site' || people[city.idx] < minTownPopulation)
                 pending.add(k);
@@ -608,7 +644,9 @@
         const toFull = (i: number) => { const y = (i / W) | 0, x = i - y * W; return [(x + 0.5) * 2, (y + 0.5) * 2]; };
         const countries = end.countries.map((c: any, k: any) => {
             const capCell = c.capital >= 0 ? h.settlements[c.capital].cell : R.center[c.capRegion];
-            const links: any = {};
+            const links: Record<string, unknown> = {};
+            const strata: SocialStratumSample | undefined = Hc.Pol.polities[c.p].strata?.at(-1);
+            if (strata?.year === Hc.D.E) links['strata'] = strata;
             if (c.creation != null) {
                 for (const {selected,current,field} of G.Creation.COUNTRY_LINKS) {
                     if (c[selected] == null) continue;
@@ -618,12 +656,12 @@
                 }
             }
             return { ...links, name: c.name, short: c.short, bare: c.bare, form: c.form, formLabel: c.formLabel || FORM_LABEL[c.form] || '王国', regime: c.regime, ...(c.regimeOverride && { regimeOverride:c.regimeOverride, regimeBase:c.regimeBase }), imperial: !!c.imperial, capital: c.capital, civ: currentCulture(c.civ), culture: currentCulture(c.civ),
-                language: c.language ?? Cv.language[capCell], religion: c.religion, pop: Math.round(kPop[k]), area: Math.round(kArea[k]), cities: kCities[k], strength: 1, fromHistory: c.p, community: Hc.Pol.polities[c.p].community.at(-1), creation: c.creation, color: c.color, gov: c.gov, govKey: c.govKey, govStyle: c.govStyle, ruler: c.ruler, rulerUnresolved: !!c.rulerUnresolved, house: c.house, ideas: c.ideas || [], mil: c.mil || 0, adm: c.adm || 0, loose: c.loose || null }; // 配色与历史时间线一致
+                language: c.language ?? Cv.language[capCell], religion: c.religion, pop: Math.round(kPop[k]), area: Math.round(kArea[k]), cities: kCities[k], strength: 1, fromHistory: c.p, ...(Hc.Pol.polities[c.p].minerals ? {minerals: Hc.Pol.polities[c.p].minerals.at(-1)} : {}), community: Hc.Pol.polities[c.p].community?.at(-1), creation: c.creation, color: c.color, gov: c.gov, govKey: c.govKey, govStyle: c.govStyle, constitution:c.constitution, confederation: !!c.confederation || undefined, personalUnion: !!c.personalUnion || undefined, impAuthority: c.impAuthority, isElector: c.isElector || undefined, vassalKind: c.vassalKind || undefined, protectorate: c.protectorate || undefined, ruler: c.ruler, rulerUnresolved: !!c.rulerUnresolved, house: c.house, ideas: c.ideas || [], mil: c.mil || 0, adm: c.adm || 0, loose: c.loose || null }; // 配色与历史时间线一致
         });
         // 疆界松散的国家（都城一带仍在酋邦阶段及以前，或游牧、部落、落后政体；城邦、王国已是成形的国家）：专题图的国家图层与历史时间线一样画成由都城向外渐淡的渐变，
         // 不画硬国界——规则与时间线同一套（都城阶段 ≤ 2 或松散政体；都城阶段 ≤ 3 时 320 km、更高时 900 km 内由浓到淡）
         {
-            const D = Hc.D, NNd = D.NN, stE = (r: any) => { let s = 0; for (let k = 1; k <= 8; k++)
+            const D = Hc.D, NNd = D.NN, stE = (r: number) => { let s = 0; for (let k = 1; k <= 8; k++)
                 if (D.Y[k * NNd + r] <= D.E)
                     s = k;
                 else
@@ -768,11 +806,12 @@
                 ct.prov = province[s2.cell]; });
             // 每个历史区块现在归哪一省：取区块内格数最多的省（时间线「如今」与之同源）
             const tally = new Map(), regionProvince = new Int32Array(R.nR + 1).fill(-1), bestN = new Int32Array(R.nR + 1);
+            const provStride = Math.max(65536, provinces.length + 1);
             for (let i = 0; i < N; i++) {
                 const r = R.regionOf[i], p = province[i];
                 if (!r || p < 0)
                     continue;
-                const key = r * 65536 + p, n = (tally.get(key) || 0) + 1;
+                const key = r * provStride + p, n = (tally.get(key) || 0) + 1;
                 tally.set(key, n);
                 if (n > bestN[r]) {
                     bestN[r] = n;
@@ -884,18 +923,105 @@
         // 自然胜景（物理地理层）、重大工程终局细化（历史因果层）与奇观（后置演绎层）
         buildPoiLayers(world, Hc, world.cfg && world.cfg.soloRolls ? world.cfg.soloRolls.poi | 0 : 0);
     }
-    function buildPoiLayers(world: any, Hc: any, soloCount: number) {
+    function buildPoiLayers(world: { Cv?: { naturals?: unknown[]; works?: unknown[] } }, Hc: unknown, soloCount: number) {
         const Cv = world.Cv;
         if (!Cv) return;
-        const shortFn = Hc && Hc._shortFn;
+        const shortFn = Hc && G.HistoryHeritage?.shortFor(Hc);
         try {
             Cv.naturals = G.NaturalWonders ? G.NaturalWonders.build(world, Hc) : [];
         } catch (e) { console.warn('自然胜景提取失败', e); Cv.naturals = []; }
         try {
             Cv.works = G.HistoryWorksGeo ? G.HistoryWorksGeo.build(world, Hc, shortFn) : [];
         } catch (e) { console.warn('重大工程细化失败', e); Cv.works = []; }
-        G.HistoryWorksGeo.earlyRail(world, Hc);
+        if (G.HistoryWorksGeo?.earlyRail) {
+            try { G.HistoryWorksGeo.earlyRail(world, Hc); }
+            catch (e) { console.warn('早期铁路细化失败', e); }
+        }
         rebuildWondersOnly(world, Hc, soloCount);
+    }
+    interface FarmWonder {
+        proto:string; name:string; r:number; done:number|null; now:string;
+        traits?:readonly {id:string}[]; companionWorks?:readonly string[];
+    }
+    interface FarmAqueduct {
+        id:string; proto:string; segs:readonly { regions:readonly number[]; now:string; done:number|null }[];
+    }
+    interface FarmBasis {
+        production:number; available:number; after:number; unitCost:number;
+        bonus:number; gain:number; names:string[]|undefined;
+    }
+    interface FarmLedger {
+        foodProduction:Float64Array; foodAvailable:Float64Array; foodAfterFort:Float64Array;
+        foodDemand:Float64Array; unitCost:Float64Array; cropFood:Float64Array; farmGain:Float64Array; farmBonus:Float64Array;
+        farmWorks:Record<number,string[]>; summary:{unmet:number};
+        beforeWonders?:{unmet:number; regions:Record<number,FarmBasis>};
+    }
+    // 奇观在通史之后生成，只修正终年本区，不回写以前的粮运、人口与驻军。
+    // 同类取最强，伴生渡槽提高本体效果，不再作为第二笔奖励。
+    const farmWonders: Record<string,number> = {
+        'city-aqueduct': .12, 'city-peak': .08, 'garden-floating': .14,
+        'palace-hanging': .06, 'magic-garden': .09
+    };
+    function wonderHarvest(e:FarmLedger, year:number, wonders:readonly FarmWonder[], works:readonly FarmAqueduct[]) {
+        const byRegion = new Map<number, Map<string, { name: string; value: number }>>();
+        const aqueducts = new Map(works.filter(w => w.proto === 'work-aqueduct').map(w => [w.id, w]));
+        for (const w of wonders) {
+            if (!(w.r > 0 && w.done !== null && w.done <= year && e.cropFood[w.r] > 0)) continue;
+            const strength = w.now === 'whole' || w.now === 'convert' ? 1 : w.now === 'hurt' ? .45 : 0;
+            if (!strength) continue;
+            const lift = w.traits?.some(t => t.id === 'tr-hydro-lift');
+            const supplied = w.companionWorks?.some(id => aqueducts.get(id)?.segs.some(s =>
+                s.regions.includes(w.r) && s.done !== null && s.done <= year && s.now === 'active'));
+            const innate = farmWonders[w.proto] ?? 0;
+            const value = Math.max(innate, lift ? .04 : 0, supplied ? .10 : 0) * strength;
+            if (!value) continue;
+            const kind = innate ? w.proto : supplied ? 'work-aqueduct' : 'tr-hydro-lift';
+            const name = innate ? w.name : w.name + (supplied ? '（引水渡槽）' : '（巧械汲水）');
+            let local = byRegion.get(w.r);
+            if (!local) byRegion.set(w.r, local = new Map());
+            if ((local.get(kind)?.value ?? 0) < value) local.set(kind, {name, value});
+        }
+        if (!byRegion.size && !e.beforeWonders) return e;
+        // 只存受影响地区的未加成结果，重摇恢复原值，避免增产逐次累积或浮点漂移。
+        const restored:FarmLedger={...e,foodProduction:e.foodProduction.slice(),foodAvailable:e.foodAvailable.slice(),
+            foodAfterFort:e.foodAfterFort.slice(),unitCost:e.unitCost.slice(),farmWorks:{...e.farmWorks},
+            farmBonus:e.farmBonus.slice(),farmGain:e.farmGain.slice(),summary:{...e.summary}};
+        if(e.beforeWonders) {
+            restored.summary.unmet=e.beforeWonders.unmet;
+            for(const [id,base] of Object.entries(e.beforeWonders.regions)) {
+                const r=Number(id);
+                restored.foodProduction[r]=base.production;
+                restored.foodAvailable[r]=base.available;
+                restored.foodAfterFort[r]=base.after;
+                restored.unitCost[r]=base.unitCost;
+                restored.farmBonus[r]=base.bonus;
+                restored.farmGain[r]=base.gain;
+                if(base.names) restored.farmWorks[r]=base.names;
+                else delete restored.farmWorks[r];
+            }
+            delete restored.beforeWonders;
+        }
+        const baseline:Record<number,FarmBasis>={};
+        const unmet=restored.summary.unmet;
+        for (const [r,local] of byRegion) {
+            const production=restored.foodProduction[r], available=restored.foodAvailable[r], after=restored.foodAfterFort[r],
+                unitCost=restored.unitCost[r], bonus=restored.farmBonus[r], gain=restored.farmGain[r], names=restored.farmWorks[r];
+            const boost=Math.min(.45-bonus,.18,Array.from(local.values()).reduce((total,w)=>total+w.value,0));
+            if(boost<=0) continue;
+            baseline[r]={production,available,after,unitCost,bonus,gain,names};
+            // 仅对当期收获的种植粮加成，牧猎、渔产和未单列的生计粮维持原量。
+            const extra=restored.cropFood[r]*boost;
+            restored.foodProduction[r]+=extra;
+            restored.foodAvailable[r]+=extra;
+            restored.foodAfterFort[r]+=extra;
+            if(available>0) restored.unitCost[r]*=available/restored.foodAvailable[r];
+            restored.farmGain[r]+=extra;
+            restored.farmBonus[r]+=boost;
+            restored.farmWorks[r]=[...(names??[]), ...Array.from(local.values(),w=>w.name)];
+            restored.summary.unmet=Math.max(0,restored.summary.unmet-Math.min(extra,Math.max(0,e.foodDemand[r]-available)));
+        }
+        if(Object.keys(baseline).length) restored.beforeWonders={unmet,regions:baseline};
+        return restored;
     }
     function rebuildWondersOnly(world: any, Hc: any, soloCount: number) {
         const Cv = world.Cv;
@@ -907,20 +1033,40 @@
             }
         }
         if (Array.isArray(Cv.works)) {
-            Cv.works = Cv.works.filter((w: any) => w && w.geom !== 'micro');
+            Cv.works = Cv.works.filter((w: { geom?: string }) => w && w.geom !== 'micro');
         }
-        const shortFn = Hc && Hc._shortFn;
+        const shortFn = Hc && G.HistoryHeritage?.shortFor(Hc);
         try {
             const res = G.HistoryWonders ? G.HistoryWonders.build(world, Hc, shortFn, soloCount) : { wonders: [], wonderLists: [], extraEvents: [] };
             Cv.wonders = res.wonders || [];
             Cv.wonderLists = res.wonderLists || [];
             Cv.wonderEvents = res.extraEvents || [];
-            G.HistoryWorksGeo.equipHarbor(world, Hc);
         } catch (e) {
             console.warn('奇观推演失败', e);
             Cv.wonders = [];
             Cv.wonderLists = [];
             Cv.wonderEvents = [];
+        }
+        if (G.HistoryWorksGeo?.equipHarbor) {
+            try { G.HistoryWorksGeo.equipHarbor(world, Hc); }
+            catch (e) { console.warn('港口设施细化失败', e); }
+        }
+        const human = Hc?.Pol?.human;
+        if (human?.economy?.farmBonus) {
+            const previous = human.economy;
+            human.economy = wonderHarvest(previous, Hc.D.E, Cv.wonders, Cv.works ?? []);
+            if (previous === human.economy) return;
+            const census = human.snapshots.at(-1);
+            if (human.economy.trade && census) {
+                const population = new Float64Array(Hc.R.nR + 1);
+                for (let r=1;r<population.length;r++)
+                    for (let i=census.offsets[r]; i<census.offsets[r+1]; i++) population[r]+=census.population[i];
+                TradeAtlas.refresh(world.Geo, world.cfg, human.economy, population, Hc);
+            }
+            if (census?.year === Hc.D.E) {
+                const terminal = { ...census, ...G.HumanEconomy.snapshotFood(Hc.D.E, human.economy) };
+                human.snapshots = [...human.snapshots.slice(0, -1), terminal];
+            }
         }
     }
     function bindProvinceSeats(Cv: any,P: any,provinces: any,generated: boolean) {

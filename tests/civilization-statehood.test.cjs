@@ -4,11 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function history({ known = false, seed = 1, end = 500, arrivals = 200, unknownNeighbor = false, regions = 2, event = null, allCities = false, targetCountries = 80, site = path.join(__dirname, '../site/engine') } = {}) {
+function history({ known = false, seed = 1, end = 500, arrivals = 200, unknownNeighbor = false, regions = 2, event = null, pasture, terrain = {}, allCities = false, targetCountries = 80, site = path.join(__dirname, '../site/engine') } = {}) {
   const G = {}; G.self = G; vm.createContext(G);
-  for (const f of ['noise-core', 'noise', 'libraries', 'society', 'human-rules', 'human-anchors', 'human-population', 'human-economy', 'human-fortifications', 'holy-war', 'history/date', 'military', 'navigation-overland', 'history/administration', 'history/regions', 'history/territory', 'history/peoples', 'history/works-sim', 'history/cities', 'naming', 'history/polity']) {
+  for (const f of ['noise-core', 'noise', 'libraries', 'society', 'institutions', 'admin', 'human-rules', 'human-anchors', 'human-population', 'human-economy', 'human-fortifications', 'holy-war', 'history/date', 'military', 'navigation-overland', 'history/administration', 'history/regions', 'history/territory', 'history/peoples', 'history/works-sim', 'history/cities', 'naming', 'history/polity']) {
     let source=fs.readFileSync(path.join(site, 'core', f + '.js'), 'utf8');
     if(event&&f==='history/polity'){
+      if(event==='repeated-crisis'||event==='recovered-crisis')
+        source=source.replace('const rndSuccession = mulberry32Pol((h.seed | 0) + 60617)', 'const rndSuccession = () => 0');
       source=source.replace('const rndU = mulberry32Pol((h.seed | 0) + 4242)', 'const rndU = () => 0');
       source=source.replace('  const fortPopulation =', '  if(G.scenario)G.scenario({y,P:PPol,owner,cult,dynasty,crisis,unrestStep,setOwner,unrest,calmUntil,events,countrySlots});\n  const fortPopulation =');
     }
@@ -27,6 +29,12 @@ function history({ known = false, seed = 1, end = 500, arrivals = 200, unknownNe
   const D = { NN: nn, E: end, Y, cradles: [], ancient: [], ancientOf: new Int16Array(nn).fill(-1), ancientEnd: new Float64Array(nn), finalStage: new Int8Array(nn).fill(4), settlementYear: new Float64Array(nn).fill(0), eraStep: 25, eraAt: new Uint8Array(Math.ceil(end / 25) + 1).fill(3), civArr: new Float64Array(nn).fill(arrivals), civType: ['agrarian'], relFounded: [], relOrigin: [], IDEAS: [], ideaA: new Float64Array(), NAV: -1, usedNames: new Set() };
   R.Heap = G.HistoryRegions.Heap; R.regionOf = Int32Array.from([1]);
   const A = { id: 'a', t: { monarchy: ['甲制'] }, n: { states: ['甲'], cities: ['甲城'], provinces: ['甲省'] }, c: { roots: ['甲'], prefixes: ['新'], suffixes: ['地'] } };
+  if (pasture) {
+    R.pasture.set(pasture, 1);
+    D.civType[0] = 'pastoral';
+    A.social = { mode: 'nomad' };
+    A.t = { nomadic: ['汗国'], monarchy: ['汗国'], empire: ['大汗国'], vassal: ['兀鲁思'] };
+  }
   const h = { seed, W: 10, H: 5, R: 6400, popTotal: 10000, civLib: [A], speciesLibraries: [G.HumanRules.SPECIES[0]], settlements: [{ cell: 0, pop: 1000, name: '未来城' }] };
   const C = { cities: [{ r: 1, idx: 0, name: '未来城', founded: 0, final: 1000 }, { r: 0, idx: -1, name: '孤城', founded: 0, final: 100 }], pop: Float32Array.from([1000, 1000, 100, 100]), popN: 2, popStep: end, roads: [], lanes: [], plagues: [], events: [] };
   if(allCities){
@@ -39,19 +47,29 @@ function history({ known = false, seed = 1, end = 500, arrivals = 200, unknownNe
   h.H=Math.max(h.H,Math.ceil(regions/h.W));
   R.cities=Array.from({length:nn},()=>[]);C.cities.forEach((c,i)=>{if(c.r>0)R.cities[c.r].push(i);});
   require('./military-fixture-terrain.cjs')(G, R, h);
+  for (const [key, value] of Object.entries(terrain)) R[key].fill(value, 1);
   let observation=null;const done={};
   if(event)G.scenario=({y,P,owner,cult,dynasty,crisis,unrestStep,setOwner,unrest,calmUntil,events,countrySlots})=>{
     const q=P.find(x=>x.died===null&&x.civ===0);if(y<100||!q)return;
-    assert.equal(cult[2],['limited-revolt','limited-crisis'].includes(event)?0:-1,'scenario uses the intended local culture');
+    assert.equal(cult[2],['limited-revolt','limited-crisis','compact-crisis','repeated-crisis','recovered-crisis'].includes(event)?0:-1,'scenario uses the intended local culture');
     for(let r=1;r<=regions;r++)setOwner(r,q.id,y);
     const before=P.length, slotsBefore=countrySlots();
-    if(event==='limited-crisis'){
-      crisis(q.id,y,0,0);
-      observation={before,after:P.length,parent:q.id,owner:Array.from(owner),events:events.filter(e=>e.year===y)};
-    }else if(event==='dynasty'){
+    if(event.endsWith('-crisis')){
+      if(event==='repeated-crisis'||event==='recovered-crisis'){
+        q.charter={...q.charter,elective:false};
+        q.republic=false;
+        q.peakN=12;
+        q.lastCrisis={year:y-40,size:event==='repeated-crisis'?12:regions};
+      }
+      q.coh=0.1;
+      crisis(q.id,y,event==='recovered-crisis'||event==='repeated-crisis'?regions:0,0);
+      observation={before,after:P.length,parent:q.id,owner:Array.from(owner),events:events.filter(e=>e.year===y),cohesion:q.coh};
+    }else if(event==='dynasty'||event==='coup'||event==='elective'){
+      q.charter={...q.charter,elective:event==='elective'};
+      q.republic=false;
       q.cap=2;q.caps.push({year:y,city:-1,r:2});
-      const id=dynasty(q.id,y,'coup');
-      observation={parent:q.id,child:id,civ:P[id].civ,initialCiv:P[id].initialCiv,local:cult[2],owner:Array.from(owner)};
+      const id=dynasty(q.id,y,event==='coup'?'coup':'dynasty');
+      observation={parent:q.id,child:id,house:q.dyn?.at(-1),review:q.orderReview?.why,civ:P[id].civ,initialCiv:P[id].initialCiv,local:cult[2],owner:Array.from(owner)};
     }else{
       unrest.fill(0);unrest[2]=5;calmUntil.fill(0);q.lastRevolt=-1000;q.coh=.01;
       unrestStep(y,[q.id],new Int8Array(P.length).fill(4),new Float64Array(P.length).fill(10),new Float64Array(P.length).fill(1000));
@@ -63,6 +81,36 @@ function history({ known = false, seed = 1, end = 500, arrivals = 200, unknownNe
   if(event){assert.ok(observation,'scenario must actually run');return observation;}
   return JSON.parse(JSON.stringify({ out, cities: C.cities }, (_key, value) => ArrayBuffer.isView(value) ? Array.from(value) : value));
 }
+
+test('同一游牧文明在非牧区定居，牧场充足的地区仍可保留汗国', () => {
+  const run = pasture => history({ known: true, regions: 5, arrivals: 0, allCities: true, pasture, targetCountries: 1 }).out;
+  const settled = run(Array(5).fill(0.012));
+  assert.ok(settled.polities.length);
+  assert.ok(settled.polities.every(q => q.type === 'pastoral' && !q.nomad));
+  assert.match(settled.end.countries[0].name, /王国$/);
+  const grassland = run(Array(5).fill(0.79));
+  assert.ok(grassland.polities.some(q => q.nomad && q.settled == null));
+  assert.match(grassland.end.countries[0].name, /汗国$/);
+  const mixed = run([0.012, 0.79, 0.012, 0.012, 0.012]);
+  const q = mixed.polities.find(q => q.nomad && q.settled > q.born);
+  assert.ok(q, '原游牧政权在非牧区形成城镇网络后定居');
+  assert.equal(q.titlesLog[0][1].nomad, '汗国');
+  const titles = q.titlesLog.find(([y]) => y === q.settled)[1];
+  assert.equal(titles.kingdom, '王国');
+  assert.equal(titles.empire, '帝国');
+  assert.equal(titles.vassal, '公国');
+});
+
+test('同人口同城址，荒漠腹地与极寒荒原难立国，大河供水的旱区仍有定居政权', () => {
+  const run = terrain => history({ known: true, regions: 5, arrivals: 0, allCities: true, targetCountries: 1, terrain }).out;
+  const dry = { Pr: 80, pot: .04, arid: 1 };
+  for (const terrain of [dry, { T: -12, Pr: 180, pot: .01, river: 4 }]) {
+    const out = run(terrain);
+    assert.equal(out.polities.length, 0);
+    assert.ok(out.end.owner.every(v => v === -1));
+  }
+  assert.ok(run({ ...dry, river: 4 }).end.countries.length > 0);
+});
 
 test('unformed civilizations stay unowned tribes even when settlement development reaches city stage', () => {
   const {out}=history();
@@ -112,6 +160,17 @@ test('an unknown local uprising returns to unowned tribes rather than borrowing 
   assert.ok(r.events.some(e=>e.kind==='tribalFree'));
 });
 
+test('再遇危机时，近期失地可导致易代，单凭昔日极盛疆域不会触发',()=>{
+  const setup={known:true,arrivals:0,regions:6,targetCountries:1};
+  const loss=history({...setup,event:'repeated-crisis'});
+  assert.ok(loss.events.some(e=>e.kind==='dynasty'&&e.why==='shrink'));
+  assert.equal(loss.after,loss.before+1);
+  assert.ok(loss.owner.slice(1).every(p=>p===loss.before));
+  const recovered=history({...setup,event:'recovered-crisis'});
+  assert.equal(recovered.after,recovered.before);
+  assert.ok(recovered.owner.slice(1).every(p=>p===recovered.parent));
+});
+
 test('an existing dynasty can succeed at an unassimilated capital using its own established civilization',()=>{
   const r=history({known:true,arrivals:0,unknownNeighbor:true,regions:4,event:'dynasty'});
   assert.notEqual(r.child,r.parent);
@@ -138,13 +197,32 @@ test('the requested country target constrains actual historical ownership and fi
       const time=changes[i][0];
       while(i<changes.length&&changes[i][0]===time){const [,region,next]=changes[i++],old=owners[region];if(old>=0){sizes.set(old,sizes.get(old)-1);if(!sizes.get(old))sizes.delete(old);}owners[region]=next;if(next>=0)sizes.set(next,(sizes.get(next)||0)+1);}
       const actors=new Set([...sizes.keys()].map(id=>{const q=out.polities[id];if(q.rtype && time>=q.rebelSince && (q.rebelUntil===null || time<q.rebelUntil)){const targets=q.rebelTargets.filter(x=>x[0]<=time);return targets.length?targets.at(-1)[1]:id;}return id;}));
-      // 现行设计（polity 注释）：国家数量目标只在最后的收束期（约末尾一成多年）才强制引向目标，
+      // 国家数目标在历史后段逐步生效，
       // 收束期以前历史自然演化、不按名额限速；故中间时段只验终局、收束段内验上限。
       if(time>=900)assert.ok(actors.size<=upper+3,`converged history at ${time} has ${actors.size} countries, target ${targetCountries}`);
     }
     finalCounts.push(out.end.countries.length);
   }
   assert.ok(finalCounts[0]<finalCounts[1]&&finalCounts[1]<finalCounts[2],'different settings affect actual outcomes');
+});
+
+test('宫变换家族而不换国，选举制度的危机通过议事化解',()=>{
+  const sample={known:true,arrivals:0,unknownNeighbor:true,regions:4,targetCountries:1};
+  const coup=history({...sample,event:'coup'});
+  assert.equal(coup.parent,coup.child);
+  assert.equal(coup.house,1);
+  assert.ok(coup.owner.slice(1).every(p=>p===coup.parent));
+  const elective=history({...sample,event:'elective'});
+  assert.equal(elective.parent,elective.child);
+  assert.equal(elective.house,undefined);
+  assert.equal(elective.review,'council');
+});
+
+test('相距太近、无法分裂的辖区保留原政权并恢复秩序',()=>{
+  const r=history({known:true,arrivals:0,regions:6,event:'compact-crisis',targetCountries:1});
+  assert.equal(r.before,r.after);
+  assert.ok(r.owner.slice(1).every(p=>p===r.parent));
+  assert.ok(r.cohesion>0.18);
 });
 
 test('an existing dynasty can change hands even when the state limit is full',()=>{
@@ -174,7 +252,7 @@ test('a revolt can occur without creating an independent country (the rebel coun
 });
 
 test('a crisis still creates a successor actor (dynasty change or split) when the target is full',()=>{
-  const r=history({known:true,arrivals:0,regions:6,event:'limited-crisis',targetCountries:1});
+  const r=history({known:true,arrivals:0,regions:9,allCities:true,event:'limited-crisis',targetCountries:1});
   assert.ok(r.after>r.before,'a new actor is created');
   // 现行 crisis 语义：非帝国政体多为分裂（旧主保留都城区块、新政权接管其余）或改朝换代；
   // 无论哪种，新政权须实际持有领土。
@@ -196,8 +274,7 @@ test('an 80-country target stays within 70–90 without a sudden terminal collap
     };
     const before=countAt(990),final=out.end.countries.length;
     assert.ok(final>=70&&final<=90,`seed ${seed}: requested 80 ± 10, got ${final}`);
-    // 现行设计在最后约一成多年用收束曲线把数量引向目标，950 年的计数仍在曲线下降途中；
-    // 「突然崩盘」指终局前骤降，故只验最后 10 年的落差。
+    // 最后一个十年不应再集中兼并。
     assert.ok(before-final<=10,`seed ${seed}: last 10 years fell from ${before} to ${final}`);
   }
 });

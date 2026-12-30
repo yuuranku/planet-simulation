@@ -13,6 +13,7 @@
     const version = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
     const gameVersion = /^\d{1,9}(?:\.\d{1,9}){2,3}$/;
     const id = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
+    const RESERVED_IDS = new Set(['constructor', 'prototype', '__proto__', 'toString', 'valueOf', 'hasOwnProperty']);
     const record = (v:unknown): v is Record<string,unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
     function check(ok:unknown, message:string): asserts ok {
         if (!ok) throw new Error(message);
@@ -20,21 +21,81 @@
     function matches(re:RegExp, v:unknown): v is string {
         return typeof v === 'string' && v.length <= 64 && re.test(v);
     }
-    function list(values:unknown, re:RegExp, context:string):readonly string[] {
+    function isValidId(v:unknown): v is string {
+        return matches(id, v) && !RESERVED_IDS.has(v);
+    }
+    function list(values:unknown, predicate:(v:unknown)=>v is string, context:string):readonly string[] {
         check(Array.isArray(values) && values.length <= 256 &&
-            values.every(v => matches(re, v)) && new Set(values).size === values.length,
+            values.every(predicate) && new Set(values).size === values.length,
             context + ' 格式错误或存在重复项');
         return Object.freeze(values.slice());
     }
     const target = /^\d{1,9}\.\d{1,9}\.(?:\*|\d{1,9}(?:\.(?:\*|\d{1,9}))?)$/;
     const color = (scope:string,label:string) => ({scope,label,type:'color',validate:(v:string) => /^#[a-f0-9]{6}$/i.test(v)});
+    const percent = (label:string): ModSpec => ({
+        scope:'geo', label, type:'percent',
+        normalize:v=>typeof v==='number' ? String(v) : v,
+        validate:v=>/^(0|[1-9][0-9]{0,2})$/.test(v) && Number(v)<=300
+    });
+    // Data-only geometry. The canonical string also travels through snapshots and conflict checks.
+    const model:ModSpec = {
+        scope:'scene', type:'model', label:'三维模型',
+        normalize:v=>Array.isArray(v) ? JSON.stringify(v) : v,
+        validate:v=>{
+            if(v.length>4096) return false;
+            let rows:unknown;
+            try { rows=JSON.parse(v); } catch { return false; }
+            return Array.isArray(rows) && rows.length>0 && rows.length<=24 && rows.every(row=>{
+                if(!Array.isArray(row) || row.length!==8) return false;
+                const [kind,x,y,z,w,d,h,ink]=row;
+                return ['box','hip','spire','drum','cone'].includes(kind) &&
+                    [x,y,z,w,d,h].every(Number.isFinite) && w>=.1 && d>=.1 && h>=.1 &&
+                    Math.abs(x)+w/2<=10 && Math.abs(y)+d/2<=10 && z>=0 && z+h<=20 &&
+                    typeof ink==='string' && /^#[a-f0-9]{6}$/i.test(ink);
+            }) && rows.some(row=>row[3]===0);
+        }
+    };
+    // One home mesh may be instanced thousands of times in a single city.
+    const home:ModSpec = {...model, label:'住宅预制件', validate:v=>model.validate(v) && JSON.parse(v).length<=8};
+    const traditions = 'east jiangnan shancheng japanese korean west mediterranean slavic boreal celtic fjord arctic steppe mideast iranian southasian swahili archipelago sylvan astral dwarven'.split(' ');
+    function scale(label:string,min:number,max:number):ModSpec {
+        return {...percent(label),scope:'scene',validate:v=>/^(0|[1-9][0-9]{0,2})$/.test(v) && +v>=min && +v<=max};
+    }
+    const scene:Record<string,ModSpec> = {
+        'scene.relief':scale('地形起伏',50,160), 'scene.icons':scale('聚落标志尺寸',60,145),
+        'scene.sun':scale('日照',60,140), 'scene.shadow':scale('投影强度',0,160),
+        'scene.treeSize':scale('树木尺寸',50,160), 'scene.wallHeight':scale('城墙高度',65,145),
+        'scene.wonder.*':model
+    };
+    for(const [key,label] of Object.entries({ground:'陆地',sea:'海面',water:'城市水面',banks:'河岸与桥梁',roads:'道路',trees:'树木',
+        walls:'城墙',fields:'农田',pastures:'马场',harbor:'港口',works:'大型工程',wonders:'人造奇观',
+        naturals:'自然奇观',cave:'地下世界',reef:'海底世界'})) scene['scene.'+key]=color('scene',label);
+    for(const t of traditions) {
+        const prefix='scene.arch.'+t+'.';
+        scene[prefix+'style']={scope:'scene',type:'tradition',label:'建筑式样',validate:v=>traditions.includes(v)};
+        scene[prefix+'home']=home;
+        scene[prefix+'roof']=color('scene','屋面');
+        scene[prefix+'wall']=color('scene','外墙');
+        scene[prefix+'height']=scale('楼体高度',60,160);
+        scene[prefix+'pitch']=scale('屋顶高度',50,180);
+        for(let rank=0;rank<=4;rank++) scene['scene.icon.'+t+'.'+rank]=model;
+    }
+    for(const kind of ['pass','ruin','reef','cave','sealed']) scene['scene.icon.'+kind]=model;
     const SCHEMA:Readonly<Record<string,ModSpec>> = Object.freeze({
+        ...scene,
         accent: color('ui','强调色'),
         titleColor: color('ui','世界名称'),
         statsColor: color('ui','世界统计'),
         markerColor: color('map','图标色'),
         roadColor: color('map','陆路颜色'),
         townTint: color('town','城镇色调'),
+        'geo.volcanicRock': percent('火山岩发育'),
+        'geo.minerals': percent('自然成矿潜势'),
+        'geo.recharge': percent('地下水补给'),
+        'geo.sediment': percent('河流输沙'),
+        'geo.upwelling': percent('海洋上升流'),
+        'geo.productivity': percent('海洋初级生产力'),
+        'geo.hazard': percent('灾害风险'),
         marker: {scope:'map',label:'地图图标',type:'bitmap',validate:(v:string) => /^[01]{81}$/.test(v),
             normalize:(v:unknown) => Array.isArray(v) && v.length===9 && v.every(row=>typeof row==='string' && /^[01]{9}$/.test(row)) ? v.join('') : v},
         'preset.*': {scope:'wizard',label:'预设',type:'choice',validate:(v:string) => /^[a-zA-Z0-9.]{1,24}$/.test(v)}
@@ -42,7 +103,8 @@
     for (const spec of Object.values(SCHEMA)) Object.freeze(spec);
     function describe(name:string):ModSpec|undefined {
         if (/^preset\.[a-zA-Z]{1,32}$/.test(name)) return SCHEMA['preset.*'];
-        return name !== 'preset.*' && Object.hasOwn(SCHEMA,name) ? SCHEMA[name] : undefined;
+        if (/^scene\.wonder\.[a-z][a-z0-9-]{1,47}$/.test(name)) return model;
+        return !name.endsWith('.*') && Object.hasOwn(SCHEMA,name) ? SCHEMA[name] : undefined;
     }
     const capabilities = () => Object.freeze(Object.keys(SCHEMA));
     function pick(rules:ModRules,...scopes:string[]) {
@@ -52,7 +114,7 @@
         check(record(m) && m['schema'] === 1, '仅支持 schema 1，请检查清单或升级游戏客户端');
         for (const field of Object.keys(m))
             check(fields.has(field), '不支持的模组字段 ' + field + '，请检查拼写或升级游戏客户端');
-        check(matches(id, m['id']), '无效的模组 ID');
+        check(isValidId(m['id']), '无效的模组 ID');
         const key = m['id'];
         check(typeof m['name'] === 'string' && m['name'].trim() && m['name'].length <= 100 && !/[\x00-\x1f\x7f]/.test(m['name']), key + ' 名称无效');
         check(matches(version, m['version']), key + ' 版本无效');
@@ -78,13 +140,13 @@
             check(typeof value==='string' && spec.validate(value), key+' 扩展字段值无效 '+k);
             rules[k]=value;
         }
-        const games = list(m['gameVersions'], target, key + ' gameVersions');
+        const games = list(m['gameVersions'], (v:unknown): v is string => matches(target, v), key + ' gameVersions');
         check(games.length, key + ' 未指定游戏版本');
         const deps = m['requires'] === undefined ? {} : m['requires'];
         check(record(deps) && Object.keys(deps).length <= 256, key + ' requires 必须为版本映射');
         for (const [dep, wanted] of Object.entries(deps))
-            check(matches(id, dep) && (wanted === '*' || matches(version, wanted)), key + ' 依赖格式错误 ' + dep);
-        const refs = (field:string) => list(m[field] === undefined ? [] : m[field], id, key + ' ' + field);
+            check(isValidId(dep) && (wanted === '*' || matches(version, wanted)), key + ' 依赖格式错误 ' + dep);
+        const refs = (field:string) => list(m[field] === undefined ? [] : m[field], isValidId, key + ' ' + field);
         return Object.freeze({
             ...info, rules: Object.freeze(rules), schema: 1, id: key, name: m['name'].trim(), version: m['version'], gameVersions: games,
             requires: Object.freeze({ ...deps } as ModRules), loadAfter: refs('loadAfter'), conflicts: refs('conflicts')
@@ -177,8 +239,15 @@
         if (bytes[0] !== 80) return parse(decode(bytes));
         const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
         const u16 = (i:number) => view.getUint16(i,true), u32 = (i:number) => view.getUint32(i,true);
-        const end = bytes.length - 22;
-        check(end >= 85 && u32(end) === 0x06054b50 && !u32(end+4) && !u16(end+20), 'ZIP 目录错误');
+        const searchStart = Math.max(0, bytes.length - 22 - 65535);
+        let end = -1;
+        for (let i = bytes.length - 22; i >= searchStart; i--) {
+            if (u32(i) === 0x06054b50 && i + 22 + u16(i + 20) === bytes.length) {
+                end = i;
+                break;
+            }
+        }
+        check(end >= 85 && !u32(end+4), 'ZIP 目录错误');
         const count = u16(end+10), directory = u32(end+16);
         check(count && count <= 32 && count === u16(end+8) && directory+u32(end+12)===end, 'ZIP 项数或长度错误');
         const files = new Map<string,string>(), ranges:number[][] = [];
@@ -192,13 +261,31 @@
             check(/^(mod|[a-z][a-z0-9-]{0,31})\.json$/.test(name) && !files.has(name) &&
                 len===u16(off+26) && name===decode(bytes.subarray(off+30,off+30+len)), 'ZIP 根目录文件名无效或重复');
             const method=u16(c+10), flags=u16(c+8), start=off+30+len+u16(off+28);
+            const hasDD = (flags & 8) !== 0;
+            const entryCrc = u32(c+16);
             total+=size;
+            check(!(flags & 1), 'ZIP 已加密，请不要设置密码');
             check(size<=65536 && total<=262144 && start+packed<=directory &&
-                !(flags & ~2054) && flags===u16(off+6) && [0,8].includes(method) && method===u16(off+8) &&
-                size===u32(off+22) && packed===u32(off+18) && u32(off+14)===u32(c+16),'不支持的 ZIP 或容量超限');
-            ranges.push([off,start+packed]);
+                !(flags & ~2062) && flags===u16(off+6) && [0,8].includes(method) && method===u16(off+8) &&
+                (size===u32(off+22) || (hasDD && u32(off+22)===0)) &&
+                (packed===u32(off+18) || (hasDD && u32(off+18)===0)) &&
+                (entryCrc===u32(off+14) || (hasDD && u32(off+14)===0)),'不支持的 ZIP 或容量超限');
+            let rangeEnd = start + packed;
+            if (hasDD) {
+                check(rangeEnd + 12 <= directory, 'ZIP 数据描述符截断');
+                if (rangeEnd + 16 <= directory && u32(rangeEnd) === 0x08074b50 &&
+                    u32(rangeEnd + 4) === entryCrc && u32(rangeEnd + 8) === packed && u32(rangeEnd + 12) === size) {
+                    rangeEnd += 16;
+                } else if (u32(rangeEnd) === entryCrc && u32(rangeEnd + 4) === packed && u32(rangeEnd + 8) === size) {
+                    rangeEnd += 12;
+                } else {
+                    throw Error('ZIP 数据描述符不匹配');
+                }
+            }
+            ranges.push([off,rangeEnd]);
             let data=bytes.subarray(start,start+packed);
             if(method===8){
+                check(typeof DecompressionStream === 'function', '当前浏览器不支持解压 ZIP 模组，请更新浏览器或改用未压缩的 JSON/ZIP');
                 const stream=new Blob([new Uint8Array(data)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
                 const reader=stream.getReader();
                 data=new Uint8Array(size);

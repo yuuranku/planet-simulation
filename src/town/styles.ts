@@ -1,5 +1,5 @@
   // 星球推演 · 城市生成器源码/src/styles.js
-  var labelsOf = (reg: any) => Object.fromEntries(Object.entries(reg).map(([k, v]: [string, any]) => [k, v.label]));
+  var labelsOf = (reg: Record<string, {label: string}>) => Object.fromEntries(Object.entries(reg).map(([k, v]) => [k, v.label]));
   var AXIS_LABEL = {
     culture: labelsOf(TRADITIONS),
     material: labelsOf(MATERIALS),
@@ -159,7 +159,18 @@
     fieldKind: "strip",
     terraces: false
   };
-  function resolveParams(axes: any, input: any, variant: any) {
+  // 近一代留下的旧宅比几十年前的旧宅保存得多。只保留既有住房，不回填人口。
+  function housingStock(city: { population: number; housingHistory?: { prior: number; recent: number } }): number {
+    const { population, housingHistory: history } = city;
+    if (!population || !history) return population;
+    const prior = Math.max(population, history.prior);
+    return population + .65 * (prior - population) + .3 * Math.max(0, history.recent - prior);
+  }
+  // 永久城镇门槛为 500 人。由小户独院逐渐过渡到一块宅地容纳多户的街坊。
+  function cottageShare(residents: number): number {
+    return clamp((500 - residents) / 340, 0, 1);
+  }
+  function resolveParams(axes: any, input: any, variant: number) {
     const T = TRADITIONS[axes.culture], M = MATERIALS[axes.material];
     const p = { ...BASE, ...CULTURE2[T.family], ...T.params, ...M.params, ...TERRAIN[axes.terrain] };
     p.plans = { ...p.plans };
@@ -174,7 +185,8 @@
     p.materialKey = axes.material;
     axes = p.axes;
     const k = input.key;
-    p.seed = hash32(TOWN_SEED_TAG, k.worldSeed, k.gridW, k.cityIndex, k.year, variant);
+    // 各历史年份沿用同一现世城址的街网和城防选型。人口、辖区与技术变化仍参与形制计算。
+    p.seed = hash32(TOWN_SEED_TAG, k.worldSeed, k.gridW, k.cityIndex, "present", variant);
     // 建筑轮廓不因切换历史年份、镜头或缓存键而重新抽签。
     p.architectureSeed = hash32(k.worldSeed, k.cityIndex, input.city.lib.id, variant);
     if (axes.material === "wood") {
@@ -215,12 +227,19 @@
     if (axes.material === "stone") p.density *= 1.1;
     // 岩洞和穹室内住房集中，按人口调节小城公共用地所占的比例。
     if(input.city.deep) p.density=deepDensity(input.city);
+    // 大城的街坊更紧凑。以人口等级连续过渡，避免城墙围住大面积没有住户的空宅地。
+    else if (!input.city.fort && !input.city.treeCity && !input.city.wonderCity && !input.city.magicCity)
+      p.density *= 1 + .38 * clamp((input.city.population - 10000) / 40000, 0, 1);
     const pop = input.city.population;
-    p.builtArea = Math.min(Math.PI * 2800 * 2800, pop / p.density * 1e6);
+    const stock = housingStock(input.city);
+    p.builtArea = Math.min(Math.PI * 2800 * 2800, stock / p.density * 1e6);
     // 取景范围保留过境道路与河岸，居住街坊只按本镇人口生长。
-    // 旧都和奇观城保留原城址，治所及魔法机构各留一处公共院落的用地。
-    const c = input.city, reserve = c.wonderCity || c.formerCapital ? 12e4 :
-      c.seat || c.capital || c.magicCity ? 2e4 : 5200;
+    // 与逐户安排住宅的小聚落采用同一人口界线。保留治所身份，按实际人口分配街坊。
+    const c = input.city;
+    p.smallSeat = !!c.seat && pop > 0 && pop < 500 && !c.capital && !c.heritage && !c.formerCapital &&
+      !c.wonderCity && !c.magicCity && !c.fort && !c.deep && !c.ancientPort && !c.lib.plan?.custom;
+    const reserve = c.wonderCity || c.formerCapital ? 12e4 :
+      (c.seat && !p.smallSeat) || c.capital || c.magicCity ? 2e4 : 5200;
     p.builtArea = Math.max(p.builtArea, reserve);
     p.settlementScale = clamp(pop / 1400, 0, 1);
     // 宅地达到取景可承载的上限后，增加住宅楼层，仍保留原来的商铺与仓储层。

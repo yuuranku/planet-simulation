@@ -275,8 +275,9 @@
             country: new Int16Array(nR + 1).fill(-1), prov: new Int16Array(nR + 1).fill(-1), civ: new Int16Array(nR + 1).fill(-1), rel: new Int16Array(nR + 1).fill(-1), relRaw: new Int16Array(nR + 1).fill(-1),
             landComp: new Int32Array(nR + 1), center: new Int32Array(nR + 1), cities: Array.from({ length: nR + 1 }, () => []) };
         const sy = new Float64Array(nR + 1), cxs = new Float64Array(nR + 1), sxs = new Float64Array(nR + 1);
-        const vote = (map: any, r: any, v: any) => { if (v < 0)
-            return; const k = r * 65536 + v; map.set(k, (map.get(k) || 0) + 1); };
+        const voteStride = Math.max(65536, N + 1);
+        const vote = (map: any, r: number, v: number) => { if (v < 0)
+            return; const k = r * voteStride + v; map.set(k, (map.get(k) || 0) + 1); };
         const vC = new Map(), vP = new Map(), vV = new Map(), vR = new Map(), vRR = new Map();
         for (let i = 0; i < N; i++) {
             const r = regionOf[i];
@@ -327,10 +328,10 @@
         for (const [map, out] of votes) {
             const best = new Int32Array(nR + 1);
             for (const [k, v] of map) {
-                const r = (k / 65536) | 0;
+                const r = Math.floor(k / voteStride);
                 if (v > best[r]) {
                     best[r] = v;
-                    out[r] = k % 65536;
+                    out[r] = k % voteStride;
                 }
             }
         }
@@ -344,7 +345,8 @@
             let ang = Math.atan2(sxs[r], cxs[r]);
             if (ang < 0)
                 ang += 2 * Math.PI;
-            R.cx[r] = (ang / (2 * Math.PI) * W + 0.5) * 2;
+            const cx = (ang / (2 * Math.PI) * W + 0.5) * 2;
+            R.cx[r] = cx >= 2 * W ? cx - 2 * W : cx;
             R.cy[r] = (sy[r] / n + 0.5) * 2;
         } // 全分辨率坐标
         // 区块中心格（离质心最近的本区块格），用于距离计算
@@ -392,6 +394,7 @@
                 R.landComp[r] = lc[R.center[r]];
         }
         // ---- 5. 邻接：陆路（共享边界）与海路（沿海区块经近海相连） ----
+        const pairStride = Math.max(65536, nR + 1);
         const edges = new Map(); // key → { a, b, len, rough, river, sea, km }
         for (let i = 0; i < N; i++) {
             const a = regionOf[i];
@@ -404,12 +407,24 @@
                 const b = regionOf[j];
                 if (!b || b === a)
                     continue;
-                const key = a < b ? a * 65536 + b : b * 65536 + a;
+                const key = a < b ? a * pairStride + b : b * pairStride + a;
                 let ed = edges.get(key);
                 if (!ed)
-                    edges.set(key, ed = { a: Math.min(a, b), b: Math.max(a, b), len: 0, rough: 0, river: 0, sea: 0 });
+                    edges.set(key, ed = { a: Math.min(a, b), b: Math.max(a, b), len: 0, rough: 0, river: 0, arid: 0, jungle: 0, sea: 0 });
                 ed.len++;
-                ed.rough += Math.max(eN[i], eN[j]) * 4 + Math.max(slopeN[i], slopeN[j]) * 20;
+                const riverSpan = h.order[i] >= 3 || h.order[j] >= 3;
+                const dryCell = ((h.kop[i] === 3 || h.kop[i] === 4 ? 1 : 0) + (h.kop[j] === 3 || h.kop[j] === 4 ? 1 : 0)) * 0.5;
+                const coldCell = ((h.T[i] < -8 ? 1 : 0) + (h.T[j] < -8 ? 1 : 0)) * 0.5;
+                const dryBarrier = riverSpan ? 0 : dryCell;
+                // 湿热热带密林/季雨林阻隔：高温高湿雨季泥泞叠加林冠与山岭起伏，沿大河航运减半（横跨密林山脊/流域间极难）
+                const avgT = (h.T[i] + h.T[j]) * 0.5, avgPr = (h.Pr[i] + h.Pr[j]) * 0.5;
+                const tropWet = Math.max(0, Math.min(1, (avgT - 18.5) / 7.5)) * Math.max(0, Math.min(1, (avgPr - 1150) / 1100));
+                const canopy = ((h.woodland[i] + h.woodland[j]) * 0.5) / 255;
+                const maxSlope = Math.max(slopeN[i], slopeN[j]);
+                const jungleBarrier = Math.min(1.15, tropWet * (0.45 + 0.85 * canopy) + Math.max(0, canopy - 0.55) * 0.45) * (riverSpan ? 0.52 : 1);
+                ed.arid += dryBarrier;
+                ed.jungle += jungleBarrier;
+                ed.rough += Math.max(eN[i], eN[j]) * 4 + maxSlope * 20 + dryBarrier * 5.5 + coldCell * 3.5 + jungleBarrier * (2.6 + maxSlope * 20);
                 if (h.order[i] >= 3 && h.order[j] >= 3)
                     ed.river++;
             }
@@ -440,7 +455,7 @@
                         const b = regionOf[j];
                         if (b && b !== sl[i] && h.oceanCoast[j] && sd[j] === 0) {
                             const a = sl[i];
-                            const key = a < b ? a * 65536 + b : b * 65536 + a;
+                            const key = a < b ? a * pairStride + b : b * pairStride + a;
                             const km = c * cellKm;
                             const o = seaLink.get(key);
                             if (o === undefined || km < o)
@@ -457,7 +472,7 @@
                         hq.push(j, nc);
                     }
                     else if (sl[j] !== sl[i] && isFinite(sd[j])) {
-                        const a = sl[i], b = sl[j], key = a < b ? a * 65536 + b : b * 65536 + a;
+                        const a = sl[i], b = sl[j], key = a < b ? a * pairStride + b : b * pairStride + a;
                         const km = (c + step + sd[j]) * cellKm;
                         const o = seaLink.get(key);
                         if (o === undefined || km < o)
@@ -468,7 +483,7 @@
             for (const [key, km] of seaLink) {
                 if (edges.has(key))
                     continue;
-                const a = (key / 65536) | 0, b = key % 65536;
+                const a = Math.floor(key / pairStride), b = key % pairStride;
                 edges.set(key, { a, b, len: 0, rough: 0, river: 0, sea: 1, km: Math.max(km, cellKm) });
             }
         }
@@ -478,6 +493,8 @@
             if (!ed.sea) {
                 ed.rough /= Math.max(1, ed.len);
                 ed.river /= Math.max(1, ed.len);
+                ed.arid /= Math.max(1, ed.len);
+                ed.jungle /= Math.max(1, ed.len);
                 ed.km = Math.max(cellKm, centerKm(ed.a, ed.b));
             }
         }

@@ -1,9 +1,32 @@
-    function changed(kind: any, rect?: any, record?: any, dir: any = 1) {
+    interface TerrainChangeStudio {
+        type: 'terrain';
+        before: Float32Array;
+        after: Float32Array;
+        coastBefore: Uint8Array;
+        coastAfter: Uint8Array;
+        preciseBefore: Uint8Array;
+        preciseAfter: Uint8Array;
+    }
+    type ChangeRecordStudio = TerrainChangeStudio | { type: string; layer?: string; before?: { parts?: readonly string[] } };
+    function changed(kind: 'objects' | 'label' | 'terrain' | 'table', rect?: readonly number[] | null, record?: ChangeRecordStudio, dir = 1) {
+        const parts = record && !('coastBefore' in record) ? record.before?.parts : undefined;
         S.roadView = null;
-        if (kind === 'terrain' || record?.before?.parts?.includes('culture') || record?.layer === 'culture' || curLayer() === 'culture')
+        let needsRebuild = false;
+        if (parts?.includes('geo')) {
+            S.natureBinding = null;
+            S.terrainComputedRev = S.terrainReadyRev = -1;
+            S.natConfig = null;
+            S.wadiView = null;
+            needsRebuild = true;
+            renderTools();
+        }
+        if (kind === 'terrain' || parts?.includes('culture') || (record && 'layer' in record && record.layer === 'culture') || curLayer() === 'culture')
             S.cultureOutline = null;
-        if ((S.step === 'people' && kind !== 'objects') || (record?.type === 'state' && record.before.parts.some((k: any) => ['culture', 'language', 'religion'].includes(k)))) {
-            S.suit = S.suitPending = null;
+        const affectsSites = (k: string) => ['culture', 'language', 'religion', 'cultures', 'languages', 'religions'].includes(k);
+        const refreshSites = kind === 'terrain' || parts?.includes('geo') || (S.step === 'people' && kind !== 'objects') ||
+            parts?.some(affectsSites) || (record && 'layer' in record && record.layer && affectsSites(record.layer));
+        if (refreshSites) {
+            S.suit = S.suitCanvas = S.suitPending = null;
         }
         if (record?.type === 'entityName') {
             kind = 'objects';
@@ -30,14 +53,14 @@
             if (S.nat && follow())
                 app.map.draw();
             scheduleLakePreview(S);
-            const sameLand = record?.type === 'terrain' && record.before.every((v: any, i: any) => (v > 0) === (record.after[i] > 0));
-            S.suit = null;
+            const hasFineDelta = !!(record && 'fineIdx' in record && (record as { fineIdx?: ArrayLike<number> }).fineIdx?.length);
+            const sameLand = !hasFineDelta && record?.type === 'terrain' && 'coastBefore' in record && record.before.every((v, i) => (v > 0) === (record.after[i] > 0));
             if (sameLand && S.analysisRev === d.terrainRev - 1)
                 S.analysisRev = d.terrainRev;
             else
                 scheduleAnalysis();
             const sameCoast = sameLand && S.coast?.rev === d.terrainRev - 1 && S.coast.source === d && !S.fullCoastPending &&
-                record.coastBefore.every((v: any, i: any) => (v === 0) === (record.coastAfter[i] === 0) && record.preciseBefore[i] === record.preciseAfter[i]);
+                record.coastBefore.every((v, i) => (v === 0) === (record.coastAfter[i] === 0) && record.preciseBefore[i] === record.preciseAfter[i]);
             if (sameCoast) {
                 S.coast.rev = d.terrainRev;
                 S.liveBox = null;
@@ -49,25 +72,26 @@
             }
             S.baseDirty = true;
             S.rect = null;
+            needsRebuild = true;
         }
-        if (kind === 'terrain' && !GEO_STEPS.includes(S.step))
+        if (needsRebuild && !GEO_STEPS.includes(S.step))
             rebuildAfterTerrainUndo();
-        if (kind === 'terrain' && S.step === 'province' && S.ov.suit)
+        if (refreshSites && S.step === 'province' && S.ov.suit)
             refreshSuitability();
         if (kind !== 'objects' && (kind !== 'terrain' || !GEO_STEPS.includes(S.step)))
             S.labelDirty = true;
         markDirty(true, kind !== 'terrain');
-        if (kind === 'terrain')
+        if (kind === 'terrain' || kind === 'label' || kind === 'table')
             renderTools();
         renderSteps();
         renderPanel();
         renderLegend();
         draw();
     }
-    function markDirty(user?: any, refreshPending: any = true) { S.dirty = true; if (user !== false)
+    function markDirty(user?: boolean, refreshPending = true) { S.dirty = true; if (user !== false)
         S.checkDirty = true; if (user !== false && S.opened)
         setPending(true, refreshPending); saveBadge(); clearTimeout(S.saveT); S.saveT = setTimeout(flushSave, 1200); }
-    function setPending(v: any, refresh: any = true) {
+    function setPending(v: boolean, refresh = true) {
         if (!!S.pending === !!v)
             return;
         S.pending = !!v;
@@ -81,9 +105,14 @@
             ui.bar.querySelector('.ed-go')?.classList.toggle('pend', S.pending);
         saveBadge();
     }
+    function draftSaveFailed(st: { saveErr: string | null; draftConflict?: boolean; dirty: boolean }, error: unknown) {
+        st.saveErr = error instanceof Error ? error.message : String(error);
+        st.draftConflict = error instanceof DraftConflict;
+        st.dirty = true;
+    }
     async function flushSave() {
         const st = S;
-        if (!st)
+        if (!st || st.draftConflict)
             return;
         for (;;) {
             if (st.saveP) {
@@ -103,14 +132,11 @@
             st.saveErr = null;
             const thumbnail = thumb();
             st.saveP = (async () => { try {
-                await saveDraft(st.doc, thumbnail);
-                if (st.worldKey)
-                    linkDraft(st.worldKey, st.doc.id);
-                st.savedAt = Date.now();
+                await saveDraft(st.doc, thumbnail, st);
+                st.draftConflict = false;
             }
-            catch (e: any) {
-                st.saveErr = e.message || String(e);
-                st.dirty = true;
+            catch (e: unknown) {
+                draftSaveFailed(st, e);
             }
             finally {
                 st.saveP = null;
@@ -128,10 +154,38 @@
         }
         const st = S;
         clearTimeout(st.saveT);
+        // 未修改的地图不自动建稿，但用户主动点保存时必须确实有一份可恢复的草稿。
+        if (!st.dirty && !st.saveP) {
+            if (!st.savedAt) st.dirty = true;
+            else try {
+                checkDraftSource(st.doc.id, st);
+            } catch (error) {
+                draftSaveFailed(st, error);
+                saveBadge();
+            }
+        }
         await flushSave();
         if (S !== st || !on)
             return;
-        if (st.saveErr)
+        if (st.draftConflict) {
+            const copy = await confirmBox('另存为独立草稿？', '其他窗口已修改或删除原稿。可保留当前改动，另存一份独立草稿并退出编辑，原世界和其他窗口的内容不会改变。', '另存并退出');
+            if (!copy || !on || S !== st) return;
+            const release = holdBusy('正在保存草稿副本…', st);
+            try {
+                const draft = { ...st.doc, id: C.newId(), standalone: true };
+                delete draft.terrainBinding;
+                await saveDraft(draft, thumb(), {});
+                if (!on || S !== st) return;
+                st.dirty = false;
+                st.saveErr = null;
+                close();
+                if (!app.data) app.studioClosed();
+                toast('已另存独立草稿，可从首页继续编辑。');
+            } catch (err) {
+                toast('另存失败：' + (err instanceof Error ? err.message : String(err)));
+            } finally { release(); }
+        }
+        else if (st.saveErr)
             toast('保存失败：' + st.saveErr);
         else if (!st.follow)
             toast('草稿已保存，可从首页的「继续编辑草稿」打开。');
@@ -141,7 +195,7 @@
             toast('草稿已保存。');
     }
     function saveStatus() { return S.saveErr ? '保存失败' : S.saveP ? '正在保存…' : S.dirty ? '等待自动保存' : '已保存在本机'; }
-    function saveButtonText() { return S.saveErr ? '重试保存' : S.saveP ? '保存中…' : '保存草稿'; }
+    function saveButtonText() { return S.draftConflict ? '另存草稿' : S.saveErr ? '重试保存' : S.saveP ? '保存中…' : '保存草稿'; }
     function saveBadge() {
         const el = $('stSave');
         if (!el)
@@ -157,8 +211,12 @@
             sb.textContent = saveButtonText();
     }
     function thumb() { try {
+        if (!S)
+            return '';
         if (S.follow && S.thumb)
             return S.thumb;
+        if (!ui?.cv || !(ui.cv.width > 0 && ui.cv.height > 0))
+            return S.thumb || '';
         const t = document.createElement('canvas');
         t.width = 256;
         t.height = 128;
@@ -166,26 +224,68 @@
         g.drawImage(ui.cv, 0, 0, 256, 128);
         return t.toDataURL('image/jpeg', 0.7);
     }
-    catch (e: any) {
+    catch (_e: unknown) {
         return '';
     } }
     // ---------- 推演服务（Worker） ----------
-    function busy(text: any) {
-        S.busy = text;
+    // 外层多步流程通过 holdBusy 持锁，防止内层 work() 的 finally(busy(null)) 提前释放面板惰性锁。
+    function applyBusyUi(text: string | null) {
+        if (S)
+            S.busy = text;
+        if (!ui)
+            return;
         for (const node of [ui.panel, ui.strip, ui.bar, ui.tab])
             node.inert = !!text;
         ui.busy.hidden = !text;
         if (text)
             ui.busy.querySelector('span').textContent = text;
+        else if (S?.exitAfterFailure)
+            queueMicrotask(resumeFailedExit);
     }
-    async function work(label: any, type: any, payload: any) {
+    function holdBusy(label: string, st = S): () => void {
+        if (!st) {
+            applyBusyUi(label);
+            return () => applyBusyUi(null);
+        }
+        const stack: Array<{ id: symbol; label: string }> = st.busyLocks || (st.busyLocks = []);
+        const token = { id: Symbol('busy'), label };
+        stack.push(token);
+        if (S === st) applyBusyUi(label);
+        let released = false;
+        return () => {
+            if (released) return;
+            released = true;
+            const idx = stack.indexOf(token);
+            if (idx >= 0) stack.splice(idx, 1);
+            if (S === st) {
+                const top = stack[stack.length - 1];
+                applyBusyUi(top ? top.label : null);
+            }
+        };
+    }
+    function resetBusyLocks(st = S) {
+        if (st && Array.isArray(st.busyLocks)) st.busyLocks.length = 0;
+        if (st === S) applyBusyUi(null);
+    }
+    function busy(text: string | null) {
+        if (text) {
+            applyBusyUi(text);
+            return;
+        }
+        const stack: Array<{ id: symbol; label: string }> | undefined = S?.busyLocks;
+        const top = stack && stack.length ? stack[stack.length - 1] : null;
+        applyBusyUi(top ? top.label : null);
+    }
+    async function work(label: string, type: string, payload: Record<string, unknown>) {
+        const session = S;
         busy(label);
         try {
-            const r = await (payload.bindNature ? callWithNature(type, payload) : app.call(type, payload));
+            const r = await (payload['bindNature'] ? callWithNature(type, payload) : app.call(type, payload));
             return r.data;
         }
         finally {
-            busy(null);
+            if (S === session)
+                busy(null);
         }
     }
     async function assertDraftBinding(d: {baseState?: unknown}, linked: boolean) {
@@ -197,7 +297,11 @@
                 throw Error('当前环境无法验证草稿所需的代码模组');
         }
     }
-    function cfgFor(d: unknown) { const st = baseState(d); return G.Config.toCfg(st); }
+    function cfgFor(d: Partial<CreationGeoBlock>) {
+        const cfg = G.Config.toCfg(baseState(d));
+        cfg.geoEditRev = d.geoEditMeta?.rev || 0;
+        return cfg;
+    }
     function baseState(d: any) {
         const current = S?.follow ? app.state : null;
         const st = JSON.parse(JSON.stringify(d.baseState || current || G.Config.defaults()));
@@ -218,7 +322,8 @@
         if (!st.rlibs && G.RelLib)
             st.rlibs = G.RelLib.snapshot();
         if (!st.slibs && G.SpeciesLib)
-            st.slibs = G.SpeciesLib.snapshot();
+            st.slibs = G.SpeciesLib.snapshot(!!st.magic);
+        if (!st.resourceLib) st.resourceLib = G.ResourceLib.snapshot();
         return st;
     }
     async function tectonic() {
@@ -246,10 +351,22 @@
         push({ type: 'state', before, after });
         changed('terrain');
     }
+    function assertLandAndSea(d: unknown) {
+        updateHumanLand();
+        const land: Uint8Array = C.humanView(d).land;
+        let hasLand = false, hasSea = false;
+        for (let i = 0; i < land.length; i++) {
+            if (land[i]) hasLand = true;
+            else hasSea = true;
+            if (hasLand && hasSea) return;
+        }
+        throw new Error(hasLand ? '整个世界都是陆地：至少需要一片海洋。' : '还没有陆地：请先绘制或生成世界轮廓。');
+    }
     async function loadGeography(st: any) {
         const d = st.doc, rev = d.terrainRev, cfg = cfgFor(d), config = C.natureConfigKey(cfg), rivers = riverKey(d);
         if (st.nat && st.natRev === rev && st.natConfig === config && st.natRivers === rivers)
             return;
+        assertLandAndSea(d);
         busy('正在按当前地形推演气候、水系和农业适宜度…');
         const key = !magicChanged(d) && st.terrainComputedRev === rev && st.terrainComputedRivers === rivers && st.terrainPreview?.key;
         const { data: r } = await callWithNature('creationNature', { cfg, ...(key ? { previewKey: key, bindNature: true } : humanTerrainInput(d)) });
@@ -274,22 +391,28 @@
             app.map.draw();
     }
     async function nature() {
+        const session = S;
         try {
-            await loadGeography(S);
+            await loadGeography(session);
+            if (!on || S !== session || !session?.nat)
+                return;
             renderAll();
-            const unresolved = S.nat.rejectedRiverEdits?.length || 0;
-            toast(unresolved ? '有 ' + unresolved + ' 处下游连接被地形阻隔或会形成回流，请调整末节点' : '水系与气候已更新，主要河段 ' + S.nat.riverN + ' 条');
+            const unresolved = session.nat.rejectedRiverEdits?.length || 0;
+            toast(unresolved ? '有 ' + unresolved + ' 处下游连接被地形阻隔或会形成回流，请调整末节点' : '水系与气候已更新，主要河段 ' + session.nat.riverN + ' 条');
         }
         finally {
-            busy(null);
+            if (S === session)
+                busy(null);
         }
     }
-    async function callWithNature(type: any, payload: any) {
+    async function callWithNature(type: string, payload: any) {
         const state = S, d = state.doc, rev = d.terrainRev, config = C.natureConfigKey(payload.cfg);
         const assertCurrent = () => {
             if (!on || S !== state || d.terrainRev !== rev || C.natureConfigKey(cfgFor(d)) !== config)
                 throw Error('地形或世界设置已变化，请按当前地图重新操作');
         };
+        if (!payload.natureKey && payload.cfg.geoV === 2 && d.geoEditMeta)
+            payload.geoEdits = C.geoInput(d);
         let response = await app.call(type, payload);
         assertCurrent();
         if (response.needsTerrain) {
@@ -297,7 +420,7 @@
             // using this session's validated original world or authored physical grid.
             state.natureBinding = null;
             const { natureKey, useCurrentNature, ...request } = payload;
-            response = await app.call(type, { ...request, ...humanTerrainInput(d, true) });
+            response = await app.call(type, { ...request, geoEdits: request.cfg.geoV === 2 ? C.geoInput(d) : undefined, ...humanTerrainInput(d, true) });
             assertCurrent();
         }
         if (response.natureRef)
@@ -393,7 +516,7 @@
         return change;
     }
     function seatScoresReady(d: any) {
-        return !!d._seatScores && d._seatRev === d.terrainRev && d._seatSeed === d.seed;
+        return !!d._seatScores && d._seatRev === d.terrainRev && d._seatSeed === d.seed && d._seatGeoRev === d.geoEditMeta?.rev;
     }
     function keepSeatScores(d: any, scores: any) {
         if (!scores || scores.length !== d.W * d.H)
@@ -401,6 +524,7 @@
         d._seatScores = scores;
         d._seatRev = d.terrainRev;
         d._seatSeed = d.seed;
+        d._seatGeoRev = d.geoEditMeta?.rev;
     }
     async function prepareSeatScores(d: any) {
         if (seatScoresReady(d))
@@ -483,7 +607,8 @@
                 state.suitPending = null;
         }
     }
-    async function regenerateCities(d: any, mode: any = 'fill', target: any = null, culture: any = null) {
+    async function regenerateCities(d: any, mode: string = 'fill', target: number | null = null, culture: number | null = null) {
+        assertLandAndSea(d);
         const cfg = cfgFor(d);
         let sites = d.cities;
         if (culture != null) {
@@ -520,16 +645,26 @@
         return C.mergeGeneratedCities(d, candidates, mode, r.target + d.cities.length - sites.length);
     }
     async function humanSim() {
-        const d = doc();
+        if (!on || !S || S.busy) return;
+        const session = S, d = doc();
+        try {
+            assertLandAndSea(d);
+        }
+        catch (err: unknown) {
+            toast(err instanceof Error ? err.message : String(err));
+            return;
+        }
         if (!(await confirmBox('用人文推演生成全部人文？', '将在当前地形上运行世界生成器的人文推演，生成国家、省份、文化、语言、宗教、城市、陆路与水路，覆盖这些图层现有的内容（可撤销）。大约需要半分钟到一两分钟。', '开始生成')))
             return;
+        if (!on || S !== session || S.doc !== d) return;
         const parts = ['country', 'province', 'culture', 'language', 'religion', 'cities', 'roads'], before = C.snapshotState(d, parts);
         const r = await work('人文推演中…', 'creationHuman', { cfg: cfgFor(d), ...humanTerrainInput(d) });
-        if (!r)
+        if (!r || !on || S !== session || S.doc !== d)
             return;
         importHuman(d, r, 'auto');
-        push({ type: 'state', before, after: C.snapshotState(d, parts) });
-        changed('label');
+        const record = { type: 'state', before, after: C.snapshotState(d, parts) };
+        push(record);
+        refreshAfterUndo(record, 1);
         toast('人文已生成：可以继续修改任何一层');
     }
     // 交通重算复用世界生成器的人文道路/海运引擎，并以当前城市为节点。
@@ -595,9 +730,9 @@
         // Keep the live draft available to autosave while the two worker jobs run.
         const plan = { ...d, cities: addCities ? d.cities.map((city: any) => ({ ...city })) : d.cities, roads: d.roads.slice(), modes: { ...d.modes } };
         const session = S;
+        const releaseBusy = holdBusy(addCities ? '正在准备城市选址…' : '正在准备交通地形…', session);
         let cities = 0;
         try {
-            busy(addCities ? '正在准备城市选址…' : '正在准备交通地形…');
             await new Promise((resolve: any) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             if (addCities && plan.cities.length < 2) {
                 const target = clampStudio(Math.round(S.opt.roadCityCount || 8), 2, 800);
@@ -656,45 +791,46 @@
             renderPanel();
         }
         finally {
-            if (S === session)
-                busy(null);
+            releaseBusy();
         }
         toast(S.roadResult);
     }
     // 把人文结果（推演结果或现有世界）写进底稿；全部标记为“自动生成”
-    function importHuman(d: any, r: any, src: any) {
-        if (r.seatScores)
-            keepSeatScores(d, r.seatScores);
+    function importHuman(d: any, r: any, src: 'auto', reserved: readonly number[] = []) {
+        const ids: ReturnType<typeof labelIdsSim> = C.labelIds(d, r, reserved);
         const map: any = {};
-        for (const table of [...C.LABELS.map((k: any) => C.TABLE[k]), 'cities'])
-            for (const e of r[table] || [])
-                if (Number.isInteger(e.creation))
-                    d.nextId = Math.max(d.nextId, e.creation + 1);
+        // 先备齐所有栅格编号，确保容量不足时不会在原稿留下半张地图。
         for (const k of C.LABELS) {
-            const list = r[C.TABLE[k]] || [], L = r[k];
-            map[k] = list.map((e: any, j: any) => ({ id: C.nextId(d), name: e.name, color: e.color || C.color(j, k), src, sourceIndex: Object.hasOwn(e, 'sourceIndex') ? e.sourceIndex : j, sourceCreation: e.creation ?? null,
+            const list = r[C.TABLE[k]] || [];
+            map[k] = list.map((e: any, j: number) => ({ id: ids.take(), name: e.name, color: e.color || C.color(j, k), src, sourceIndex: e.sourceIndex ?? null, sourceCreation: e.creation ?? null,
                 ...(k === 'province' ? { country: null } : {}), ...(k === 'culture' ? { subsistence: e.subsistence || null, library: e.library, libraryId: e.libraryId, species: e.species } : {}), ...(k === 'religion' ? { lib: e.lib, type: e.type } : {}) }));
             if (k === 'province')
                 map[k].forEach((ent: any, j: any) => { ent.country = map.country[r.provinces[j].country]?.id ?? null; });
             if (k === 'language')
                 map[k].forEach((ent: any, j: any) => { ent.culture = map.culture[r.languages[j].culture]?.id ?? null; });
+        }
+        map.country.forEach((e: any, j: number) => C.importCountry(e, r.countries[j], map, true));
+        if (r.seatScores)
+            keepSeatScores(d, r.seatScores);
+        d.nextId = ids.nextId;
+        for (const k of C.LABELS) {
+            const L = r[k], labels = map[k].map((e: { id: number }) => e.id);
             d[C.TABLE[k]] = map[k];
             d.modes[k] = map[k].length ? 'auto' : 'empty';
-            const ids = map[k].map((e: any) => e.id);
             for (let i = 0; i < d.layers[k].length; i++)
-                d.layers[k][i] = ids[L?.[i]] ?? -1;
+                d.layers[k][i] = labels[L?.[i]] ?? -1;
         }
-        map.country.forEach((e: any, j: any) => C.importCountry(e, r.countries[j], map, true));
         delete d.human;
         if (r.human) {
             const layers: any = {};
             for (const k of C.LABELS)
-                layers[k] = Int16Array.from(r.human.layers[k], (v: any) => v < 0 ? v : map[k][v]?.id ?? -1);
+                layers[k] = Int16Array.from(r.human.layers[k], (v: number) => v < 0 ? v : map[k][v]?.id ?? -1);
             C.ensureHuman(d, { W: r.human.W, H: r.human.H, land: r.human.land, layers });
         }
         else
             C.ensureHuman(d);
-        d.cities = (r.cities || []).map((c: any, j: any) => ({ id: C.nextId(d), name: c.name, x: c.x, y: c.y, size: c.size, pop: c.pop, type: c.type, capital: !!c.capital, src, sourceIndex: Object.hasOwn(c, 'sourceIndex') ? c.sourceIndex : j, sourceCreation: c.creation ?? null }));
+        d.cities = (r.cities || []).map((c: { name: string; x: number; y: number; size: string; pop: number;
+            type: string; capital: boolean; sourceIndex?: number | null; creation?: number }) => ({ id: C.nextId(d), name: c.name, x: c.x, y: c.y, size: c.size, pop: c.pop, type: c.type, capital: !!c.capital, src, sourceIndex: c.sourceIndex ?? null, sourceCreation: c.creation ?? null }));
         (r.cities || []).forEach((c: any, j: any) => { const p = map.province[c.seatProvince], city = d.cities[j]; if (p && city && c.province === c.seatProvince)
             p.autoSeat = city.id; });
         const near = (x: any, y: any) => { let best = null, dist = 1.5; for (const c of d.cities) {
@@ -706,7 +842,8 @@
                 best = c;
             }
         } return best; };
-        d.roads = (r.roads || []).filter((l: any) => l.pts.length >= 4).map((l: any, j: any) => ({ id: C.nextId(d), kind: l.kind, cls: l.cls, a: Object.hasOwn(l, 'cityA') ? (d.cities[l.cityA]?.id ?? null) : (near(l.pts[0], l.pts[1])?.id ?? null), b: Object.hasOwn(l, 'cityB') ? (d.cities[l.cityB]?.id ?? null) : (near(l.pts.at(-2), l.pts.at(-1))?.id ?? null), pts: l.pts.slice(), ...(l.knots && { knots: l.knots.slice() }), src: l.src || 'unknown', needsRebuild: !!l.needsRebuild, sourceIndex: j }));
+        d.roads = (r.roads || []).filter((l: { pts: number[] }) => l.pts.length >= 4)
+            .map((l: { kind: string; cls: string; cityA: number; cityB: number; pts: number[]; knots?: number[]; src?: string; needsRebuild?: boolean }) => ({ id: C.nextId(d), kind: l.kind, cls: l.cls, a: Object.hasOwn(l, 'cityA') ? (d.cities[l.cityA]?.id ?? null) : (near(l.pts[0], l.pts[1])?.id ?? null), b: Object.hasOwn(l, 'cityB') ? (d.cities[l.cityB]?.id ?? null) : (near(l.pts.at(-2), l.pts.at(-1))?.id ?? null), pts: l.pts.slice(), ...(l.knots && { knots: l.knots.slice() }), src: l.src || 'unknown', needsRebuild: !!l.needsRebuild }));
         const roadMode = (kind: any) => { const lines = d.roads.filter((r: any) => r.kind === kind); return !lines.length ? 'empty' : lines.some((r: any) => r.src !== 'auto') ? 'edited' : 'auto'; };
         d.modes.cities = d.cities.length ? 'auto' : 'empty';
         d.modes.roads = roadMode('land');
@@ -837,41 +974,73 @@
         return [...required];
     }
     // ---------- 应用到地图 / 放弃改动 ----------
+    function canPublishDraft() {
+        if (!on || !S || S.applying || S.buildingHistory || S.busy || !ui.modal.hidden)
+            return false;
+        // 未收笔的临时数据尚未进入撤销栈，flushSave 也会推迟保存。
+        if (S.stroke || dragCity || S.lasso || S.roadGesture || S.geoGesture || S.riverGesture || S.draft || S.riverDraft) {
+            toast('请先完成或取消当前绘制、拖动，再应用或生成世界。');
+            return false;
+        }
+        return true;
+    }
+    function appliedWorldState(
+        state: Record<string, unknown> & { creation?: { overlayTerrain?: boolean }; humanEdit?: { rev: number; partial?: boolean }; soloRolls?: Record<string, number> },
+        d: { id: string; name: string; geoRockVal?: Uint8Array; geoOreGrade?: Uint8Array },
+        asset: { hash: string; name: string; mime: string; byteLength: number }
+    ) {
+        const st = JSON.parse(JSON.stringify(state)) as typeof state;
+        // 关联重摇拿上次编辑稿推演历史。将它留作历史底稿，最新稿只作用于当代地图。
+        if (st.humanEdit?.partial) {
+            // 直接上传的原图需要按原样本位深读取，再叠加编辑高程；手绘发布时的高度图可直接读取。
+            const originalMap = st['terrainInput'] && (!st.creation || st.creation.overlayTerrain);
+            st.creation = { ...st.humanEdit, ...(originalMap ? { overlayTerrain: true } : {}) };
+        }
+        if ((d.geoRockVal?.some(Boolean) || d.geoOreGrade?.some(Boolean)) && st.soloRolls) delete st.soloRolls['geology'];
+        // 手绘河流随底稿保存，st.rivers 仍是生成历史时使用的河流。
+        const rev = (st.humanEdit?.rev || 0) + 1;
+        const pack = { hash: asset.hash, name: asset.name, mime: asset.mime, byteLength: asset.byteLength };
+        return { ...st, humanEdit: { version: 1, draft: d.id, name: d.name, rev, at: Date.now(), pack } };
+    }
     async function applyToMap() {
-        if (S.applying)
+        if (!canPublishDraft())
             return;
-        const d = doc();
+        const session = S, d = doc();
         if (magicChanged(d)) return buildHistory();
-        if (S.follow && S.baseDoc && d.name !== S.baseDoc.name && !differsFromBase(false)) {
+        if (session.follow && session.baseDoc && d.name !== session.baseDoc.name && !differsFromBase(false)) {
             const previousName = d.baseWorldName;
-            S.applying = true;
-            busy('正在保存世界名称…');
+            session.applying = true;
+            const releaseBusy = holdBusy('正在保存世界名称…', session);
             d.baseWorldName = d.name;
-            S.dirty = true;
+            session.dirty = true;
             try {
                 await flushSave();
-                if (S.saveErr)
-                    throw new Error(S.saveErr);
+                if (!on || S !== session) return;
+                if (session.saveErr)
+                    throw new Error(session.saveErr);
                 if (!await app.renameCurrentWorld(d.name))
                     throw new Error('世界存档未能更新');
-                S.baseDoc.name = d.name;
-                S.pending = false;
-                S.applying = false;
-                busy(null);
+                if (!on || S !== session) return;
+                session.baseDoc.name = d.name;
+                session.pending = false;
+                session.applying = false;
+                releaseBusy();
                 close();
                 toast('世界名称已保存');
             }
             catch (error: any) {
                 d.baseWorldName = previousName;
-                S.applying = false;
-                busy(null);
-                markDirty(true, false);
-                renderTools();
-                toast('改名未保存：' + error.message);
+                session.applying = false;
+                releaseBusy();
+                if (on && S === session) {
+                    markDirty(true, false);
+                    renderTools();
+                    toast('改名未保存：' + error.message);
+                }
             }
             return;
         }
-        if (!S.follow) {
+        if (!session.follow) {
             await buildHistory();
             return;
         }
@@ -881,7 +1050,7 @@
             toast('有 ' + stale.length + ' 条路线因城市变动需要处理：请按现有城市重算自动路线，或删除失效路线。');
             return;
         }
-        if (!app.data || !S.baseT || !S.full) {
+        if (!app.data || !session.baseT || !session.full) {
             toast('当前世界的地形基准未就绪，请重新打开编辑器。');
             return;
         }
@@ -890,75 +1059,106 @@
             toast('当前修改已经应用');
             return;
         }
-        const terrainChanged = terrainDiffers(d, S.baseT, S.baseDoc);
+        const terrainChanged = terrainDiffers(d, session.baseT, session.baseDoc), geoChanged = geoDiffers(d, session.baseDoc);
         if (terrainChanged && app.isBuiltinEarth()) { toast('地球存档只接受人文修改'); return; }
-        S.applying = true;
-        busy(terrainChanged ? '正在保存地形…' : '正在应用人文修改…');
+        session.applying = true;
+        const releaseBusy = holdBusy(terrainChanged ? '正在保存地形…' : geoChanged ? '正在应用地理修改…' : '正在应用人文修改…', session);
         renderTools();
+        let surface: { key?: string; elev: Float32Array; outlineLakes?: Uint8Array; land: Uint8Array; display?: Float32Array; lakes?: Uint8Array } | null = null;
+        const releaseSurface = () => {
+            if (surface?.key) {
+                app.call('creationClearTerrain', { key: surface.key }).catch(console.warn);
+                surface = null;
+            }
+        };
         try {
             await assertDraftBinding(d, true);
-            let currentElevation = S.baseDoc?.currentElevation, currentLakes = S.baseDoc?.currentLakes;
-            let surface = null;
+            if (!on || S !== session) return;
+            let currentElevation = session.baseDoc?.currentElevation, currentLakes = session.baseDoc?.currentLakes;
             if (terrainChanged) {
-                const { data } = await terrainRequest(S, true);
+                const { data } = await terrainRequest(session, true);
                 surface = data;
-                currentElevation = surface.elev;
-                currentLakes = surface.outlineLakes;
-                C.setHumanLand(d, surface.land, d.W * 2, d.H * 2);
+                if (!on || S !== session) {
+                    releaseSurface();
+                    return;
+                }
+                currentElevation = surface!.elev;
+                currentLakes = surface!.outlineLakes;
+                C.setHumanLand(d, surface!.land, d.W * 2, d.H * 2);
             }
             else
                 updateHumanLand();
             const errs = C.check(d).filter((x: any) => x.level === 'error');
             if (errs.length) {
-                S.applying = false;
-                busy(null);
+                releaseSurface();
+                session.applying = false;
+                releaseBusy();
                 setStep('check');
                 toast('应用前先处理：' + errs[0].text);
                 return;
             }
             await flushSave();
-            if (S.saveErr)
-                throw new Error('草稿保存失败：' + S.saveErr);
+            if (!on || S !== session) {
+                releaseSurface();
+                return;
+            }
+            if (session.saveErr)
+                throw new Error('草稿保存失败：' + session.saveErr);
+            checkDraftSource(d.id, session);
             // Persist the exact physical raster for replay after a reopen or export. A later
             // human-only edit carries it forward without running the natural simulation.
             const packed = C.pack({ ...d, sculptOrigin: undefined, substrateStrength: undefined }, currentElevation, currentLakes), appliedDoc = C.unpack(packed), bytes = await gzip(packed), asset = await G.WorldAssets.put(new File([bytes], d.name + '.creation', { type: 'application/octet-stream' }));
-            // 原地应用：手绘河流随底稿（humanEdit）保存，像地形修改一样叠在既有历史之上；st.rivers 只记生成历史时用过的河流
-            const st = JSON.parse(JSON.stringify(app.state)), rev = (st.humanEdit?.rev || 0) + 1;
-            st.humanEdit = { version: 1, draft: d.id, name: d.name, rev, at: Date.now(), pack: { hash: asset.hash, name: asset.name, mime: asset.mime, byteLength: asset.byteLength } };
+            if (!on || S !== session) {
+                releaseSurface();
+                return;
+            }
+            const st = appliedWorldState(app.state, d, asset);
             const input = C.engineInput(appliedDoc, { current: true });
-            input.requiredSeatIds = requiredSeatIds(d, S.baseDoc);
+            input.requiredSeatIds = requiredSeatIds(d, session.baseDoc);
             if (terrainChanged)
                 input.currentElevation = currentElevation;
-            const rec = await app.applyCreationCurrent(st, input, d.name !== S.baseDoc?.name ? d.name : undefined);
+            const rec = await app.applyCreationCurrent(st, input, d.name !== session.baseDoc?.name ? d.name : undefined, { deferRefresh: true });
+            const appliedSurface = surface;
+            surface = null;
+            if (!on || S !== session) {
+                if (app.map) app.map.deferRaster = false;
+                return;
+            }
             const worldKey = rec?.key || curWorldKey();
             try {
-                moveDraft(S.worldKey, worldKey, d.id);
+                moveDraft(session.worldKey, worldKey, d.id);
             }
-            catch (error: any) {
+            catch (error: unknown) {
                 console.warn('无法更新本机草稿关联', error);
             }
-            S.worldKey = worldKey;
+            session.worldKey = worldKey;
+            d.baseWorldName = d.name;
             delete d.sculptOrigin;
             delete d.substrateStrength;
             delete d.generatedElevation;
             delete d.generatedLakes;
-            S.baseDoc = appliedDoc;
-            S.baseL = appliedDoc.layers;
-            S.baseT = appliedDoc.terrain;
-            S.full = { ...S.full, full: currentElevation || S.full.full, T: S.baseT, display: surface ? surface.display : S.full.display,
-                lakes: surface ? surface.lakes : S.full.lakes, fineOutline: appliedDoc.fineOutline,
+            session.baseDoc = appliedDoc;
+            session.baseL = appliedDoc.layers;
+            session.baseT = appliedDoc.terrain;
+            session.full = { ...session.full, full: currentElevation || session.full.full, T: session.baseT, display: appliedSurface ? appliedSurface.display : session.full.display,
+                lakes: appliedSurface ? appliedSurface.lakes : session.full.lakes, fineOutline: appliedDoc.fineOutline,
                 preciseOutline: appliedDoc.preciseOutline, preciseHeight: appliedDoc.preciseHeight, preciseOrigin: appliedDoc.preciseOrigin };
-            S.pending = false;
-            S.applying = false;
-            busy(null);
+            session.pending = false;
+            session.applying = false;
+            releaseBusy();
             close();
-            toast(terrainChanged ? '地形修改已保存' : '人文修改已应用并保存；地形与既有历史保留');
+            toast(terrainChanged ? '地形修改已保存' : geoChanged ? '地理修改已保存，既有历史保留' : '人文修改已应用并保存；地形与既有历史保留');
         }
-        catch (e: any) {
-            S.applying = false;
-            busy(null);
+        catch (e: unknown) {
+            releaseSurface();
+            if (app.map)
+                app.map.deferRaster = false;
+            session.applying = false;
+            releaseBusy();
+            if (!on || S !== session) return;
             setPending(true);
-            const issue = e.provinceSeat, province = issue && C.entity(d, 'province', issue.provinceId);
+            const err = e as { message?: string; provinceSeat?: { provinceId?: number; point?: [number, number] } };
+            const issue = err?.provinceSeat, province = issue && C.entity(d, 'province', issue.provinceId);
             if (province) {
                 const focus = () => {
                     S.sel.province = province.id;
@@ -969,7 +1169,7 @@
                     if (issue.point)
                         (centerOn as any)(...issue.point);
                     hint('「' + province.name + '」' + (issue.point ? '待设治所。点本省城市设为治所，点省内空地可新建治所。' : '尚无省界。请在所属国家境内绘制省界后设置治所。'));
-                    toast(e.message);
+                    toast(err?.message || String(e));
                 };
                 if (terrainNeedsRebuild()) {
                     renderTools();
@@ -980,20 +1180,27 @@
             }
             else {
                 renderAll();
-                toast((S.saveErr ? '未能应用，修改仍在当前页面，请重试保存：' : '未能应用，已保存的草稿仍可继续编辑：') + e.message);
+                toast((session.saveErr ? '未能应用，修改仍在当前页面，请重试保存：' : '未能应用，已保存的草稿仍可继续编辑：') + (err?.message || String(e)));
             }
+        }
+        finally {
+            session.applying = false;
+            releaseBusy();
         }
     }
     async function discardAll() {
-        const d = doc();
-        if (!S.baseT)
+        const d = doc(), session = S;
+        if (!S.baseT || S.busy || S.applying)
             return;
         if (!(await confirmBox('放弃全部改动？', '地形、魔法、国家、省份、文化、城市与道路都回到这张地图原来的样子（可以撤销）。', '放弃改动')))
             return;
-        const parts = ['name', 'magic', 'terrain', ...C.LABELS, 'cities', 'roads', 'rivers'], before = C.snapshotState(d, parts);
+        if (!on || S !== session || S?.doc !== d || S.busy || S.applying)
+            return;
+        const parts = ['name', 'magic', 'terrain', 'geo', ...C.LABELS, 'cities', 'roads', 'rivers'], before = C.snapshotState(d, parts);
         before.plateSeed = d.seed;
         if (S.baseDoc) {
             d.name = S.baseDoc.name;
+            Object.assign(d, C.geoInput(S.baseDoc));
             if (S.baseDoc.seed !== undefined)
                 d.seed = S.baseDoc.seed;
         }
@@ -1049,11 +1256,16 @@
                     d[k] = JSON.parse(JSON.stringify(S.baseDoc[k]));
                 else if (k === 'rivers')
                     d[k] = [];
+            d.nextId = Math.max(d.nextId, S.baseDoc.nextId);
             Object.assign(d.modes, S.baseDoc.modes);
         }
         if (S.baseDoc?.human)
             d.human = C.unpack(C.pack(S.baseDoc)).human;
         d.terrainRev++;
+        S.city = S.road = S.roadNode = S.draft = S.lasso = S.riverDraft = S.riverSel = S.riverGesture = S.riverWidthPreview = S.generatedSelection = null;
+        for (const k of C.LABELS)
+            if (S.sel[k] != null && !C.entity(d, k, S.sel[k])) S.sel[k] = null;
+        if (S.provCountry != null && !C.entity(d, 'country', S.provCountry)) S.provCountry = null;
         const afterDiscard = C.snapshotState(d, parts);
         afterDiscard.plateSeed = d.seed;
         push({ type: 'state', before, after: afterDiscard });
@@ -1116,11 +1328,14 @@
                 wgt[i] = t * t * (3 - 2 * t);
             }
         }
+        const session = S;
         const before = C.snapshotState(d, ['terrain']), k = again ? last.k + 1 : 0;
         const cfg = cfgFor(d);
         if (k)
             cfg.seed = (cfg.seed + 7919 * k) | 0;
         const r = await work('正在按轮廓生成地势…', 'creationRelief', { cfg, heightmap: input });
+        if (!r || !on || S !== session || S.doc !== d)
+            return;
         const full = r.full;
         if (!(full instanceof Float32Array) || full.length !== input.elev.length)
             throw Error('生成的物理高程与底稿尺寸不符');
@@ -1148,42 +1363,40 @@
             toast(scope === 'all' ? '已按轮廓重塑整个世界的地形：海岸线没有动。可以撤销，也可以换一版。' : '已重塑你改过的地方：新画的陆地有了山地、丘陵与平原，周围平滑衔接。不满意可以撤销。');
     }
     // ---------- 生成历史 ----------
-    function publicationDialog(d: any) {
-        const state = baseState(d), modal = ui.modal, rebuilding = S.follow, opener = document.activeElement;
-        return new Promise((resolve: any) => {
-            modal.hidden = false;
+    function publicationDialog(d: Record<string, unknown>, opener: Element | null) {
+        const state = baseState(d), modal = ui.modal, rebuilding = S.follow;
+        return new Promise<{ state: Record<string, unknown> & { magic?: unknown }; mode: string } | null>((resolve, reject) => {
             modal.innerHTML = `<div class="st-dlg st-publish" role="dialog" aria-modal="true" aria-labelledby="stPublishTitle">
         <h3 id="stPublishTitle">${rebuilding ? '重新推演世界' : '生成世界'}</h3>
         <div class="st-publish-body"><fieldset class="st-build-modes"><legend>生成方式</legend>
-          <label><input type="radio" name="stBuildMode" value="authored" ${d.buildMode === 'authored' ? 'checked' : ''}><span><b>按当前编辑生成</b><small>保留已画的湖岸、人文范围、城市和道路。未画的人文区域保持空白，历史年表从空白开始。</small></span></label>
-          <label><input type="radio" name="stBuildMode" value="complete" ${d.buildMode !== 'authored' ? 'checked' : ''}><span><b>填充所有细节</b><small>保留手绘设定，在适宜的空白地区补全国家、省份、城市与交通，再推演完整历史。</small></span></label>
+          <label><input type="radio" name="stBuildMode" value="authored" ${d['buildMode'] === 'authored' ? 'checked' : ''}><span><b>按当前编辑生成</b><small>保留已画的湖岸、人文范围、城市和道路。未画的人文区域保持空白，历史年表从空白开始。</small></span></label>
+          <label><input type="radio" name="stBuildMode" value="complete" ${d['buildMode'] !== 'authored' ? 'checked' : ''}><span><b>填充所有细节</b><small>保留手绘设定，在适宜的空白地区补全国家、省份、城市与交通，再推演完整历史。</small></span></label>
         </fieldset><p>两种方式都按当前地形计算气候、河流和湖泊。开启魔法地貌可能改变海陆轮廓。${rebuilding ? '生成成功后更新这张地图。' : ''}</p>
         <details><summary>文明、军事与魔法设置</summary><div class="st-civilization wiz"></div></details></div>
         <div class="st-row"><button type="button" class="btn ghost" data-r="0">取消</button><button type="button" class="btn primary" data-r="1">${rebuilding ? '重新推演并保存' : '生成世界'}</button></div></div>`;
-            G.Wizard.editCivilization(modal.querySelector('.st-civilization'), state);
-            const finish = (apply: any) => {
-                const result = apply ? { state, mode: modal.querySelector('input[name="stBuildMode"]:checked').value } : null;
+            const finish = (apply: boolean) => {
+                const checkedRadio = modal.querySelector('input[name="stBuildMode"]:checked') as HTMLInputElement | null;
+                const result = apply ? { state, mode: checkedRadio ? checkedRadio.value : 'complete' } : null;
                 modal.hidden = true;
                 modal.onclick = null;
                 modal.onkeydown = null;
                 modal.replaceChildren();
-                if (opener?.isConnected)
-                    (opener as any).focus({ preventScroll: true });
+                if (opener instanceof HTMLElement && opener.isConnected)
+                    opener.focus({ preventScroll: true });
                 resolve(result);
             };
-            modal.onclick = (e: any) => {
-                const button = e.target.closest('[data-r]');
-                if (button || e.target === modal)
-                    finish(button?.dataset.r === '1');
-            };
-            modal.onkeydown = (e: any) => {
-                if (e.key === 'Escape') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    finish(false);
-                }
-            };
-            modal.querySelector('input:checked').focus();
+            try {
+                G.Wizard.editCivilization(modal.querySelector('.st-civilization'), state);
+            } catch (err: unknown) {
+                modal.hidden = true;
+                modal.onclick = null;
+                modal.onkeydown = null;
+                modal.replaceChildren();
+                reject(err);
+                return;
+            }
+            modal.hidden = false;
+            bindStudioDialog(modal, finish);
         });
     }
     async function fillPublication(d: any, recomputeAutoHuman: any) {
@@ -1210,129 +1423,181 @@
         return copy;
     }
     async function buildHistory() {
-        if (!ui.modal.hidden || S.busy)
+        if (!canPublishDraft())
             return;
-        const d = doc(), editor = S, hasModes = !S.follow || !!d.buildMode;
-        try { await assertDraftBinding(d, !!editor.follow); }
-        catch (err) { toast(String(err)); return; }
-        if (!on || S !== editor) return;
-        const choice: any = hasModes ? await publicationDialog(d) : null;
-        if ((hasModes && !choice) || !on || S !== editor)
-            return;
-        updateHumanLand();
-        if (choice && G.MagicSettings.encodeKey(choice.state.magic) !== G.MagicSettings.encodeKey(d.baseState?.magic) &&
-            !await setMagic(d,choice.state.magic)) return;
-        const errs = C.check(choice ? { ...d, baseState: choice.state, buildMode: choice.mode } : d).filter((x: any) => x.level === 'error');
-        if (errs.length) {
-            toast(errs[0].text);
-            return;
-        }
-        const authored = choice?.mode === 'authored';
-        if ((authored || d.cities.length < 2) && d.roads.some((r: any) => r.needsRebuild)) {
-            setStep('roads');
-            toast('仍有失效路线，请先重算自动交通或删除失效路线，再生成世界。');
-            return;
-        }
-        const changingMagic=choice ? G.MagicSettings.encodeKey(choice.state.magic)!==G.MagicSettings.encodeKey(app.state?.magic) : magicChanged(d);
-        const recomputeAutoHuman = !authored && !!S.baseT && (changingMagic || terrainDiffers(d, S.baseT, S.baseDoc));
-        const notes = [];
-        const keepCities = d.modes.cities !== 'empty' && !(recomputeAutoHuman && d.modes.cities === 'auto');
-        const transportKinds = !authored && keepCities && d.cities.length > 1 ? ['land', 'water'].filter((k: any) => d.modes[k === 'land' ? 'roads' : 'waterways'] === 'empty' || d.roads.some((r: any) => r.kind === k && r.needsRebuild)) : [];
-        if (transportKinds.length)
-            notes.push('按当前城市重新推演缺失或失效的交通');
-        if (keepCities && d.cities.some((c: any) => !cityLand(d, c.x, c.y) && !Number.isInteger(c.sourceIndex) && !Number.isInteger(c.sourceCreation))) {
-            toast('有城市位于水面，请先在省份与城市中将它移到陆地');
-            return;
-        }
-        const grid = d.W * 2, eta = grid >= 2720 ? '3–6 分钟' : grid >= 2176 ? '2–4 分钟' : '1–2 分钟';
-        const ok = choice || await confirmBox('重新推演世界与历史？', `地图会按你的改动重新推演。先生成地形并显示预览，再计算气候、水系、人文与历史。${recomputeAutoHuman ? '旧世界自动生成的国家、省份、文化、城市和道路等会重新推演；你主动编辑的人文图层仍作为设定。' : '你设定的人文图层仍作为推演依据。'}历史从文明之初重新推演，因此王朝、附庸关系和游牧部族可能与原来不同。预计 ${eta}。<br>推演成功后保存到这张地图。${notes.length ? '<br><br>补全：' + notes.join('；') + '。' : ''}`, '应用到地图');
-        if (!ok)
-            return;
-        if (choice) {
-            d.buildMode = choice.mode;
-            d.baseState = choice.state;
-            markDirty();
-        }
-        if (!choice && transportKinds.length) {
-            const before = C.snapshotState(d, ['roads']);
-            try {
-                await regenerateTransport(d, transportKinds);
-                push({ type: 'state', before, after: C.snapshotState(d, ['roads']) });
-            }
-            catch (err: any) {
-                toast('交通推演失败：' + err.message);
+        const d = doc(), editor = S, hasModes = !S.follow || !!d.buildMode, opener = document.activeElement;
+        editor.buildingHistory = true;
+        try {
+            // 模组校验可能等待磁盘和主窗口，期间不能并行应用另一份修改。
+            const releaseCheck = holdBusy('正在检查创作底稿…', editor);
+            try { await assertDraftBinding(d, !!editor.follow); }
+            catch (err) { if (on && S === editor) toast(String(err)); return; }
+            finally { releaseCheck(); }
+            if (!on || S !== editor || S.doc !== d || !ui.modal.hidden) return;
+            const choice = hasModes ? await publicationDialog(d, opener) : null;
+            if ((hasModes && !choice) || !on || S !== editor)
+                return;
+            updateHumanLand();
+            const errs = C.check(choice ? { ...d, baseState: choice.state, buildMode: choice.mode } : d).filter((x: { level: string }) => x.level === 'error');
+            if (errs.length) {
+                toast(errs[0].text);
                 return;
             }
-            renderAll();
-            markDirty();
-        }
-        busy('正在保存创作底稿…');
-        try {
-            await flushSave();
-            if (S.saveErr)
-                throw new Error('草稿保存失败：' + S.saveErr);
-            const publication = choice?.mode === 'complete' ? await fillPublication(d, recomputeAutoHuman) : d;
-            if (publication.roads.some((r: any) => r.needsRebuild))
-                throw new Error('仍有失效路线，请先重算自动交通或删除失效路线。');
-            busy('正在保存创作底稿…');
-            const st = baseState(d), rev = (S.follow && app.state?.creation?.rev || 0) + 1;
-            const hm = st.earthReference ? null : publicationTerrain(d);
-            if (hm) {
-                const png = G.PngDecoder.encodeHeightmap(hm.width, hm.height, hm.gray);
-                const asset = await G.WorldAssets.put(new File([png], `${d.name}·地形.png`, { type: 'image/png' }));
-                st.terrainInput = C.heightmapManifest(hm, asset);
+            const authored = choice?.mode === 'authored';
+            if ((authored || d.cities.length < 2) && d.roads.some((r: { needsRebuild?: boolean }) => r.needsRebuild)) {
+                setStep('roads');
+                toast('仍有失效路线，请先重算自动交通或删除失效路线，再生成世界。');
+                return;
             }
-            const packBytes = await gzip(C.pack(publication, hm?.elev, hm?.outlineLakes)), pack = await G.WorldAssets.put(new File([packBytes], `${d.name}.creation`, { type: 'application/octet-stream' }));
-            delete st.humanEdit;
-            st.sv = G.Config.SOIL_V; st.hv = G.Config.HISTORY_V; // 重新推演历史的世界用最新的土壤与历史规则
-            st.creation = { version: 1, draft: d.id, name: d.name, rev, at: Date.now(), ...(d.buildMode ? { buildMode: d.buildMode } : {}), recomputeAutoHuman, pack: { hash: pack.hash, name: pack.name, mime: pack.mime, byteLength: pack.byteLength } };
-            busy(null);
-            const oldKey = S.follow ? (S.worldKey || curWorldKey()) : null, returnStep = S.step, savedAt = S.savedAt;
-            close();
-            app.startCreationBuild(st, { name: d.name, replacesKey: oldKey,
-                onReturn: async ({ restartWorker = false }: any = {}) => {
-                    if (!oldKey) {
-                        await open(d, { step: returnStep, savedAt }).catch((e: any) => toast('进入编辑失败：' + e.message));
+            const changingMagic=choice ? G.MagicSettings.encodeKey(choice.state.magic)!==G.MagicSettings.encodeKey(app.state?.magic) : magicChanged(d);
+            const recomputeAutoHuman = !authored && !!S.baseT && (changingMagic || terrainDiffers(d, S.baseT, S.baseDoc) || geoDiffers(d, S.baseDoc));
+            const notes = [];
+            const keepCities = d.modes.cities !== 'empty' && !(recomputeAutoHuman && d.modes.cities === 'auto');
+            const transportKinds = !authored && keepCities && d.cities.length > 1 ? ['land', 'water'].filter((k: any) => d.modes[k === 'land' ? 'roads' : 'waterways'] === 'empty' || d.roads.some((r: any) => r.kind === k && r.needsRebuild)) : [];
+            if (transportKinds.length)
+                notes.push('按当前城市重新推演缺失或失效的交通');
+            if (keepCities && d.cities.some((c: any) => !cityLand(d, c.x, c.y) && !Number.isInteger(c.sourceIndex) && !Number.isInteger(c.sourceCreation))) {
+                toast('有城市位于水面，请先在省份与城市中将它移到陆地');
+                return;
+            }
+            if (choice && G.MagicSettings.encodeKey(choice.state.magic) !== G.MagicSettings.encodeKey(d.baseState?.magic) &&
+                !await setMagic(d, choice.state.magic)) return;
+            if (!on || S !== editor)
+                return;
+            const grid = d.W * 2, eta = grid >= 2720 ? '3–6 分钟' : grid >= 2176 ? '2–4 分钟' : '1–2 分钟';
+            const ok = choice || await confirmBox('重新推演世界与历史？', `地图会按你的改动重新推演。先生成地形并显示预览，再计算气候、水系、人文与历史。${recomputeAutoHuman ? '旧世界自动生成的国家、省份、文化、城市和道路等会重新推演；你主动编辑的人文图层仍作为设定。' : '你设定的人文图层仍作为推演依据。'}历史从文明之初重新推演，因此王朝、附庸关系和游牧部族可能与原来不同。预计 ${eta}。<br>推演成功后保存到这张地图。${notes.length ? '<br><br>补全：' + notes.join('；') + '。' : ''}`, '应用到地图', opener);
+            if (!ok || !on || S !== editor)
+                return;
+            if (choice) {
+                d.buildMode = choice.mode;
+                d.baseState = choice.state;
+                markDirty();
+            }
+            const releaseBusy = holdBusy('正在保存创作底稿…', editor);
+            try {
+                if (!choice && transportKinds.length) {
+                    const before = C.snapshotState(d, ['roads']);
+                    try {
+                        await regenerateTransport(d, transportKinds);
+                        if (!on || S !== editor)
+                            return;
+                        push({ type: 'state', before, after: C.snapshotState(d, ['roads']) });
+                    }
+                    catch (err: unknown) {
+                        if (on && S === editor)
+                            toast('交通推演失败：' + (err instanceof Error ? err.message : String(err)));
                         return;
                     }
-                    if (!restartWorker && oldKey === curWorldKey() && app.map?.d) {
-                        await editWorld(app.state, app.names?.world || d.name);
-                        return;
-                    }
-                    if (!app.openWorldKey(oldKey, { editAfterLoad: true }))
-                        toast('原世界暂时无法打开，草稿已保存在本机。');
-                },
-                onDone: async (rec: any, data: any) => {
-                    for (const c of (data && data.countries) || [])
-                        if (c && c.creation != null) {
-                            const e = d.countries.find((x: any) => x.id === c.creation);
-                            if (e && e.provisional) {
-                                e.name = c.name;
-                                delete e.provisional;
-                            }
-                        } /* 暂定国名换成历史里的国名，此后固定 */
-                    await saveDraft(d, '');
-                    moveDraft(oldKey, rec.key, d.id);
-                },
-                onFail: () => { } });
+                    renderAll();
+                    markDirty();
+                }
+                const savedThumb = editor.thumb || thumb();
+                await flushSave();
+                if (!on || S !== editor)
+                    return;
+                if (S.saveErr)
+                    throw new Error('草稿保存失败：' + S.saveErr);
+                checkDraftSource(d.id, editor);
+                const publication = choice?.mode === 'complete' ? await fillPublication(d, recomputeAutoHuman) : d;
+                if (!on || S !== editor)
+                    return;
+                if (publication.roads.some((r: any) => r.needsRebuild))
+                    throw new Error('仍有失效路线，请先重算自动交通或删除失效路线。');
+                busy('正在保存创作底稿…');
+                const st = baseState(d), rev = (S.follow && app.state?.creation?.rev || 0) + 1;
+                const hm = st.earthReference ? null : publicationTerrain(d);
+                if (hm) {
+                    const png = G.PngDecoder.encodeHeightmap(hm.width, hm.height, hm.gray);
+                    const asset = await G.WorldAssets.put(new File([png], `${d.name}·地形.png`, { type: 'image/png' }));
+                    st.terrainInput = C.heightmapManifest(hm, asset);
+                }
+                const packBytes = await gzip(C.pack(publication, hm?.elev, hm?.outlineLakes)), pack = await G.WorldAssets.put(new File([packBytes], `${d.name}.creation`, { type: 'application/octet-stream' }));
+                if (!on || S !== editor)
+                    return;
+                delete st.humanEdit;
+                st.gv = G.Config.GEO_V; st.sv = G.Config.SOIL_V; st.hv = G.Config.HISTORY_V; // 重新推演历史的世界用最新的土壤与历史规则
+                st.creation = { version: 1, draft: d.id, name: d.name, rev, at: Date.now(), ...(d.buildMode ? { buildMode: d.buildMode } : {}), recomputeAutoHuman, pack: { hash: pack.hash, name: pack.name, mime: pack.mime, byteLength: pack.byteLength } };
+                releaseBusy();
+                const oldKey = S.follow ? (S.worldKey || curWorldKey()) : null, returnStep = S.step, savedAt = S.savedAt;
+                close();
+                app.startCreationBuild(st, { name: d.name, replacesKey: oldKey,
+                    onReturn: async ({ restartWorker = false }: { restartWorker?: boolean } = {}) => {
+                        if (!oldKey) {
+                            const ok = await open(d, { step: returnStep, savedAt }).catch((e: unknown) => {
+                                toast('进入编辑失败：' + (e instanceof Error ? e.message : String(e)));
+                                return false;
+                            });
+                            if (!ok && !on && !app.data) G.Home.show();
+                            return;
+                        }
+                        if (!restartWorker && oldKey === curWorldKey() && app.map?.d) {
+                            await editWorld(app.state, app.names?.world || d.name);
+                            return;
+                        }
+                        if (!app.openWorldKey(oldKey, { editAfterLoad: true })) {
+                            toast('原世界暂时无法打开，草稿已保存在本机。');
+                            if (!on && !app.data) G.Home.show();
+                        }
+                    },
+                    onDone: async (rec: { key?: string }, data: { countries?: Array<{ creation?: number | null; name?: string }> } | null) => {
+                        const published = publication;
+                        for (const c of (data && data.countries) || [])
+                            if (c && c.creation != null) {
+                                const e = published.countries.find((x: { id?: number; name?: string; provisional?: boolean }) => x.id === c.creation);
+                                if (e && e.provisional) {
+                                    e.name = c.name;
+                                    delete e.provisional;
+                                }
+                            } /* 暂定国名换成历史里的国名，此后固定 */
+                        try {
+                            await saveDraft(published, savedThumb, editor, true);
+                        }
+                        catch (err: unknown) {
+                            console.warn('更新已发布草稿失败', err);
+                            return;
+                        }
+                        try {
+                            moveDraft(oldKey, rec.key, published.id);
+                        }
+                        catch (err: unknown) {
+                            console.warn('更新世界草稿关联失败', err);
+                        }
+                    },
+                    onFail: () => { } });
+            }
+            catch (e: unknown) {
+                releaseBusy();
+                if (on && S === editor)
+                    toast('准备推演失败：' + (e instanceof Error ? e.message : String(e)));
+            }
+            finally {
+                releaseBusy();
+            }
         }
-        catch (e: any) {
-            busy(null);
-            toast('准备推演失败：' + e.message);
+        catch (err: unknown) {
+            if (on && S === editor)
+                toast('准备生成失败：' + (err instanceof Error ? err.message : String(err)));
+        }
+        finally {
+            editor.buildingHistory = false;
+            if (editor.exitAfterFailure) resumeFailedExit();
         }
     }
     // ---------- 事件 ----------
     async function onClick(e: any) {
         const t = e.target.closest('button, [data-ent], [data-cityid]');
-        if (!t || !S || !on)
+        if (!t || !S || !on || S.busy || !ui.modal.hidden)
             return;
-        const d = doc();
+        if (t.dataset.act !== 'undo' && t.dataset.act !== 'redo' && pointerBlocksCommand())
+            return;
+        const d = doc(), session = S;
+        const stillActive = () => on && S === session && S?.doc === d;
         if (t.dataset.pal) {
             S.palClosed = !S.palClosed;
             try {
                 localStorage.setItem('ed-pal-closed', S.palClosed ? '1' : '0');
             }
-            catch (err: any) { /* */ }
+            catch { /* 不影响当前画笔窗的开合 */ }
             renderTools();
             return;
         }
@@ -1359,36 +1624,48 @@
             const layer = curLayer(), tool = t.dataset.tool;
             if (['paint', 'erase', 'lasso', 'fill', 'annex', 'annexProvince'].includes(tool) && (layer === 'province' || layer === 'country' && d.provinces.length) && !seatScoresReady(d) && !await prepareSeatScores(d))
                 return;
+            if (!stillActive() || curLayer() !== layer)
+                return;
             if (needsSelection(tool) && S.sel[layer] == null) {
                 toast('先在地图或列表中选择要修改的对象');
                 return;
             }
             if (S.step === 'roads' && roadKind(tool)) {
                 S.ov.roads = true;
-                showDrawingMap(true);
+                showDrawingMap(true, e);
             }
             if (S.step === 'roads' && S.tool === tool) {
                 syncRoadActions();
                 return;
             }
             if (tool !== S.tool) {
+                S.geoGesture = null;
                 S.riverDraft = null;
                 S.riverGesture = null;
                 S.riverWidthPreview = null;
             }
             S.tool = tool;
             /* 手机横屏：选好笔就收起画笔窗，把地图让出来；点窗头可再展开（不改记住的开合） */
-            if (S.step !== 'roads' && t.closest('.ed-pal-body') && matchMedia('(orientation: landscape) and (max-height: 540px)').matches)
+            if (S.step !== 'roads' && t.closest('.ed-pal-body') && matchMedia('(orientation: landscape) and (max-height: 540px)').matches) {
+                guardClickThrough(e);
                 S.palClosed = true;
+            }
             S.roadGesture = null;
             S.draft = null;
             S.roadHover = null;
             if (S.step === 'water') {
+                if (geoPenStudio(tool)) {
+                    S.panelOpen = true;
+                    ui.panel.hidden = false;
+                    ui.tab.hidden = true;
+                    S.ov.rivers = true;
+                }
                 riverUi();
+                if (geoPenStudio(tool)) ui.panel.scrollTop = 0;
                 return;
             }
             if (S.step === 'province' && ['placeSeat', 'placeCity', 'citySelect'].includes(tool)) {
-                showDrawingMap(true);
+                showDrawingMap(true, e);
                 renderPanel();
                 renderLegend();
             }
@@ -1492,8 +1769,11 @@
         }
         if (t.dataset.del != null) {
             const layer = curLayer(), entry = C.entity(d, layer, +t.dataset.del);
-            if (entry && await confirmBox(`删除「${esc(entry.name)}」？`, layer === 'country' ? '该国领土将变为无主之地，其省份也会移除。此操作可以撤销。' : layer === 'culture' ? '该文明范围将清空。所属语言保留在语言面板的「未归属语言」中，可重新归属或撤销。' : '该区域将变为空白。此操作可以撤销。', '删除'))
+            if (entry && await confirmBox(`删除「${esc(entry.name)}」？`, layer === 'country' ? '该国领土将变为无主之地，其省份也会移除。此操作可以撤销。' : layer === 'culture' ? '该文明范围将清空。所属语言保留在语言面板的「未归属语言」中，可重新归属或撤销。' : '该区域将变为空白。此操作可以撤销。', '删除')) {
+                if (!stillActive() || curLayer() !== layer || !C.entity(d, layer, entry.id))
+                    return;
                 deleteEntities(layer, new Set([entry.id]));
+            }
             return;
         }
         if (t.dataset.ent && !e.target.closest('input')) {
@@ -1533,6 +1813,8 @@
                 const parts = C.entityEditParts(it.fixLayer), before = C.snapshotState(d, parts);
                 try {
                     const r = await regenerateLayer(d, it.fixLayer);
+                    if (!stillActive())
+                        return;
                     if (r.changed || r.updated || r.added || r.removed) {
                         push({ type: 'state', before, after: C.snapshotState(d, parts) });
                         changed('label');
@@ -1541,8 +1823,12 @@
                     else
                         toast('当前可划分的区域已补全。');
                 }
-                catch (err: any) {
-                    toast('补全失败：' + err.message);
+                catch (err: unknown) {
+                    C.restoreState(d, before);
+                    if (stillActive()) {
+                        changed('label');
+                        toast('补全失败：' + (err instanceof Error ? err.message : String(err)));
+                    }
                 }
             }
             else if (it?.fix === C.snapCities) {
@@ -1577,8 +1863,14 @@
             if (!d.roads.length)
                 return;
             const parts = ['roads'], before = C.snapshotState(d, parts);
-            for (const road of d.roads)
-                C.touch(d, road.kind === 'water' ? 'waterways' : 'roads');
+            if (d.buildMode === 'authored') {
+                for (const road of d.roads)
+                    C.touch(d, road.kind === 'water' ? 'waterways' : 'roads');
+            } else {
+                d.modes.roads = 'empty';
+                d.modes.waterways = 'empty';
+                d.updated = Date.now();
+            }
             d.roads = [];
             S.draft = S.road = S.roadNode = S.roadGesture = S.roadHover = S.roadResult = null;
             push({ type: 'state', before, after: C.snapshotState(d, parts) });
@@ -1596,6 +1888,128 @@
             toast(rec ? `已补齐 ${rec.idx.length} 个岸边陆地格，可撤销。` : '当前岸边没有可补齐的归属。');
             return;
         }
+        if (act === 'splitConfedVassals') {
+            const cId = S.sel.country;
+            interface CSCountry { id: number; name: string; color: number[]; src?: string; liegeOverride?: number | null; currentLiege?: number | null; cultureOverride?: number | null; currentCulture?: number | null; languageOverride?: number | null; currentLanguage?: number | null; religionOverride?: number | null; currentReligion?: number | null; regimeOverride?: string; institutionOverride?: { base: string; structure?: string; impAuthority?: number }; electorOverride?: boolean; }
+            interface CSProv { id: number; name: string; country: number; color?: number[]; seat?: number | null; autoSeat?: number | null; src?: string; }
+            interface CSDoc { W: number; H: number; countries: CSCountry[]; provinces: CSProv[]; layers: { country: Int16Array; province: Int16Array }; cities: { id: number; capital?: boolean; country?: number }[]; }
+            const docC = d as CSDoc;
+            const lord = docC.countries.find((e) => e.id === cId);
+            if (!lord) { toast('请先选中一个共主国。'); return; }
+            const lordEffLiege = lord.liegeOverride !== undefined ? lord.liegeOverride : (lord.currentLiege ?? -1);
+            if (lordEffLiege != null && lordEffLiege >= 0) { toast('该国当前仍是附庸国，请先解除宗主后再裂分独立诸侯。'); return; }
+            const ownProvs = docC.provinces.filter((pv) => pv.country === cId);
+            if (ownProvs.length < 2) { toast('本国至少需要 2 个省份才能裂分外围诸侯（请先去省市页划省）。'); return; }
+            const capCity = docC.cities.find((ct) => ct.capital && C.cityAffiliation(d, ct).country === cId);
+            const capProv = ownProvs.find((pv) => capCity && (pv.seat === capCity.id || pv.autoSeat === capCity.id)) || ownProvs[0];
+            const humanC = d.human?.layers?.country as Int16Array | undefined;
+            const humanP = d.human?.layers?.province as Int16Array | undefined;
+            const humanLand = d.human?.land as Uint8Array | undefined;
+            const cLayer = docC.layers.country, pLayer = docC.layers.province;
+            const provCells = new Set<number>();
+            if (humanC && humanP) {
+                for (let i = 0; i < humanP.length; i++) {
+                    if ((!humanLand || humanLand[i]) && humanC[i] === lord.id && humanP[i] >= 0) provCells.add(humanP[i]);
+                }
+            } else {
+                for (let i = 0; i < pLayer.length; i++) {
+                    if (cLayer[i] === lord.id && pLayer[i] >= 0) provCells.add(pLayer[i]);
+                }
+            }
+            const splitProvs = ownProvs.filter((pv) => pv.id !== capProv.id && provCells.has(pv.id));
+            if (!splitProvs.length) { toast('本国外围省份均无实际领土，无法裂分诸侯。'); return; }
+            const before = C.snapshotState(d, COUNTRY_PARTS);
+            const nextColor = (idx: number): number[] => {
+                const h = (idx * 137.508 + 23) % 360;
+                return G.Render?.hsl ? G.Render.hsl(h, 0.56, 0.64) : [180, 120 + (idx * 29) % 100, 90 + (idx * 43) % 120];
+            };
+            const N = docC.W * docC.H;
+            const usedNames = C.usedNames ? C.usedNames(d) : new Set(docC.countries.map((e) => e.name));
+            const created: CSCountry[] = [];
+            const ids: ReturnType<typeof labelIdsSim> = C.labelIds(d);
+            const countryIds = splitProvs.map(() => ids.take());
+            d.nextId = ids.nextId;
+            splitProvs.forEach((pv, idx) => {
+                const nid = countryIds[idx];
+                const baseNm = pv.name.replace(/(?:都护府|总督区|伯爵领|公爵领|男爵领|郡|州|府|省|封国|藩|区|领)$/, '') || pv.name;
+                let vName = baseNm + '公国';
+                let dup = 2;
+                while (usedNames.has(vName)) vName = `${baseNm}公国${dup++}`;
+                usedNames.add(vName);
+                const lordCulture = lord.cultureOverride !== undefined ? lord.cultureOverride : lord.currentCulture;
+                const lordLang = lord.languageOverride !== undefined ? lord.languageOverride : lord.currentLanguage;
+                const lordRel = lord.religionOverride !== undefined ? lord.religionOverride : lord.currentReligion;
+                const member: CSCountry = {
+                    id: nid, name: vName, color: pv.color ? [...pv.color] : nextColor(nid), src: 'edited',
+                    liegeOverride: lord.id,
+                    ...(lordCulture != null && lordCulture >= 0 ? { cultureOverride: lordCulture } : {}),
+                    ...(lordLang != null && lordLang >= 0 ? { languageOverride: lordLang } : {}),
+                    ...(lordRel != null && lordRel >= 0 ? { religionOverride: lordRel } : {}),
+                    regimeOverride: 'feudal',
+                    institutionOverride: { base: 'feudal' },
+                    electorOverride: idx < Math.min(7, splitProvs.length)
+                };
+                docC.countries.push(member);
+                created.push(member);
+                pv.country = nid;
+                pv.src = 'edited';
+                if (humanC && humanP) {
+                    for (let i = 0; i < humanC.length; i++) {
+                        if (humanC[i] === lord.id && humanP[i] === pv.id) humanC[i] = nid;
+                    }
+                } else {
+                    for (let i = 0; i < N; i++) {
+                        if (cLayer[i] === lord.id && pLayer[i] === pv.id) cLayer[i] = nid;
+                    }
+                }
+            });
+            if (humanC && humanP)
+                C.syncHumanCoarse(d, ['country']);
+            C.assignCapitals?.(d);
+            lord.institutionOverride = { ...(lord.institutionOverride || { base: 'elective' }), structure: 'confederation', impAuthority: lord.institutionOverride?.impAuthority ?? 0.55 };
+            lord.src = 'edited';
+            C.touch(d, 'country');
+            C.touch(d, 'province');
+            push({ type: 'state', before, after: C.snapshotState(d, COUNTRY_PARTS) });
+            changed('label');
+            toast(`已将 ${created.length} 个外围省份裂分为独立邦联诸侯，可一步撤销。`);
+            return;
+        }
+        if (act === 'relabelCountryProvinces') {
+            const cId = S.sel.country;
+            const lord = C.entity(d, 'country', cId);
+            if (!lord) return;
+            const ceExt = G.CultureExt, inst = G.Institutions;
+            if (!ceExt || !inst) return;
+            const allLibs: { id: string; cat?: string; x?: { family?: string } }[] = G.CULTURE_LIBRARIES || [];
+            const civEnt = (d.cultures as { id: number; libraryId?: string }[]).find((cu) => cu.id === (lord.cultureOverride ?? lord.currentCulture));
+            const rawLib = allLibs.find((l) => l.id === civEnt?.libraryId) || allLibs[0] || null;
+            const instOvr = lord.institutionOverride as { base?: string; districtFamily?: string; terms?: Record<string, string> } | undefined;
+            const effLib = instOvr?.districtFamily ? { ...(rawLib || {}), x: { family: instOvr.districtFamily } } : rawLib;
+            const effRegime = lord.regimeOverride || lord.currentRegime || '';
+            const rule = inst.buildOverride({ base: instOvr?.base || (G.AdminSys?.REGIME_TO_INSTITUTION?.[effRegime] ?? 'king'), terms: instOvr?.terms });
+            const dMode = inst.districtModeOf(rule);
+            const pTerms = ceExt.provinceTerms(effLib, dMode, instOvr?.terms);
+            const ownProvs = (d.provinces as { id: number; name: string; country: number; src?: string; tierOverride?: string }[]).filter((pv) => pv.country === cId);
+            if (!ownProvs.length) { toast('本国尚无省份可重命名。'); return; }
+            const before = C.snapshotState(d, ['province']);
+            const tail = /(?:都护府|总督区|镇守府|伯爵领|公爵领|男爵领|边伯领|边侯领|子爵领|边疆伯爵领|市舶司|自治市|自由市|教区|军区|军镇|兀鲁思|鄂托克|埃米尔领|土邦|图阿|采邑|封国|公国|伯国|侯国|子国|藩|[郡州府省县道路领盟畿区邑国港镇营])$/;
+            let updated = 0;
+            ownProvs.forEach((pv, idx) => {
+                if (pv.src === 'manual') return;
+                const base = pv.name.replace(tail, '') || pv.name;
+                const tKey = pv.tierOverride || (idx === 0 ? 'royal' : 'mid');
+                const suf = tKey === 'royal' ? pTerms.royal : tKey === 'fief' ? pTerms.major : tKey === 'minor' ? pTerms.minor : tKey === 'march' ? pTerms.march : pTerms.mid;
+                pv.name = base + suf;
+                if (pv.src === 'auto') pv.src = 'edited';
+                updated++;
+            });
+            C.touch(d, 'province');
+            push({ type: 'state', before, after: C.snapshotState(d, ['province']) });
+            changed('label');
+            toast(`已刷新 ${updated} 个省份名称，可撤销。`);
+            return;
+        }
         if ((act === 'autoLayer' || act === 'autoCities') && t.dataset.mode === 'all') {
             const layer = curLayer(), local = act === 'autoLayer' && t.dataset.scope !== 'world' && (layer === 'language' || layer === 'province');
             const owner = local && (layer === 'language' ? C.entity(d, 'culture', S.sel.culture) : C.entity(d, 'country', S.provCountry));
@@ -1607,6 +2021,8 @@
             const count = layer === 'province' && act === 'autoLayer' ? (local ? d.provinces.filter((p: any) => p.country === owner.id).length : d.provinces.length) : null;
             const amount = count == null ? '' : `当前范围有 ${count} 个省份。`;
             if (!(await confirmBox(`重新生成${scope}的${what}？`, `${amount}更新自动生成的${what}，保留手工创建和修改的内容。可以撤销。`, '重新生成')))
+                return;
+            if (!stillActive())
                 return;
         }
         if (act === 'exit') {
@@ -1626,10 +2042,8 @@
                 syncRoadActions();
             return;
         }
-        if (act === 'undo')
-            return undo();
-        if (act === 'redo')
-            return redo();
+        if (act === 'undo' || act === 'redo')
+            return changeHistory(act === 'undo' ? -1 : 1);
         if (act === 'goHistory') {
             requestStep('check');
             return;
@@ -1700,20 +2114,8 @@
             finishRiverDraft();
             return;
         }
-        if (act === 'riverUndoPt' || act === 'riverCancel') {
-            if (S.riverDraft) {
-                if (act === 'riverCancel')
-                    S.riverDraft = null;
-                else {
-                    S.riverDraft.knots.length -= 2;
-                    if (!S.riverDraft.knots.length)
-                        S.riverDraft = null;
-                }
-            }
-            riverUi();
-            riverHint();
-            return;
-        }
+        if (act === 'riverUndoPt' || act === 'riverCancel')
+            return rewindRiverDraft(act === 'riverCancel');
         if (act === 'riverSegPrev' || act === 'riverSegNext') {
             const sel = selRiver();
             if (sel) {
@@ -1749,8 +2151,11 @@
             return;
         }
         if (act === 'riverClear') {
-            if ((d.rivers || []).length && await confirmBox('清除全部手绘河流？', '画的河道和截断都会移除，水系回到按地形推演的样子。此操作可以撤销。', '全部清除'))
+            if ((d.rivers || []).length && await confirmBox('清除全部手绘河流？', '画的河道和截断都会移除，水系回到按地形推演的样子。此操作可以撤销。', '全部清除')) {
+                if (!stillActive())
+                    return;
                 setRivers(d, [], '已清除全部手绘河流');
+            }
             return;
         }
         if (act === 'humanSim') {
@@ -1779,23 +2184,32 @@
             const parts = C.entityEditParts(layer), before = C.snapshotState(d, parts), mode = t.dataset.mode;
             try {
                 const r = await regenerateLayer(d, layer, { mode, count, country: countryId, culture });
+                if (!stillActive())
+                    return;
                 if (!(r.changed || r.added || r.updated || r.removed)) {
                     toast('当前划分与推演结果一致，或可更新的区域已由手工设定。');
                     return;
                 }
-                push({ type: 'state', before, after: C.snapshotState(d, parts) });
-                const list = d[C.TABLE[layer]].filter((e: any) => (!local || e.country === countryId) && (layer !== 'language' || e.culture === culture));
-                S.sel[layer] = t.dataset.scope === 'world' ? null : (list.find((e: any) => e.id === S.sel[layer]) || list[0])?.id ?? null;
-                changed('label');
+                const record = { type: 'state', before, after: C.snapshotState(d, parts) };
+                push(record);
+                const list = d[C.TABLE[layer]].filter((e: { country?: number; culture?: number }) => (!local || e.country === countryId) && (layer !== 'language' || e.culture === culture));
+                S.sel[layer] = t.dataset.scope === 'world' ? null : (list.find((e: { id: number }) => e.id === S.sel[layer]) || list[0])?.id ?? null;
+                refreshAfterUndo(record, 1);
                 toast(layer === 'province' ? `划省完成，新增 ${r.added} 个省份。` : C.LAYER_NAME[layer] + '推演完成');
             }
-            catch (err: any) {
-                toast('生成失败：' + err.message);
+            catch (err: unknown) {
+                C.restoreState(d, before);
+                if (stillActive()) {
+                    changed('label');
+                    toast('生成失败：' + (err instanceof Error ? err.message : String(err)));
+                }
             }
             return;
         }
         if (act === 'autoCities') {
             if (d.provinces.length && !await prepareSeatScores(d))
+                return;
+            if (!stillActive())
                 return;
             const parts = t.dataset.mode === 'all' ? ['cities', 'province', 'roads'] : ['cities', 'province'];
             const before = C.snapshotState(d, parts);
@@ -1804,9 +2218,11 @@
                 if (regional && !C.entity(d, 'culture', S.sel.culture))
                     throw Error('请先选择文明');
                 const result = await regenerateCities(d, t.dataset.mode, null, regional ? S.sel.culture : null);
+                if (!stillActive())
+                    return;
                 if (result.added || result.removed) {
                     if (!regional)
-                        C.ensureProvinceSeats(d, d.provinces.map((p: any) => p.id));
+                        C.ensureProvinceSeats(d, d.provinces.map((p: { id: number }) => p.id));
                     push({ type: 'state', before, after: C.snapshotState(d, parts) });
                     changed('objects');
                     toast(`已生成 ${result.added} 座城市${result.removed ? `，替换 ${result.removed} 座自动城市` : ''}。`);
@@ -1814,8 +2230,12 @@
                 else
                     toast(result.reached ? `现有 ${d.cities.length} 座城市，已达到目标数量。` : '当前地形没有更多合适的新城址。');
             }
-            catch (err: any) {
-                toast('城市推演失败：' + err.message);
+            catch (err: unknown) {
+                C.restoreState(d, before);
+                if (stillActive()) {
+                    changed('objects');
+                    toast('城市推演失败：' + (err instanceof Error ? err.message : String(err)));
+                }
             }
             return;
         }
@@ -1824,10 +2244,12 @@
             return;
         }
         if (act === 'repairTransport') {
-            const unknown = d.roads.filter((r: any) => r.src === 'unknown').length;
+            const unknown = d.roads.filter((r: { src?: string }) => r.src === 'unknown').length;
             const detail = unknown ? '另有 ' + unknown + ' 条线路未记录来源，也将一起重算。' : '';
             const scope = d.cities.length < 2 ? '城市不足两座，只清理已失效的自动路线和失效的来源不明路线。' : '将替换自动陆路与航线。' + detail;
             if (!(await confirmBox('重算自动交通？', scope + '手绘或手动修改过的线路会保留，此操作可撤销。', '重算交通')))
+                return;
+            if (!stillActive() || S.busy)
                 return;
             await generateRoads(d, null, 'all', false, true);
             return;
@@ -1854,7 +2276,12 @@
             }
             if (layer === 'province' && !await prepareSeatScores(d))
                 return;
-            const before = C.snapshotState(d, [C.TABLE[layer]]), props = layer === 'province' ? { country: S.provCountry } : layer === 'language' ? { culture: S.sel.culture } : layer === 'culture' ? { subsistence: null, species: C.entity(d, 'culture', S.sel.culture)?.species } : {};
+            if (!stillActive() || curLayer() !== layer || (layer === 'province' && !C.entity(d, 'country', S.provCountry)))
+                return;
+            const validSpeciesIds = layer === 'culture' ? new Set(C.cultureSpecies(d).map((s: { id: string }) => s.id)) : null;
+            const inheritedSpecies = layer === 'culture' ? C.entity(d, 'culture', S.sel.culture)?.species : undefined;
+            const safeSpecies = inheritedSpecies && validSpeciesIds?.has(inheritedSpecies) ? inheritedSpecies : undefined;
+            const before = C.snapshotState(d, [C.TABLE[layer]]), props = layer === 'province' ? { country: S.provCountry } : layer === 'language' ? { culture: S.sel.culture } : layer === 'culture' ? { subsistence: null, ...(safeSpecies ? { species: safeSpecies } : {}) } : {};
             let e2;
             try { e2=C.addEntity(d,layer,props); }
             catch (err: any) { toast(err.message); return; }
@@ -1891,11 +2318,15 @@
             const confirmed = all
                 ? await confirmBox(`清空全世界的 ${d.cities.length} 座城市？`, '首都和省会也会清空。国家、省界和已有交通线都会保留。可一次撤销。', '清空所有城市')
                 : await confirmBox(`删除「${esc(city.name)}」？`, '关联的自动路线需要重算。若这座城是治所，将在省内重新选址。此操作可以撤销。', '删除');
-            if (!confirmed)
+            if (!confirmed || !stillActive())
                 return;
-            const ids = new Set(all ? d.cities.map((c: any) => c.id) : [city.id]);
-            const seats = d.provinces.filter((p: any) => ids.has(p.seat) || ids.has(p.autoSeat));
+            if (!all && !d.cities.some((c: { id: number }) => c.id === city.id))
+                return;
+            const ids = new Set(all ? d.cities.map((c: { id: number }) => c.id) : [city.id]);
+            const seats = d.provinces.filter((p: { seat?: number; autoSeat?: number }) => ids.has(p.seat) || ids.has(p.autoSeat));
             if (!all && seats.length && !await prepareSeatScores(d))
+                return;
+            if (!stillActive())
                 return;
             const parts = ['cities', 'roads', 'provinces'], before = C.snapshotState(d, parts);
             const capitalProvince = city?.capital && seats.find((p: any) => provinceSeat(d, p) === city);
@@ -1933,7 +2364,12 @@
                 C.assignCapitals(d);
             }
             S.city = S.roadResult = null;
-            C.touch(d, 'cities');
+            if (!d.cities.length && d.buildMode !== 'authored') {
+                d.modes.cities = 'empty';
+                d.updated = Date.now();
+            } else {
+                C.touch(d, 'cities');
+            }
             push({ type: 'state', before, after: C.snapshotState(d, parts) });
             changed('objects');
             if (all)
@@ -1941,7 +2377,7 @@
             return;
         }
         if (act === 'addRoadMidpoint') {
-            addRoadMidpoint();
+            addRoadMidpoint(e);
             return;
         }
         if (act === 'deleteRoadNode') {
@@ -1957,19 +2393,35 @@
             return;
         }
         if (act === 'completeAll') {
+            if (S.busy) return;
+            try {
+                assertLandAndSea(d);
+            }
+            catch (err: unknown) {
+                toast(err instanceof Error ? err.message : String(err));
+                return;
+            }
             const parts = [...C.LABELS, 'cities', 'roads'], before = C.snapshotState(d, parts);
+            const releaseBusy = holdBusy('正在补全全部人文图层…', session);
             try {
                 if (await completeAll(d)) {
+                    if (!stillActive())
+                        return;
                     push({ type: 'state', before, after: C.snapshotState(d, parts) });
                     changed('label');
                 }
-                else
+                else if (stillActive())
                     toast('当前各图层已无可补充的内容。');
             }
-            catch (err: any) {
+            catch (err: unknown) {
                 C.restoreState(d, before);
-                changed('label');
-                toast('补全失败：' + err.message);
+                if (stillActive()) {
+                    changed('label');
+                    toast('补全失败：' + (err instanceof Error ? err.message : String(err)));
+                }
+            }
+            finally {
+                releaseBusy();
             }
             return;
         }

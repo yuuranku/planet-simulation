@@ -64,7 +64,9 @@
         const provinceBefore = st.layer === 'country' ? Int16Array.from(idx, i => h.layers.province[i]) : null;
         const names: any[] = [];
         if (st.layer === 'country' || st.layer === 'province') {
-            const pending: any = new Map(doc[CSim.TABLE[st.layer]].filter((e: any) => e.provisional).map((e: any) => [e.id, e]));
+            interface ProvisionalName { id: number; name: string; provisional?: boolean }
+            const items: ProvisionalName[] = doc[CSim.TABLE[st.layer]];
+            const pending = new Map(items.filter(e => e.provisional).map(e => [e.id, e]));
             let draw: any;
             for (const i of idx) {
                 if (!pending.size)
@@ -80,8 +82,19 @@
                 pending.delete(e.id);
             }
         }
-        const createdProvinces: any[] = [];
-        const moved: any = st.layer === 'country' ? settleProvinces(doc, idx, createdProvinces) : null;
+        const createdProvinces: { id: number; country: number; name: string }[] = [];
+        const moved: ProvinceTransferSim[] | null = st.layer === 'country' ? [] : null;
+        if (moved) {
+            const nextId = doc.nextId;
+            try {
+                settleProvinces(doc, idx, createdProvinces, moved);
+            } catch (error) {
+                // 一次涂改可能新建多块飞地。任何一块无法分配省号，都撤回整笔及其归属变化。
+                CSim.applyRecord(doc, { type: 'label', layer: st.layer, idx, before, names, moved, createdProvinces, provinceBefore }, -1);
+                doc.nextId = nextId;
+                throw error;
+            }
+        }
         const provinceAfter: any = provinceBefore && Int16Array.from(idx, i => h.layers.province[i]);
         let languageBefore: any = null, languageAfter: any = null;
         const affected = [st.layer];
@@ -98,7 +111,7 @@
                 affected.push('language');
             }
         }
-        if (provinceBefore && (moved.length || provinceBefore.some((v, k) => v !== provinceAfter[k])))
+        if (provinceBefore && (moved?.length || provinceBefore.some((v, k) => v !== provinceAfter[k])))
             affected.push('province');
         const modesBefore: any = {}, modesAfter: any = {};
         for (const layer of affected) {
@@ -109,18 +122,20 @@
         CSim.syncHumanCoarse(doc, affected, idx);
         return { type: 'label', layer: st.layer, idx: Int32Array.from(idx), before: Int16Array.from(before), after: Int16Array.from(after), moved, createdProvinces, provinceBefore, provinceAfter, languageBefore, languageAfter, modesBefore, modesAfter, names };
     };
-    CSim.lasso = (doc: any, layer: string, value: number, pts: number[], opt: any = {}) => {
+    CSim.lasso = (doc: any, layer: string, value: number, pts: number[], opt: Record<string, unknown> = {}) => {
         const h = CSim.humanView(doc), { W, H } = h, L = h.layers[layer], base = Int16Array.from(L);
         if (pts.length < 6)
             return null;
-        const x0r = pts[0] * 2, P: number[] = [];
+        let prevX = pts[0] * 2;
+        const P: number[] = [];
         for (let k = 0; k < pts.length; k += 2) {
             let x = pts[k] * 2;
-            while (x - x0r > W / 2)
+            while (x - prevX > W / 2)
                 x -= W;
-            while (x0r - x > W / 2)
+            while (prevX - x > W / 2)
                 x += W;
             P.push(x, pts[k + 1] * 2);
+            prevX = x;
         }
         let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
         for (let k = 0; k < P.length; k += 2) {
@@ -144,17 +159,17 @@
             }
         return CSim.endLabel(doc, { layer, base });
     };
-    CSim.fill = (doc: any, layer: string, value: number, x: number, y: number, opt: any = {}) => {
+    CSim.fill = (doc: any, layer: string, value: number, x: number, y: number, opt: Record<string, unknown> = {}) => {
         const h = CSim.humanView(doc), { W, H } = h, L = h.layers[layer], s0 = clampSim(Math.floor(y * 2), 0, H - 1) * W + (((Math.floor(x * 2) % W) + W) % W);
         if (!labelAllowed(doc, layer, s0, value, opt))
             return null;
         const from = L[s0];
         if (from === value)
             return null;
-        const base = Int16Array.from(L), cnty = h.layers.country[s0], st: any = [s0], seen = new Uint8Array(W * H);
+        const base = Int16Array.from(L), cnty = h.layers.country[s0], st: number[] = [s0], seen = new Uint8Array(W * H);
         seen[s0] = 1;
         while (st.length) {
-            const i = st.pop();
+            const i = st.pop()!;
             L[i] = value;
             for (let k = 0; k < 4; k++) {
                 const j = nbr(W, H, i, k);
@@ -168,8 +183,9 @@
         }
         return CSim.endLabel(doc, { layer, base });
     };
-    function settleProvinces(doc: any, cells: any, created: any) {
-        const h = CSim.humanView(doc), P = h.layers.province, Cn = h.layers.country, byId: any = new Map(doc.provinces.map((p: any) => [p.id, p])), touched = new Set<number>(), moved: any[] = [];
+    interface ProvinceTransferSim { id: number; name: string; from: number; to: number; srcBefore?: string; srcAfter?: string }
+    function settleProvinces(doc: any, cells: readonly number[], created: { id: number; country: number; name: string }[], moved: ProvinceTransferSim[]) {
+        const h = CSim.humanView(doc), P = h.layers.province, Cn = h.layers.country, byId: any = new Map(doc.provinces.map((p: any) => [p.id, p])), touched = new Set<number>();
         for (const i of cells)
             if (P[i] >= 0)
                 touched.add(P[i]);
@@ -177,7 +193,7 @@
             const owner = new Map<any, any>();
             for (let i = 0; i < P.length; i++) {
                 const p = P[i];
-                if (p < 0 || !touched.has(p))
+                if (!h.land[i] || p < 0 || !touched.has(p))
                     continue;
                 const c = Cn[i], o = owner.get(p);
                 if (o === undefined)
@@ -243,7 +259,6 @@
                 queue.push(j);
             }
         }
-        return moved;
     }
     CSim.clipProvinces = (doc: any, cells: any) => {
         const h = CSim.humanView(doc), P = h.layers.province, Cn = h.layers.country, byId: any = new Map(doc.provinces.map((p: any) => [p.id, p]));
@@ -260,8 +275,6 @@
     };
     CSim.applyRecord = (doc: any, rec: any, dir: number) => {
         const v = dir < 0 ? rec.before : rec.after;
-        if (rec.provinceCities)
-            CSim.restoreProvinceCities(doc, dir < 0 ? rec.provinceCities.before : rec.provinceCities.after);
         if (rec.type === 'terrain' && rec.sculptAfter) {
             if (!doc.sculptOrigin)
                 doc.sculptOrigin = new Float32Array(doc.terrain.length);
@@ -273,6 +286,10 @@
                 doc.sculptOrigin[rec.idx[k]] = values[k];
                 if (weights)
                     doc.substrateStrength[rec.idx[k]] = weights[k];
+            }
+            if (!doc.sculptOrigin.some((val: number) => val !== 0)) {
+                delete doc.sculptOrigin;
+                delete doc.substrateStrength;
             }
         }
         if (rec.type === 'terrain') {
@@ -314,6 +331,7 @@
             Object.assign(doc.modes, dir < 0 ? rec.modesBefore : rec.modesAfter);
             for (const n of rec.names || []) {
                 const e = CSim.entity(doc, rec.layer, n.id);
+                if (!e) continue;
                 e.name = dir < 0 ? n.before : n.after;
                 if (dir < 0)
                     e.provisional = true;
@@ -344,7 +362,20 @@
         }
         else if (rec.type === 'state')
             CSim.restoreState(doc, dir < 0 ? rec.before : rec.after);
-        else if (rec.type === 'countryAttr') {
+        if (rec.provinceCities) {
+            const pc = dir < 0 ? rec.provinceCities.before : rec.provinceCities.after;
+            if (rec.type === 'label') {
+                // label 分支已将 doc.modes 恢复到 rec.modesBefore/modesAfter；
+                // 仅同步受 provinceCities 影响的 cities 模式及省/城表，防止重做时旧 modesAfter 覆写 cities 或撤销时反覆写 province。
+                doc.provinces = JSON.parse(JSON.stringify(pc.provinces));
+                doc.cities = JSON.parse(JSON.stringify(pc.cities));
+                if (pc.modes && 'cities' in pc.modes)
+                    doc.modes.cities = pc.modes.cities;
+            } else {
+                CSim.restoreProvinceCities(doc, pc);
+            }
+        }
+        if (rec.type === 'countryAttr') {
             const e = CSim.entity(doc,'country',rec.id);
             if (e) {
                 if (v.value == null) delete e[rec.key];
@@ -357,7 +388,7 @@
             const entity = CSim.entity(doc, rec.layer, rec.id);
             if (entity) {
                 entity.name = v.name;
-                for (const key of ['src', 'provisional']) {
+                for (const key of ['src', 'provisional', 'nameOverride']) {
                     if (v[key] === undefined)
                         delete entity[key];
                     else
@@ -379,6 +410,7 @@
         }
         else if (rec.type === 'roadClass') {
             const road = doc.roads.find((r: any) => r.id === rec.id);
+            if (!road) return;
             road.cls = v.cls;
             if (v.src === undefined)
                 delete road.src;
@@ -397,7 +429,7 @@
         };
     };
     CSim.finishCityMoves = (doc: any, cities: any) => {
-        const moved = new Map(cities.map((c: any) => [c.id, c]));
+        const moved = new Map<number, { id: number; x: number; y: number }>(cities.map((c: { id: number; x: number; y: number }) => [c.id, c]));
         for (const city of cities)
             if (city.src === 'auto')
                 city.src = 'edited';
@@ -416,8 +448,18 @@
             if (b)
                 setEnd(pts.length - 2, b);
             if (road.knots) {
-                road.pts = CSim.reshapeRoad(road, pts, doc.H);
-                road.knots = pts;
+                if (a && b) {
+                    const step1 = oldPoints.slice();
+                    step1[0] = a.x + Math.round((step1[0] - a.x) / doc.W) * doc.W;
+                    step1[1] = a.y;
+                    road.pts = CSim.reshapeRoad(road, step1, doc.H);
+                    road.knots = step1;
+                    road.pts = CSim.reshapeRoad(road, pts, doc.H);
+                    road.knots = pts;
+                } else {
+                    road.pts = CSim.reshapeRoad(road, pts, doc.H);
+                    road.knots = pts;
+                }
             }
             else
                 road.pts = pts;
@@ -457,9 +499,107 @@
         doc.cities = JSON.parse(JSON.stringify(state.cities));
         Object.assign(doc.modes, state.modes);
     };
-    CSim.snapshotState = (doc: any, parts: any) => {
+    // 整笔按物理格归并，抬笔时排序并生成一条撤销记录。
+    type CellPenSim = { tool: 'rock' | 'spring' | 'ore'; cells: Iterable<number>; value: number; kind?: number };
+    type WadiPenSim = { tool: 'wadi'; river: Pick<GeoHydroChannels, 'offs' | 'pts'>; reach: number; value: 0 | 1 | 2 };
+    function geoValuesSim(block: CreationGeoBlock, tool: CellPenSim['tool'], project = (i: number) => i): Map<number, number> {
+        const result = new Map<number, number>();
+        const idx = tool === 'ore' ? block.geoOreIdx : tool === 'spring' ? block.geoSpringIdx : block.geoRockIdx;
+        const val = tool === 'ore' ? block.geoOreGrade : tool === 'spring' ? block.geoSpringFlow : block.geoRockVal;
+        for (let i = 0; i < idx.length; i++) {
+            const cell = project(idx[i]), key = tool === 'ore' ? cell * 12 + block.geoOreKind[i] : cell;
+            result.set(key, Math.max(result.get(key) || 0, val[i]));
+        }
+        return result;
+    }
+    function setGeoValuesSim(block: CreationGeoBlock, tool: CellPenSim['tool'], entries: Map<number, number>): void {
+        const keys = Array.from(entries.keys()).sort((a, b) => a - b);
+        const value = (k: number) => entries.get(k) ?? 0;
+        if (tool === 'ore') {
+            block.geoOreIdx = Int32Array.from(keys, k => Math.floor(k / 12));
+            block.geoOreKind = Uint8Array.from(keys, k => k % 12);
+            block.geoOreGrade = Uint8Array.from(keys, value);
+        } else if (tool === 'spring') {
+            block.geoSpringIdx = Int32Array.from(keys);
+            block.geoSpringFlow = Uint16Array.from(keys, value);
+        } else {
+            block.geoRockIdx = Int32Array.from(keys);
+            block.geoRockVal = Uint8Array.from(keys, value);
+        }
+    }
+    // 点矿和泉眼用原格心投影，不因升采样复制储量。岩性面按覆盖的目标格心扩展。
+    CSim.resampleGeo = (doc: GeoDocSim, W: number, H: number): CreationGeoBlock => {
+        const block = geoInputSim(doc), sw = 2 * doc.W, sh = 2 * doc.H;
+        const project = (i: number) => Math.floor((i % sw + .5) * W / sw) + W * Math.floor((Math.floor(i / sw) + .5) * H / sh);
+        const rocks = geoValuesSim(block, 'rock', project);
+        if (W > sw) block.geoRockIdx.forEach((i, j) => {
+            const x = i % sw, y = Math.floor(i / sw);
+            const lo = Math.ceil(x * W / sw - .5), hi = Math.ceil((x + 1) * W / sw - .5);
+            const top = Math.ceil(y * H / sh - .5), bottom = Math.ceil((y + 1) * H / sh - .5);
+            for (let py = top; py < bottom; py++) for (let px = lo; px < hi; px++)
+                rocks.set(py * W + px, block.geoRockVal[j]);
+        });
+        setGeoValuesSim(block, 'rock', rocks);
+        setGeoValuesSim(block, 'ore', geoValuesSim(block, 'ore', project));
+        setGeoValuesSim(block, 'spring', geoValuesSim(block, 'spring', project));
+        const rev = block.geoEditMeta.rev;
+        block.geoEditMeta = { version: 1, W, H, rev: rev ? rev + 1 : 0 };
+        return block;
+    };
+    CSim.editGeo = (doc: GeoDocSim, pen: CellPenSim | WadiPenSim) => {
+        const before = CSim.snapshotState(doc, ['geo']);
+        const block = geoInputSim(doc), { W, H } = block.geoEditMeta;
+        if (pen.tool === 'wadi') {
+            const { offs, pts } = pen.river, start = offs[pen.reach], end = offs[pen.reach + 1];
+            if (!(start >= 0 && end > start && end * 7 <= pts.length)) throw Error('请选择已有的河段');
+            const anchors: number[] = [], modes: number[] = [];
+            const attached = snapWadiSim(block, pen.river);
+            for (let j = 0; j < attached.length; j++) if (attached[j] !== pen.reach) {
+                anchors.push(block.geoWadiAnchors[j*2], block.geoWadiAnchors[j*2+1]);
+                modes.push(block.geoWadiMode[j]);
+            }
+            // 避开支流汇合端点。改道后每个锚点独立寻找最近的物理河段。
+            if (pen.value) for (let i = start; i < end; i += Math.ceil((end - start) / 32)) {
+                const k = i * 7, j = Math.min(end - 1, i + 1) * 7;
+                if (i !== start && j === k) break;
+                const dx = pts[j] - pts[k];
+                const x = pts[k] + (dx - W * Math.round(dx / W)) / 2;
+                anchors.push(((x % W + W) % W) / W, clampSim((pts[k + 1] + pts[j + 1]) / (2 * H), 0, 1));
+                modes.push(pen.value);
+            }
+            block.geoWadiAnchors = Float32Array.from(anchors);
+            block.geoWadiMode = Uint8Array.from(modes);
+        } else {
+            const kind = pen.kind ?? 0;
+            if (!Number.isInteger(kind) || kind < 0 || kind >= 12 || !Number.isInteger(pen.value) ||
+                pen.value < 0 || pen.value > (pen.tool === 'spring' ? 65535 : 255)) throw Error('地理画笔数值无效');
+            const values = geoValuesSim(block, pen.tool);
+            for (const i of pen.cells) {
+                if (!Number.isInteger(i) || i < 0 || i >= W * H) throw Error('地理画笔超出地图');
+                const key = pen.tool === 'ore' ? i * 12 + kind : i;
+                if (pen.value) values.set(key, pen.value);
+                else values.delete(key);
+            }
+            setGeoValuesSim(block, pen.tool, values);
+        }
+        if (CSim.sameGeo(doc, block)) return null;
+        block.geoEditMeta.rev++;
+        validateGeoSim({ ...block, W: doc.W, H: doc.H });
+        Object.assign(doc, block);
+        return { type: 'state', before, after: CSim.snapshotState(doc, ['geo']) };
+    };
+    CSim.snapshotState = (doc: any, parts: string[]) => {
         const s: any = { parts };
+        // 仅整套人文覆盖会一起替换全部编号、陆地掩膜和图层。局部撤销不能回卷其他表的流水号。
+        if (parts.includes('cities') && parts.includes('roads') && CSim.LABELS.every((k: string) => parts.includes(k))) {
+            s.nextId = doc.nextId;
+            if (doc.human && !parts.includes('terrain')) {
+                s.humanLand = doc.human.land.slice();
+                s.humanTerrainRev = doc.humanTerrainRev;
+            }
+        }
         for (const p of parts) {
+            if (p === 'geo') s.geo = geoInputSim(doc);
             if (p === 'name')
                 s.name = doc.name;
             if (p === 'magic') s.magic=structuredClone(doc.baseState?.magic);
@@ -492,7 +632,17 @@
         return s;
     };
     CSim.restoreState = (doc: any, s: any) => {
+        if (s.nextId !== undefined) doc.nextId = s.nextId;
+        if (doc.human && s.humanLand && !s.parts.includes('terrain')) {
+            doc.human.land.set(s.humanLand);
+            doc.humanTerrainRev = s.humanTerrainRev;
+        }
         for (const p of s.parts) {
+            if (p === 'geo') {
+                const rev = (doc.geoEditMeta?.rev ?? 0) + 1;
+                Object.assign(doc, structuredClone(s.geo));
+                doc.geoEditMeta.rev = rev;
+            }
             if (p === 'name')
                 doc.name = s.name;
             if (p === 'magic') {

@@ -119,3 +119,21 @@ test("tile-store: 种子 101 的瓦片不会被种子 202 读到", async () => {
     assert.equal(store202.has(key202), false);
     assert.equal(await store202.read(key202), null);
 });
+
+test("专题首帧只命中相同世界、显示状态和分辨率，每个专题至多保留一张", async () => {
+    const G = loadAll();
+    const a = await G.TileStore.forWorld("earth-a", 2176, 1088);
+    const b = await G.TileStore.forWorld("earth-b", 2176, 1088);
+    const name = "overview:terrain", pixels = new G.__U8(768 * 384 * 4);
+    pixels[0] = 17;
+    a.write(name, pixels, a.prefix + "/day");
+    await tick();
+    assert.equal((await a.read(name, pixels.length, a.prefix + "/day"))[0], 17);
+    assert.equal(await b.read(name, pixels.length, b.prefix + "/day"), null);
+    assert.equal(await a.read(name, pixels.length, a.prefix + "/night"), null);
+    assert.equal(await a.read(name, pixels.length / 2, a.prefix + "/day"), null);
+    b.write(name, pixels, b.prefix + "/day");
+    await tick();
+    assert.equal(await a.read(name, pixels.length, a.prefix + "/day"), null);
+    assert.equal((await b.read(name, pixels.length, b.prefix + "/day"))[0], 17);
+});

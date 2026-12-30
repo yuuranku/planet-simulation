@@ -402,17 +402,12 @@
         }
         // 同一推演期内，争夺同一地区的双方共用当地灵脉。上一场已经
         // 消耗的份额无法重复使用。禁魔区直接切断这项贡献。
-        function trendAt(year: number) {
-            const time=year/Math.max(1,E);
-            return era===1 ? 1-.77*time : era===2 ? .25+.75*time :
-                era===3 && time>=.54 ? Math.min(1,.16+2.4*(time-.54)) : 1;
-        }
         // 主风实际分量与当地魔力共同决定执业机会。禁魔区不形成法师聚落。
         function wind(r: number, year: number) {
             const i=cells[r];
             if(M.regions[i]===8)return 0;
             const local=active?.regions.includes(r) ? 1+active.percent/100 : 1;
-            return Math.min(100,(M.winds[M.dom[i]][i]*.46+M.mana[i]*.54)*trendAt(year)*local);
+            return Math.min(100,(M.winds[M.dom[i]][i]*.46+M.mana[i]*.54)*trendAt(year,E,era)*local);
         }
         const reserves=new Map();
         let period=-1;
@@ -422,7 +417,7 @@
             const blocked=M.regions[i]===8;
             if (!blocked && M.mana[i]<38) return;
             if (year!==period) { reserves.clear(); period=year; }
-            const trend=trendAt(year);
+            const trend=trendAt(year,E,era);
             const tide=active?.regions.includes(r) ? 1+active.percent/100 : 1;
             const charge=blocked ? 0 : Math.max(0,Math.round(M.mana[i]*trend*tide));
             const stock=reserves.get(r) ?? charge;
@@ -438,8 +433,13 @@
                 attack:lift(a,share,match?1:.58),defense:lift(b,spend,1)};
         }
         return {start,record,winter,recordWinter,events,chronicles,work,barrier,contest,wind,
-            intensity:M.settings.intensity,schools:M.schools,school:(r: any)=>M.dom[cells[r]],mageDensity:[.0006,.006,.018,.024][society]};
+            intensity:M.settings.intensity,schools:M.schools,school:(r: number)=>M.dom[cells[r]],mageDensity:[.0006,.006,.018,.024][society]};
     }
 
-    G.MagicCivil={attract,region,cities,history};
+    function trendAt(year: number, E: number, era: number) {
+        const time=year/Math.max(1,E);
+        return era===1 ? 1-.77*time : era===2 ? .25+.75*time :
+            era===3 && time>=.54 ? Math.min(1,.16+2.4*(time-.54)) : 1;
+    }
+    G.MagicCivil={trendAt,attract,region,cities,history};
 })(typeof self!=='undefined'?self:globalThis);

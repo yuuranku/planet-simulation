@@ -10,7 +10,9 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.util.Base64;
+import android.util.Log;
 import android.webkit.JavascriptInterface;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
@@ -416,6 +418,7 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void open(String token, String filename, String type) {
+            if (token == null || token.isEmpty()) return;
             runOnUiThread(() -> {
                 synchronized (downloadBridge) {
                     if (saveToken != null) {
@@ -456,9 +459,12 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public synchronized void abort(String token) {
             if (token == null || !token.equals(saveToken)) return;
+            Uri abortedUri = saveUri;
             try { if (saveStream != null) saveStream.close(); } catch (IOException ignored) {}
             saveStream = null; saveToken = null; saveUri = null;
-
+            if (abortedUri != null) {
+                try { DocumentsContract.deleteDocument(getContentResolver(), abortedUri); } catch (Exception ignored) {}
+            }
         }
     }
 
@@ -481,7 +487,16 @@ public final class MainActivity extends Activity {
         }
 
         private boolean isValidStore(String store) {
-            return store != null && kvStoreRe.matcher(store).matches();
+            return store != null && !"contents".equals(store) && kvStoreRe.matcher(store).matches();
+        }
+
+        private void recoverBakIfMissing(File target) {
+            if (target == null || target.exists()) return;
+            File bak = new File(target.getParentFile(), target.getName() + ".bak");
+            if (bak.isFile()) {
+                //noinspection ResultOfMethodCallIgnored
+                bak.renameTo(target);
+            }
         }
 
         private boolean isValidKey(String key) {
@@ -567,11 +582,36 @@ public final class MainActivity extends Activity {
             }
         }
 
+        private volatile boolean cleanedTmp;
+
+        private void cleanupTempFilesOnce(File root) {
+            if (cleanedTmp || root == null || !root.isDirectory()) return;
+            synchronized (dataLock) {
+                if (cleanedTmp) return;
+                cleanedTmp = true;
+                File[] dirs = root.listFiles();
+                if (dirs == null) return;
+                for (File sub : dirs) {
+                    if (!sub.isDirectory()) continue;
+                    File[] files = sub.listFiles();
+                    if (files == null) continue;
+                    for (File f : files) {
+                        String fn = f.getName();
+                        if (f.isFile() && fn.startsWith(".tmp-") && fn.endsWith(".part")) {
+                            //noinspection ResultOfMethodCallIgnored
+                            f.delete();
+                        }
+                    }
+                }
+            }
+        }
+
         @JavascriptInterface public String ping() {
             try {
                 File root = dataRoot();
                 if (root == null) return "";
                 if (!root.isDirectory() && !root.mkdirs() && !root.isDirectory()) return "";
+                cleanupTempFilesOnce(root);
                 return "ok";
             } catch (Throwable ignored) {
                 return "";
@@ -587,9 +627,21 @@ public final class MainActivity extends Activity {
                 if (data.length > MAX_BLOB_BYTES) return false;
                 if (!sha256Hex(data).equals(hash)) return false;
                 synchronized (dataLock) {
-                    return writeAtomic(new File(root, "contents"), hash, data, true);
+                    File dir = new File(root, "contents");
+                    File existing = new File(dir, hash);
+                    if (existing.isFile() && existing.length() == data.length) {
+                        try {
+                            if (sha256Hex(readFileBytes(existing, MAX_BLOB_BYTES)).equals(hash)) return true;
+                        } catch (Exception ignored) {
+                            // 已有块不可读或校验失败，下方强制覆写自愈。
+                        }
+                    }
+                    return writeAtomic(dir, hash, data, false);
                 }
-            } catch (Throwable ignored) {
+            } catch (OutOfMemoryError oom) {
+                Log.e("PlanetWorldData", "putBlob OOM: " + hash, oom);
+                return false;
+            } catch (Exception ignored) {
                 return false;
             }
         }
@@ -600,9 +652,11 @@ public final class MainActivity extends Activity {
                 File root = dataRoot();
                 if (root == null) return false;
                 synchronized (dataLock) {
-                    return new File(new File(root, "contents"), hash).isFile();
+                    File target = new File(new File(root, "contents"), hash);
+                    recoverBakIfMissing(target);
+                    return target.isFile();
                 }
-            } catch (Throwable ignored) {
+            } catch (Exception ignored) {
                 return false;
             }
         }
@@ -635,11 +689,15 @@ public final class MainActivity extends Activity {
                 byte[] data;
                 synchronized (dataLock) {
                     File target = new File(new File(root, "contents"), hash);
+                    recoverBakIfMissing(target);
                     if (!target.isFile()) return null;
                     data = readFileBytes(target, MAX_BLOB_BYTES);
                 }
                 return Base64.encodeToString(data, Base64.NO_WRAP);
-            } catch (Throwable ignored) {
+            } catch (OutOfMemoryError oom) {
+                Log.e("PlanetWorldData", "getBlob OOM: " + hash, oom);
+                return null;
+            } catch (Exception ignored) {
                 return null;
             }
         }
@@ -650,7 +708,13 @@ public final class MainActivity extends Activity {
                 File root = dataRoot();
                 if (root == null) return false;
                 synchronized (dataLock) {
-                    File target = new File(new File(root, "contents"), hash);
+                    File dir = new File(root, "contents");
+                    File target = new File(dir, hash);
+                    File bak = new File(dir, hash + ".bak");
+                    if (bak.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        bak.delete();
+                    }
                     if (!target.exists()) return true;
                     return target.delete();
                 }
@@ -688,6 +752,7 @@ public final class MainActivity extends Activity {
                 byte[] envBytes;
                 synchronized (dataLock) {
                     File target = new File(new File(root, store), name);
+                    recoverBakIfMissing(target);
                     if (!target.exists()) return null;
                     if (!target.isFile()) return "!kv-read-error";
                     envBytes = readFileBytes(target, MAX_KV_BYTES * 2L);
@@ -698,7 +763,10 @@ public final class MainActivity extends Activity {
                 String encoded = env.optString("v", "");
                 byte[] raw = Base64.decode(encoded, Base64.DEFAULT);
                 return new String(raw, StandardCharsets.UTF_8);
-            } catch (Throwable ignored) {
+            } catch (OutOfMemoryError oom) {
+                Log.e("PlanetWorldData", "getKV OOM: " + store + "/" + key, oom);
+                return "!kv-read-error";
+            } catch (Exception ignored) {
                 return "!kv-read-error";
             }
         }
@@ -710,11 +778,14 @@ public final class MainActivity extends Activity {
                 if (root == null) return false;
                 String name = kvFileName(key);
                 synchronized (dataLock) {
-                    File target = new File(new File(root, store), name);
+                    File dir = new File(root, store);
+                    File target = new File(dir, name);
+                    File bak = new File(dir, name + ".bak");
+                    if (bak.exists()) bak.delete();
                     if (!target.exists()) return true;
                     return target.delete();
                 }
-            } catch (Throwable ignored) {
+            } catch (Exception ignored) {
                 return false;
             }
         }
@@ -729,6 +800,19 @@ public final class MainActivity extends Activity {
                     if (!dir.exists()) return "[]";
                     if (!dir.isDirectory()) return null;
                     File[] files = dir.listFiles();
+                    if (files == null) return null;
+                    // 先恢复崩溃遗留的孤儿 .json.bak，避免主文件缺失导致记录丢失。
+                    for (File f : files) {
+                        String fn = f.getName();
+                        if (fn.endsWith(".json.bak") && f.isFile()) {
+                            File orig = new File(dir, fn.substring(0, fn.length() - 4));
+                            if (!orig.exists()) {
+                                //noinspection ResultOfMethodCallIgnored
+                                f.renameTo(orig);
+                            }
+                        }
+                    }
+                    files = dir.listFiles();
                     if (files == null) return null;
                     JSONArray keys = new JSONArray();
                     boolean incomplete = false;
@@ -751,7 +835,10 @@ public final class MainActivity extends Activity {
                     if (incomplete) return new JSONObject().put("incomplete", true).put("keys", keys).toString();
                     return keys.toString();
                 }
-            } catch (Throwable ignored) {
+            } catch (OutOfMemoryError oom) {
+                Log.e("PlanetWorldData", "listKV OOM: " + store, oom);
+                return null;
+            } catch (Exception ignored) {
                 return null;
             }
         }
@@ -796,6 +883,10 @@ public final class MainActivity extends Activity {
                     }
                     saveUri = uri;
                     saveStream = stream;
+                }
+                if (webView == null || isFinishing() || isDestroyed()) {
+                    downloadBridge.abort(token);
+                    return;
                 }
                 webView.evaluateJavascript("typeof window.__atlasWriteSave === 'function' && (window.__atlasWriteSave(" + JSONObject.quote(token) + "), true)", handled -> {
                     if (!"true".equals(handled)) {

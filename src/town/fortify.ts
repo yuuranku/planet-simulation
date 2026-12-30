@@ -28,16 +28,12 @@ interface FortifyMoat {
   var CITY_KIND_LABEL: Record<string, string> = { town: "\u5E02\u9547", seat: "\u6CBB\u6240", capital: "\u90FD\u57CE", port: "\u6E2F\u57CE", fort: "\u5821\u5792", pass: "\u5173\u9698" };
   var CITY_PLAN_LABEL: Record<string, string> = { axial: "\u4E2D\u8F74\u65B9\u57CE", grid: "\u65B9\u683C", organic: "\u4F9D\u5730\u5F62", radial: "\u73AF\u5F62\u653E\u5C04", maze: "\u9662\u843D\u5DF7\u57CE" };
   var WALL_LABEL: Record<string, string> = { rect: "\u65B9\u57CE", follow: "\u987A\u5730\u5F62\u57CE\u5899", round: "\u5706\u57CE", bastion: "\u68F1\u5821", none: "\u4E0D\u7B51\u57CE" };
-  function resolveCity(input: any, want: any, axes: any, p: any, site: any, R: () => number): any {
+  function resolveCity(input: any, want: any, axes: any, p: any, site: InstanceType<typeof Site>, R: () => number): any {
     const c = input.city, L = (!want.culture || want.culture === "auto") && c.lib && c.lib.plan || {}, notes: string[] = [];
-    const pick = (v: any, d: any) => v && v !== "auto" ? v : d;
-    let hasSea = false;
-    if (site.fine) {
-      for (let k = 0; k < site.fine.kind.length; k += 97) if (site.fine.kind[k] === 1) {
-        hasSea = true;
-        break;
-      }
-    }
+    const pick = (v: string | undefined, d: string) => v && v !== "auto" ? v : d;
+    const hasSea = !!site.fine?.kind.includes(1);
+    const hasLake = !!site.fine?.kind.includes(2);
+    const portCity = c.type === "lake-port" ? hasLake : (c.type === "port" || c.type === "island-port") && hasSea;
     let kind = want.kind && want.kind !== "auto" ? want.kind : null;
     if (!kind) {
       if (c.capital) kind = "capital";
@@ -46,8 +42,7 @@ interface FortifyMoat {
       else if (c.fort?.siteType === "route-gate" || c.fort?.siteType === "mountain-pass") kind = "pass";
       else if (c.type === "fort") kind = "fort";
       else if (axes.terrain === "pass" || c.type === "pass") kind = axes.terrain === "plain" || axes.terrain === "river" || axes.terrain === "estuary" ? "fort" : "pass";
-      else if (c.tier === "site") kind = "fort";
-      else if (/port/.test(c.type || "") && hasSea) kind = "port";
+      else if (portCity) kind = "port";
       else if (c.seat) kind = "seat";
       else kind = "town";
     }
@@ -77,24 +72,29 @@ interface FortifyMoat {
       defWall = h < pRect ? "rect" : h < pRect + pRound ? "round" : "follow";
     }
     let wall = pick(L.wall, defWall);
+    const rl = c.realm, gov = rl?.government, form = rl?.form;
+    const regime = kind === "fort" || kind === "pass" ? null : gov === "nomad" || form === "nomadic" ? "nomad" : form === "primitive" ? "primitive" : gov === "tribal" || form === "tribal" || form === "chiefdom" ? "tribal" : gov === "city" || form === "cityRepublic" || form === "league" ? "cityState" : null;
+    const camp = regime === "nomad" || regime === "primitive" || regime === "tribal";
     const medieval = c.era === "medieval";
-    const wallFrom = medieval && !L.custom ? 1000 : +L.wallFrom > 0 ? +L.wallFrom : cul === "east" ? 1500 : cul === "west" ? 1200 : 2e3;
+    const modern = c.era === "industrial" || c.era === "contemporary";
+    // 只继承当时已具筑城规模的城防。古村在近代才扩张，不补造古城墙。
+    const history = c.wallHistory;
+    const townLimit = 4200, medievalLimit = 1000;
+    const defenseLimit = kind === "capital" ? 1 : c.seat || kind === "seat" ? 500 :
+      regime === "cityState" ? medievalLimit : townLimit;
+    const inherited = !L.custom && !camp && (c.era === "preindustrial" || modern) && history?.medieval >= defenseLimit;
+    const medievalRules = (medieval || inherited) && !L.custom;
+    const wallFrom = medievalRules ? medievalLimit : +L.wallFrom > 0 ? +L.wallFrom : cul === "east" ? 1500 : cul === "west" ? 1200 : 2e3;
     const smallTown = kind === "town" && c.tier === "town";
-    if (medieval && wall === "none" && !L.custom) wall = defWall;
+    const priorWall = inherited || modern && !L.custom && !camp && (wall !== "none" || regime === "cityState") &&
+      history?.preindustrial >= (smallTown ? Math.max(defenseLimit, wallFrom) : defenseLimit);
+    if (medievalRules && wall === "none" && c.deep?.kind !== "seabed") wall = defWall;
     if (smallTown && c.population < wallFrom && wall !== "none") {
       wall = "none";
       notes.push(`\u4EBA\u53E3 ${c.population} \u4F4E\u4E8E\u7B51\u57CE\u95E8\u69DB ${wallFrom}\uFF1A\u4E0D\u7B51\u57CE\u5899\u3002`);
     }
     if ((kind === "fort" || kind === "pass") && wall === "none") wall = defWall === "round" ? "follow" : defWall;
     if (wall === "follow" && !L.wall && cul === "west" && c.population > 4e4 && R() < 0.5) wall = "bastion";
-    let hasLake = false;
-    if (site.fine) {
-      for (let k = 0; k < site.fine.kind.length; k += 97) if (site.fine.kind[k] === 2) {
-        hasLake = true;
-        break;
-      }
-    }
-    const portCity = /port/.test(c.type || "") && (hasSea || hasLake);
     if (portCity && kind !== "capital" && kind !== "pass" && kind !== "fort" && (wall === "rect" || wall === "round")) {
       wall = "follow";
     }
@@ -126,8 +126,6 @@ interface FortifyMoat {
       wall = "follow";
     }
     // 松散政体的城：游牧汗庭不筑城、部落以木栅或不设防、城邦以广场与议事厅为心
-    const rl = c.realm, gov = rl?.government, form = rl?.form;
-    const regime: any = kind === "fort" || kind === "pass" ? null : gov === "nomad" || form === "nomadic" ? "nomad" : form === "primitive" ? "primitive" : gov === "tribal" || form === "tribal" || form === "chiefdom" ? "tribal" : gov === "city" || form === "cityRepublic" || form === "league" ? "cityState" : null;
     const manualPlan = want.plan && want.plan !== "auto";
     if (regime === "nomad") {
       if (!manualPlan) plan2 = "radial";
@@ -144,7 +142,7 @@ interface FortifyMoat {
       notes.push(wall === "none" ? "\u90E8\u843D\u8054\u76DF\uFF1A\u9152\u957F\u5385\u524D\u7559\u51FA\u96C6\u4F1A\u573A\uFF0C\u5404\u6C0F\u65CF\u7684\u957F\u5C4B\u4E0E\u5706\u5C4B\u6210\u7EC4\u6563\u5C45\uFF0C\u4E0D\u7B51\u57CE\u5899\u3002" : "\u90E8\u843D\u8054\u76DF\uFF1A\u5927\u805A\u843D\u53EA\u56F4\u4E00\u9053\u6728\u6805\u571F\u5792\uFF0C\u4E0D\u7B51\u7816\u77F3\u57CE\u5899\u3002");
     } else if (regime === "cityState") {
       if (!manualPlan && (plan2 === "axial" || plan2 === "grid")) plan2 = "organic";
-      if (wall === "rect" || wall === "none") wall = "follow";
+      if (!L.custom && (wall === "rect" || wall === "none" && c.population >= defenseLimit && (!smallTown || c.population >= wallFrom))) wall = "follow";
       notes.push("\u57CE\u90A6\uFF1A\u6CA1\u6709\u738B\u5BAB\uFF0C\u8BAE\u4E8B\u5385\u4E0E\u5E02\u573A\u5E7F\u573A\u5C45\u57CE\u5FC3\uFF0C\u8857\u5DF7\u987A\u5730\u5F62\u4E0E\u6C34\u5CB8\u751F\u957F\u3002");
     }
     if (c.oasis && !manualPlan) {
@@ -153,7 +151,7 @@ interface FortifyMoat {
       notes.push(c.oasis.name+"的泉水流入两侧灌渠，街巷沿泉岸和可建地展开。");
     } else if (c.formerCapital && !manualPlan && !c.wonderCity) {
       plan2 = cul === "east" ? "axial" : "radial";
-      if (wall === "none") wall = "follow";
+      if (wall === "none" && !L.custom) wall = "follow";
       notes.push(c.formerCapital.history);
     }
     const wonder = c.wonderCity;
@@ -167,7 +165,8 @@ interface FortifyMoat {
         shrine:["axial","rect"], ward:["radial","bastion"], mine:["organic","follow"],
         port:["organic","follow"], veil:["maze","follow"]
       };
-      [plan2, wall] = forms[c.magicCity.key];
+      const form = forms[c.magicCity.key];
+      if (form) [plan2, wall] = form;
       notes.push(c.magicCity.kind+"依"+c.magicCity.wind+"的风势布局，沿街预留"+c.magicCity.institution+"用地。");
     }
     if (wonder && !manualPlan) {
@@ -181,20 +180,19 @@ interface FortifyMoat {
       if (wonder.proto==="city-lake") moat="water";
       notes.push(wonder.name+"："+wonder.nick+"的城区按其形制布置街路、街坊和公共建筑。");
     }
-    // 开放街区沿出城路和岸线生长。独立宫墙与专门的要塞不等于外城墙。
-    const magicWalls = !manualPlan && !wonder && ["tower","ward","college","shrine"].includes(c.magicCity?.key);
-    if (c.wonderCity?.proto==="city-canal" || !magicWalls && (c.era==="industrial" || c.era==="contemporary") && kind!=="fort" && kind!=="pass") {
+    // 有编年依据的近代新城向外开放。无编年资料时沿用文化规制，专门城址仍按其形制布防。
+    const ordinary = !wonder && !c.formerCapital && kind !== "fort" && kind !== "pass" && !camp;
+    const newTown = modern && history && !priorWall && ordinary && !L.custom && !c.magicCity && !c.refuge;
+    if (wonder?.proto==="city-canal" || newTown) {
       wall="none";
       notes.push("开放城镇的街路随地形和既有道路延伸。");
     }
-    // 小镇的防御开支和路网随人口渐变。治所保留城防，关隘、旧都和奇观城沿用专门规制。
-    const ordinary = !wonder && !c.formerCapital && !["fort","pass"].includes(kind) &&
-      !["nomad","primitive","tribal"].includes(regime);
+    // 小治所沿街布置，常规治所保留城防，关隘、旧都和奇观城沿用专门规制。
     const smallScale = ordinary ? clamp((10000-c.population)/8000,0,1)*(kind==="capital" ? .55 : 1) : 0;
     if (smallScale && !L.custom) {
-      if (!manualPlan && !c.deep && !c.magicCity && (kind==="town" || kind==="port") && smallScale>.38 && regime!=="cityState") {
+      if (!manualPlan && !c.deep && !c.magicCity && (kind==="town" || kind==="port" || kind==="seat" && p.smallSeat) && smallScale>.38 && regime!=="cityState") {
         plan2="organic";
-        if (c.population < 4200 && !c.seat && !c.capital) wall="none";
+        if (p.smallSeat || c.population < townLimit && !c.seat && !c.capital) wall="none";
         else if(wall==="rect" || wall==="round" || wall==="bastion") wall="follow";
       }
       if (smallScale>.45) {
@@ -208,6 +206,7 @@ interface FortifyMoat {
     }
     // 特殊城镇可改变营地的街路布局，但游牧聚落仍保持开放。
     if (regime === "nomad") wall = "none";
+    if (priorWall && ordinary && wall !== "none") notes.push("沿用旧城城防，城外街区沿既有道路延伸。");
     if(wall==="none")moat="none";
     const big = kind === "capital" ? [1.15, 1.4, 1.7][grade - 1] : kind === "seat" ? 1.1 : 1;
     const scale = Math.sqrt(Math.max(0,c.fort?.capacity ?? c.population));
@@ -562,29 +561,42 @@ interface FortifyMoat {
     void cell;
     return ringOrient(out);
   }
-  function ridgeWing(site: any, x0: number, y0: number, ang: number, maxL: number): number[] | null {
-    const pts = [x0, y0];
-    const startElevation = site.groundAt(x0, y0);
-    let x = x0, y = y0, a = ang, L = 0, peak = startElevation;
-    while (L < maxL) {
-      let best: any = null;
-      for (let d = -5; d <= 5; d++) {
-        const aa = a + d * 0.12, nx = x + Math.cos(aa) * 30, ny = y + Math.sin(aa) * 30;
-        if (Math.abs(nx) > site.half * 0.96 || Math.abs(ny) > site.half * 0.96 || (!site.segDry(x, y, nx, ny, 3, 4) || site.fine?.cd && site.fbil(site.fine.cd, nx, ny) <= 3)) continue;
-        const e2 = site.groundAt(nx, ny) - Math.abs(d) * 0.6;
-        if (!best || e2 > best.e) best = { e: e2, x: nx, y: ny, a: aa };
+  // March outwards from the curtain. End on a defensible shoulder, never
+  // at the length budget or on the downhill side of a ridge.
+  function ridgeWing(site: InstanceType<typeof Site>, x0: number, y0: number, ang: number, maxL: number, width: number): number[] | null {
+    const pts = [x0,y0], base = site.groundAt(x0,y0);
+    const step = 24, clearance = Math.max(3,width*.55);
+    let x = x0, y = y0, turn = 0, z = base, bestEnd = 0;
+    for (let length = step; length <= maxL; length += step) {
+      let score = -Infinity, tx = x, ty = y, tz = z, nextTurn = turn;
+      for (let j = -3; j <= 3; j++) {
+        const bend = turn+j*.14;
+        if (Math.abs(bend) > .82) continue;
+        const a = ang+bend, nx = x+step*Math.cos(a), ny = y+step*Math.sin(a);
+        if (Math.max(Math.abs(nx),Math.abs(ny)) > site.half*.95) continue;
+        const h = site.groundAt(nx,ny);
+        if (h < z-2 || h-z > step*1.18) continue;
+        const rank = h-1.1*Math.abs(j)-3.7*Math.abs(bend);
+        if (rank <= score || !site.segDry(x,y,nx,ny,clearance,3)) continue;
+        let stream = false;
+        if (site.fine?.cd) for (let i=1;i<=8;i++) {
+          if (site.fbil(site.fine.cd,x+(nx-x)*i/8,y+(ny-y)*i/8) <= clearance) {stream=true;break;}
+        }
+        if (stream) continue;
+        score = rank;
+        tx = nx; ty = ny; tz = h; nextTurn = bend;
       }
-      if (!best) break;
-      const e = site.groundAt(best.x, best.y);
-      if (e < peak - 25) break;
-      peak = Math.max(peak, e);
-      x = best.x;
-      y = best.y;
-      a = a * 0.6 + best.a * 0.4;
-      L += 30;
-      pts.push(x, y);
+      if (!Number.isFinite(score)) break;
+      const grade = (tz-z)/step;
+      x = tx; y = ty; z = tz; turn = nextTurn;
+      pts.push(x,y);
+      const rise = z-base;
+      if (length >= 48 && rise >= Math.max(27,.16*length) && grade >= .26) {
+        bestEnd = pts.length;
+        if (rise >= 64 && site.slopeAt(x,y) >= .4) break;
+      }
     }
-    return pts.length >= 6 && peak - startElevation >= 4 ? pts : null;
+    return bestEnd ? pts.slice(0,bestEnd) : null;
   }
   function clearGateApproach(site: any, x: number, y: number, ox: number, oy: number, reach: number, width: number): boolean {
     for (let d = -24; d <= reach; d += 3) {
@@ -1045,22 +1057,33 @@ interface FortifyMoat {
       }
     }
     for (let i = 2; i < ring.length; i += 2) fort.mask.push([ring[i - 2], ring[i - 1], ring[i], ring[i + 1], CP.wallW / 2 + 3]);
-    if (passPlan) {
-      for (const [[x, y], vx, vy, sg] of passPlan.wings) {
-        const limit = Math.min(passPlan.type === "strait" ? 920 : 620, Math.sqrt(p.builtArea) * 2.8);
-        const w = ridgeWing(site, x, y, Math.atan2(vy * sg, vx * sg), Math.min(limit, half * 0.55));
-        if (w) {
-          fort.wings.push(Float32Array.from(w));
-          fort.walls.push({ pts: Float32Array.from(w), closed: false, w: CP.wallW * 0.8, kind: "wing" });
-          for (let i = 2; i < w.length; i += 2) fort.mask.push([w[i - 2], w[i - 1], w[i], w[i + 1], CP.wallW / 2 + 3]);
+    if (passPlan && passPlan.wings.length) {
+      const limit = Math.min(half*.55,420,Math.max(240,Math.sqrt(p.builtArea)*2.2));
+      const wings: number[][] = [];
+      let protectedSides = 0;
+      for (const [[x,y],vx,vy,sg] of passPlan.wings) {
+        const wall = ridgeWing(site,x,y,Math.atan2(vy*sg,vx*sg),limit,CP.wallW);
+        if (wall) {
+          wings.push(wall);
+          protectedSides++;
+        } else {
+          // A close cliff or river can close one side without a masonry wing.
+          const a = x+vx*sg*60, b = y+vy*sg*60;
+          if (!site.segDry(x,y,a,b,1,3) || site.groundAt(a,b)-site.groundAt(x,y)>25) protectedSides++;
         }
       }
-      if (fort.wings.length) CP.notes.push("\u5173\u5899\u4ECE\u5173\u57CE\u4E24\u4FA7\u987A\u5C71\u810A\u722C\u5347\uFF0C\u6CBF\u7EBF\u8BBE\u6575\u697C\u3002");
+      if (protectedSides === 2) for (const wall of wings) {
+        const pts = Float32Array.from(wall);
+        fort.wings.push(pts);
+        fort.walls.push({pts,closed:false,w:CP.wallW*.8,kind:"wing"});
+        for (let i=2;i<pts.length;i+=2) fort.mask.push([pts[i-2],pts[i-1],pts[i],pts[i+1],CP.wallW/2+3]);
+      }
+      if (fort.wings.length) CP.notes.push("关墙依山势延伸至陡坡，沿线设敌楼。");
     }
     void pop;
     return fort;
   }
-  function buildInnerWall(c: any, fort: any, g: any): any {
+  function buildInnerWall(c: any, fort: any, g: InstanceType<typeof RoadGraph>): any {
     const { site, p, CP, M, input, dist } = c;
     if (!fort || fort.frame || fort.wall === "open" || CP.kind === "fort" || CP.kind === "pass") return null;
     const pop = input.city.population, h = hash32(p.seed, "inner");
@@ -1078,9 +1101,14 @@ interface FortifyMoat {
     const RS = ringOrient(resampleRing(P0, 10)), m = RS.length / 2;
     const IN = offsetOut(RS, -dOff), OUT = offsetOut(RS, dOff);
     const wallClear = CP.wallW / 2 + p.wStreet / 2 + 8;
+    // 岩脊本身可作屏障。整段墙和两条顺城街都放得下时才延续内墙。
+    const clearRock = input.city.deep ? g.roadClear : null;
+    const strip = dOff + p.wStreet / 2 + 1;
     const ok = new Uint8Array(m);
     for (let i = 0; i < m; i++) {
       const x = RS[i * 2], y = RS[i * 2 + 1], ix = IN[i * 2], iy = IN[i * 2 + 1], ox = OUT[i * 2], oy = OUT[i * 2 + 1];
+      const prev = (i + m - 1) % m * 2;
+      if (clearRock && !clearRock(RS[prev], RS[prev + 1], x, y, strip)) continue;
       ok[i] = !site.wet(x, y, 16) && !site.wet(ix, iy, p.wStreet / 2 + 3) && !site.wet(ox, oy, p.wStreet / 2 + 3) && fort.inside(ox, oy) && fort.dWall(ox, oy, 120) > wallClear && fort.dWall(x, y, 120) > wallClear + dOff && site.slopeAt(x, y) < p.maxSlope * 1.5 ? 1 : 0;
     }
     let i0 = ok.indexOf(0);
@@ -1118,8 +1146,11 @@ interface FortifyMoat {
         nd = g.addSegment(nd, pts[q], pts[q + 1], p.wStreet, 1, false, 2.5);
       }
     };
-    const inCreek: any = closed ? null : creekWater(site, wW / 2);
-    const bridgeDecks: any[] = [];
+    const inCreek = closed ? null : creekWater(site, wW / 2);
+    // 墙头向外城延伸时也经过同样的岩体检查，不能在这里补回被山脊截断的墙。
+    const blocked = (x: number, y: number): boolean =>
+      !!inCreek?.(x, y) || !!clearRock && !clearRock(x, y, x, y, strip);
+    const bridgeDecks: { a: number[]; b: number[]; width: number }[] = [];
     if (!closed) for (let e = 0; e < g.ea.length; e++) {
       if (!g.alive[e] || !g.ebridge[e]) continue;
       const a = g.ea[e], b = g.eb[e];
@@ -1131,7 +1162,7 @@ interface FortifyMoat {
       if (!closed) {
         const reach = wallClear + dOff + site.cell * 1.5;
         for (const start of [true, false])
-          joinInnerWallEnd(W2, start, fort, site, inCreek, bridgeDecks, wW, reach, p.maxSlope * 1.5);
+          joinInnerWallEnd(W2, start, fort, site, blocked, bridgeDecks, wW, reach, p.maxSlope * 1.5);
       }
       inner.runs.push(W2);
       inner.lines.push(new LfLine(W2));
@@ -1155,9 +1186,15 @@ interface FortifyMoat {
     CP.notes.push(`\u5185\u57CE\uFF1A\u8001\u57CE\u5899\u4ECD\u7ACB\u5728\u57CE\u91CC\uFF0C\u56F4\u8D77\u7EA6 ${Math.round(Ai / Aout * 100)}% \u7684\u57CE\u533A\uFF1B\u5899\u91CC\u5899\u5916\u5404\u6709\u4E00\u6761\u987A\u57CE\u8857\u3002`);
     return inner;
   }
-  function finishInner(c: any, fort: any, inner: any, g: any, labels: any[]): void {
-    const { CP, site, p } = c;
-    const groups: any[] = [];
+  function placeWallTower(towers: number[], x: number, y: number, size: number, shape: number, angle: number): void {
+    for (let i = 0; i < towers.length; i += 5) {
+      if (Math.hypot(x - towers[i], y - towers[i + 1]) < size + towers[i + 2] + 2) return;
+    }
+    towers.push(x, y, size, shape, angle);
+  }
+  function finishInner(c: { CP: { towerSp: number }; p: { axes: { culture: string } } }, fort: { features: Record<string, unknown>[]; towers: number[] }, inner: { runs: number[][]; wW: number; poly: number[]; gates?: (WallOpening & { main: boolean })[] }, g: { ea: number[]; eb: number[]; alive: Uint8Array; x: Float64Array; y: Float64Array; ecls: Uint8Array; ew: Float32Array }, labels: Record<string, unknown>[]): void {
+    const { CP, p } = c;
+    const groups: (WallOpening & { main: boolean; wallAng: number })[][] = [];
     for (let e = 0; e < g.ea.length; e++) {
       if (!g.alive[e]) continue;
       const ax = g.x[g.ea[e]], ay = g.y[g.ea[e]], bx = g.x[g.eb[e]], by = g.y[g.eb[e]];
@@ -1165,40 +1202,59 @@ interface FortifyMoat {
         const r = segX(ax, ay, bx, by, W2[q - 2], W2[q - 1], W2[q], W2[q + 1], 0);
         if (!r) continue;
         const x = ax + (bx - ax) * r[0], y = ay + (by - ay) * r[0];
-        const crossing = { x, y, ang: Math.atan2(by - ay, bx - ax), main: g.ecls[e] === 0, passageWidth: g.ew[e] };
-        // 门位取组内最宽道路，故任意两处交点都应能共用这一座门楼。
-        const nearby = groups.find((group: any) => group.every((q: any) => Math.hypot(q.x - x, q.y - y) < Math.min(10, inner.wW * 2)));
+        const wx = W2[q] - W2[q - 2], wy = W2[q + 1] - W2[q - 1], wl = Math.hypot(wx, wy) || 1;
+        let nx = wy / wl, ny = -wx / wl;
+        if (pointInPoly(x + nx * 6, y + ny * 6, inner.poly)) {
+          nx = -nx;
+          ny = -ny;
+        }
+        const crossing = {
+          x,
+          y,
+          ang: Math.atan2(by - ay, bx - ax),
+          wallAng: Math.atan2(ny, nx),
+          main: g.ecls[e] === 0,
+          passageWidth: g.ew[e]
+        };
+        // 门位取组内最宽道路，朝向严格沿城墙法向，故任意相近路口都可共用这一座门楼。
+        const mergeDist = Math.max(12, inner.wW * 2.8);
+        const nearby = groups.find(group => group.every(item => Math.hypot(item.x - x, item.y - y) < mergeDist));
         if (nearby) nearby.push(crossing);
         else groups.push([crossing]);
       }
     }
-    const gts = groups.map((crossings: any) => {
-      const gate = crossings.reduce((a: any, b: any) => b.passageWidth > a.passageWidth ? b : a);
-      const passageWidth = Math.max(...crossings.map((crossing: any) => widthForWallOpening(gate, crossing)));
-      return { ...gate, passageWidth };
+    const gts = groups.map(crossings => {
+      const best = crossings.reduce((a, b) => b.passageWidth > a.passageWidth ? b : a);
+      const aligned = { x: best.x, y: best.y, ang: best.wallAng };
+      const widestRoad = Math.max(...crossings.map(crossing => crossing.passageWidth));
+      const measured = Math.max(...crossings.map(crossing => widthForWallOpening(aligned, crossing)));
+      const passageWidth = Math.max(widestRoad, Math.min(Math.max(widestRoad * 1.45, inner.wW * 3.4), measured));
+      return { x: best.x, y: best.y, ang: best.wallAng, main: best.main, passageWidth };
     });
-    for (const gt of gts) fort.features.push({ kind: "gatehouse", ...gt, innerGate: true, s: inner.wW * 2.6 });
+    for (const gt of gts) {
+      const span = Math.max(inner.wW * 2.1, Math.min(inner.wW * 2.6, gt.passageWidth + inner.wW * 0.85));
+      fort.features.push({ kind: "gatehouse", ...gt, innerGate: true, wallW: inner.wW, s: span });
+    }
     inner.gates = gts;
     const sp = CP.towerSp * 1.5;
     for (const W2 of inner.runs) {
       let acc = sp * 0.5;
       for (let q = 2; q < W2.length; q += 2) {
         const ax = W2[q - 2], ay = W2[q - 1], bx = W2[q], by = W2[q + 1], L = Math.hypot(bx - ax, by - ay);
-        for (let s2 = acc; s2 < L; s2 += sp) {
+        for (let s2 = acc; s2 <= L; s2 += sp) {
           const x = ax + (bx - ax) * s2 / L, y = ay + (by - ay) * s2 / L;
           if (gts.some((gg) => Math.hypot(gg.x - x, gg.y - y) < 22)) continue;
-          fort.towers.push(x, y, inner.wW * 1.1, p.axes.culture === "east" ? 1 : 0, Math.atan2(by - ay, bx - ax));
+          placeWallTower(fort.towers, x, y, inner.wW * 1.1, p.axes.culture === "east" ? 1 : 0, Math.atan2(by - ay, bx - ax));
         }
         acc = (acc - L % sp + sp) % sp || sp;
       }
     }
-    let best: any = null;
+    let best: [number, number] | null = null;
     for (const W2 of inner.runs) for (let q = 0; q < W2.length; q += 2) if (!best || W2[q + 1] < best[1]) best = [W2[q], W2[q + 1]];
     if (best) {
       const [cx, cy] = centroidOf(inner.poly), dx = cx - best[0], dy = cy - best[1], L = Math.hypot(dx, dy) || 1;
       labels.push({ text: p.axes.culture === "west" ? "\u8001\u57CE" : "\u5185\u57CE", x: best[0] + dx / L * 45, y: best[1] + dy / L * 45, kind: "landmark" });
     }
-    void site;
   }
   function finishFort(c: any, fort: any, g: any): void {
     const { CP, site } = c;
@@ -1219,24 +1275,18 @@ interface FortifyMoat {
             ox = -ox;
             oy = -oy;
           }
-          const along = (bx - ax) * ox + (by - ay) * oy >= 0 ? 1 : -1;
-          const passageAngle = Math.atan2((by - ay) * along, (bx - ax) * along);
-          fort.gates.push({ x, y, ox, oy, fixed: false, main: false, passageAngle });
+          fort.gates.push({ x, y, ox, oy, fixed: false, main: false });
         }
       }
     }
-    const gateNear = (x: number, y: number, r: number) => fort.gates.some((gt: any) => Math.hypot(gt.x - x, gt.y - y) < r);
+    const gates: { x: number; y: number }[] = fort.gates;
+    const gateNear = (x: number, y: number, r: number) => gates.some(gt => Math.hypot(gt.x - x, gt.y - y) < r);
     const towerDry = (x: number, y: number) => fort.hasMainWall(x, y, CP.wallW * 1.2) && !site.wet(x, y, CP.wallW * 0.6);
     const P2 = fort.ring, sp = CP.towerSp, east = c.p.axes.culture === "east";
     // Reserve the actual bends before putting intermediate towers on the curtains.
     const addTower = (x: number, y: number, size: number, shape: number, angle: number, wing: boolean = false) => {
       if (gateNear(x, y, Math.max(12, size * 2.3)) || (wing ? site.wet(x, y, size * .6) : !towerDry(x, y))) return;
-      const towers = fort.towers;
-      for (let i = 0; i < towers.length; i += 5) {
-        const separation = size + towers[i + 2] + 2;
-        if (Math.hypot(x - towers[i], y - towers[i + 1]) < separation) return;
-      }
-      towers.push(x, y, size, shape, angle);
+      placeWallTower(fort.towers, x, y, size, shape, angle);
     };
     if (fort.corners) for (let i = 0; i < fort.corners.length; i += 2) {
       const q = fort.line.near(fort.corners[i], fort.corners[i + 1], 30);
@@ -1245,20 +1295,46 @@ interface FortifyMoat {
       if (gateNear(qx, qy, fort.stronghold ? 14 : 30) || !towerDry(qx, qy)) continue;
       addTower(qx, qy, CP.wallW * (fort.stronghold ? 1.56 : east ? 1.25 : 1.35), east ? 1 : 0, Math.atan2(q.ty, q.tx));
     }
+    if (fort.frame) for (let i = 2; i < P2.length; i += 2) {
+      addTower(P2[i - 2], P2[i - 1], CP.wallW * 1.25, 1, Math.atan2(P2[i + 1] - P2[i - 1], P2[i] - P2[i - 2]));
+    }
     let acc = sp * 0.5;
     for (let i = 2; i < P2.length; i += 2) {
       const ax = P2[i - 2], ay = P2[i - 1], bx = P2[i], by = P2[i + 1], L = Math.hypot(bx - ax, by - ay);
+      if (!L) continue;
       const ang = Math.atan2(by - ay, bx - ax);
-      if (fort.frame) addTower(ax, ay, CP.wallW * 1.25, 1, ang);
-      for (let s = acc; s < L; s += sp) {
+      const station = (s: number): void => {
         const x = ax + (bx - ax) * s / L, y = ay + (by - ay) * s / L;
-        if (gateNear(x, y, 26) || !towerDry(x, y)) continue;
+        if (gateNear(x, y, 26)) return;
         addTower(x, y, CP.wallW * (east ? 0.95 : 1.1), east || fort.wall === "rect" ? 1 : 0, ang);
+      };
+      if (fort.frame) {
+        // 方城按实际门位和转角分段，段内等距设楼，避免上一面墙的余长挤掉下一座角楼。
+        const stops = [0, L];
+        for (const gate of gates) {
+          const dx = gate.x - ax, dy = gate.y - ay;
+          const s = (dx * (bx - ax) + dy * (by - ay)) / L;
+          if (s > 0 && s < L && Math.abs(dx * (by - ay) - dy * (bx - ax)) / L < CP.wallW / 2) stops.push(s);
+        }
+        stops.sort((a, b) => a - b);
+        for (let j = 1; j < stops.length; j++) {
+          const span = stops[j] - stops[j - 1], count = Math.round(span / sp);
+          for (let k = 1; k < count; k++) station(stops[j - 1] + span * k / count);
+        }
+      } else {
+        for (let s = acc; s <= L; s += sp) station(s);
+        acc = (acc - L % sp + sp) % sp || sp;
       }
-      acc = (acc - L % sp + sp) % sp || sp;
     }
     for (const w of fort.wings) {
-      for (let i = 0; i < w.length; i += 2 * 4) addTower(w[i], w[i + 1], CP.wallW * 1.1, 1, 0, true);
+      for (let i = 0; ; i = Math.min(i + 8, w.length - 2)) {
+        const j = i + 2 < w.length ? i + 2 : Math.max(0, i - 2);
+        const ang = i + 2 < w.length
+          ? Math.atan2(w[j + 1] - w[i + 1], w[j] - w[i])
+          : Math.atan2(w[i + 1] - w[j + 1], w[i] - w[j]);
+        addTower(w[i], w[i + 1], CP.wallW * 1.1, 1, ang, true);
+        if (i === w.length - 2) break;
+      }
     }
     for (const wall of fort.walls) {
       if (wall.kind !== "main" && wall.kind !== "wing") continue;
@@ -1328,6 +1404,7 @@ interface FortifyMoat {
       for (let s = 0; s <= st; s++) {
         const x = x0 + (x1 - x0) * s / st, y = y0 + (y1 - y0) * s / st;
         let ok = !site.wet(x, y, w / 2 + 1.5) && site.slopeAt(x, y) < p.maxSlope * 1.6;
+        if (ok && site.fine?.deep && g.roadClear) ok = g.roadClear(x,y,x,y,w/2+1.5);
         const cd = site.fine?.cd;
         if (ok && cd && L > 0 && site.fbil(cd, x, y) < w / 2 + 2) {
           const probe = Math.max(20, 3 * site.fine.cf), px2 = (x1 - x0) * probe / L, py2 = (y1 - y0) * probe / L;
@@ -1410,8 +1487,8 @@ interface FortifyMoat {
       lineUV(pal.u1, pal.v1, pal.u1, pal.v0, p.wStreet, 1);
     }
     if (cityWonders.length) palaceRoads();
-    function drawDistricts(precincts: any[] = []): any {
-      districtRings = precincts.filter((pr: any) => pr.mode === "urban" || pr.mode === "harbor" || pr.mode === "heritage")
+    function drawDistricts(precincts: any[] = []): void {
+      districtRings = precincts.filter((pr: any) => pr.mode === "urban" || pr.mode === "harbor" || pr.mode === "heritage" || pr.mode === "rock")
         .map((pr: any) => pr.street || pr.ring);
       if (CP.planLight) {
         const hh = hash32(p.seed, "light");
@@ -1531,7 +1608,7 @@ interface FortifyMoat {
     const order = same.slice().sort((a: any, b: any) => off(a) - off(b) || a.x - b.x || a.y - b.y), k = order.indexOf(gt);
     return k === 0 ? "\u5927" + dir + "\u95E8" : k === 1 ? "\u5C0F" + dir + "\u95E8" : dir + "\u4FBF\u95E8" + (k > 2 ? "\u4E8C\u4E09\u56DB\u4E94\u516D".charAt(k - 3) : "");
   }
-  function fortCourts(c: any, fort: any, blocks: any[], g: any, labels: any[]): void {
+  function fortCourts(c: any, fort: any, blocks: any[], g: any, labels: any[], narrowPass: boolean): void {
     const {p,site}=c, plots: any[]=[];
     const clear=(q: any,outside: any)=>{
       const [x,y]=centroidOf(q);
@@ -1545,13 +1622,13 @@ interface FortifyMoat {
       }
       return !blocks.some(b=>b.bbox[0]<r && b.bbox[2]>l && b.bbox[1]<z && b.bbox[3]>t && polysOverlap(q,b.poly,0));
     };
-    const insert=(q: any,role: any,outside: any)=>{
+    const insert=(q: number[],role: string,outside: boolean): void =>{
       const b={id:blocks.length,poly:Float32Array.from(q),edgeCls:Uint8Array.of(0,255,255,255),
         kind:BLOCK_KIND.civic,role,fortCourt:true,area:area(q),bbox:bbox(q),density:.75,wealth:.4,
         village:outside,suburb:outside};
       blocks.push(b);plots.push(b);
     };
-    self.TownFortCourts.frontage({p,site,fort,blocks,g,clear,insert});
+    self.TownFortCourts.frontage({p,site,fort,blocks,g,clear,insert,narrowPass});
     const names: Record<string, string>={barracks:"营舍",yamen:"关署",caravanserai:"驿院",warehouse:"转运仓"};
     const seen=new Set<string>();
     for(const b of plots) if(names[b.role] && !seen.has(b.role) && (p.capacity>=340 || b.role==="barracks")) {
@@ -1643,12 +1720,13 @@ interface FortifyMoat {
         }
         const im = fort.imperial;
         if (im) {
-          const qi = [...W2(im.u0, im.v0 + 6), ...W2(im.u1, im.v0 + 6), ...W2(im.u1, im.v1), ...W2(im.u0, im.v1)];
+          const imNorth = Math.min(im.v0 + 6, pl.v0 - 4);
+          const qi = [...W2(im.u0, imNorth), ...W2(im.u1, imNorth), ...W2(im.u1, im.v1), ...W2(im.u0, im.v1)];
           fort.walls.push({ pts: Float32Array.from(closeRing(ringOrient(qi))), closed: true, w: 4.5, kind: "palace" });
           const ga = Math.atan2(uy, ux);
-          for (const [gu, gv, da] of [[0, im.v1, Math.PI / 2], [im.u1, (pl.v1 + im.v0) / 2, 0], [im.u0, (pl.v1 + im.v0) / 2, 0]]) {
+          for (const [gu, gv, da] of [[0, im.v1, Math.PI / 2], [im.u1, (pl.v1 + imNorth) / 2, 0], [im.u0, (pl.v1 + imNorth) / 2, Math.PI]]) {
             const [gx2, gy2] = W2(gu, gv);
-            fort.features.push({ kind: "gatehouse", x: gx2, y: gy2, s: 15, ang: ga + da });
+            fort.features.push({ kind: "gatehouse", x: gx2, y: gy2, s: 15, wallW: 4.5, palaceGate: true, ang: ga + da });
           }
           const inImp = (bb: any) => {
             const [x, y] = cen(bb), du = (x - cx) * ux + (y - cy) * uy, dv = (x - cx) * vx + (y - cy) * vy;

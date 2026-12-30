@@ -30,7 +30,8 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
             recipe = { ...recipe, localSite: { ...local, settlementCapacity: capacity } };
         }
         if (character.settlementRadiusKm) {
-            const ratio = character.settlementRadiusKm / recipe.urban.radiusKm;
+            const baseRadius = Math.max(1e-4, finiteOr(recipe.urban?.radiusKm, character.settlementRadiusKm));
+            const ratio = character.settlementRadiusKm / baseRadius;
             recipe = { ...recipe, urban: { ...recipe.urban, radiusKm: character.settlementRadiusKm,
                     radiusRows: recipe.urban.radiusRows * ratio, radiusColumns: recipe.urban.radiusColumns * ratio,
                     coreZones: (recipe.urban.coreZones || []).map((zone: any) => ({ ...zone,
@@ -4185,11 +4186,11 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
             const signed = port.reduce((sum: number, a: CityDetailXY, i: number) => { const b = port[(i + 1) % port.length]; return sum + a.x * b.y - a.y * b.x; }, 0);
             if (signed < 0)
                 port.reverse();
-            const planes = port.map((a: CityDetailXY, i: number) => {
+            const planes = port.flatMap((a: CityDetailXY, i: number) => {
                 const b = port[(i + 1) % port.length], dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
-                return [dy / length, -dx / length, (a.x * dy - a.y * dx) / length];
+                return length > 1e-12 ? [[dy / length, -dx / length, (a.x * dy - a.y * dx) / length]] : [];
             });
-            fitted = fitted.flatMap((polygon: any) => subtractPlanes(polygon, planes));
+            if (planes.length >= 3) fitted = fitted.flatMap((polygon: CityDetailXY[]) => subtractPlanes(polygon, planes));
         }
         // A bridge abutment is an engineered apron, not free space for a wall.
         // Reserve its complete deck plus the real masonry half-width and verge.
@@ -4222,11 +4223,19 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
             // Adjacent bank faces share the same offset junction. Independent
             // segment end caps make a comb of tiny corners along a winding creek.
             for (let i = 1; i < banks.length; i++) {
-                const obstacle = [banks[i - 1][0], banks[i][0], banks[i][1], banks[i - 1][1]], planes = obstacle.map((a, j) => {
+                const obstacle = [banks[i - 1][0], banks[i][0], banks[i][1], banks[i - 1][1]];
+                const signed = obstacle.reduce((sum: number, a: CityDetailXY, j: number) => {
+                    const b = obstacle[(j + 1) % obstacle.length];
+                    return sum + a.x * b.y - a.y * b.x;
+                }, 0);
+                if (signed < 0) obstacle.reverse();
+                const planes = obstacle.flatMap((a, j) => {
                     const b = obstacle[(j + 1) % obstacle.length], dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
-                    return [dy / length, -dx / length, (a.x * dy - a.y * dx) / length];
-                }), west = Math.min(...obstacle.map(p => p.x)), east = Math.max(...obstacle.map(p => p.x)), north = Math.min(...obstacle.map(p => p.y)), south = Math.max(...obstacle.map(p => p.y));
-                fitted = fitted.flatMap((polygon: any) => {
+                    return length > 1e-12 ? [[dy / length, -dx / length, (a.x * dy - a.y * dx) / length]] : [];
+                });
+                if (planes.length < 3) continue;
+                const west = Math.min(...obstacle.map(p => p.x)), east = Math.max(...obstacle.map(p => p.x)), north = Math.min(...obstacle.map(p => p.y)), south = Math.max(...obstacle.map(p => p.y));
+                fitted = fitted.flatMap((polygon: CityDetailXY[]) => {
                     if (polygon.every((p: CityDetailXY) => p.x < west) || polygon.every((p: CityDetailXY) => p.x > east) || polygon.every((p: CityDetailXY) => p.y < north) || polygon.every((p: CityDetailXY) => p.y > south))
                         return [polygon];
                     return subtractPlanes(polygon, planes);
@@ -5353,10 +5362,15 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
             { row: end.row - y, column: end.column - x }, { row: start.row - y, column: start.column - x }], recipe);
     }
     function surfaceAllows(p: CityDetailPt, f: any, maxSlope: number): boolean {
-        const b = f.bounds;
+        const b = f?.bounds;
+        if (!b || !(f.columns >= 2 && f.rows >= 2))
+            return false;
+        const spanX = b.east - b.west, spanY = b.south - b.north;
+        if (!(spanX > 1e-12 && spanY > 1e-12))
+            return false;
         if (p.column < b.west || p.column > b.east || p.row < b.north || p.row > b.south)
             return false;
-        const x = (p.column - b.west) / (b.east - b.west) * (f.columns - 1), y = (p.row - b.north) / (b.south - b.north) * (f.rows - 1), i = Math.min(f.columns - 2, Math.floor(x)), j = Math.min(f.rows - 2, Math.floor(y)), u = x - i, v = y - j, k = j * f.columns + i;
+        const x = (p.column - b.west) / spanX * (f.columns - 1), y = (p.row - b.north) / spanY * (f.rows - 1), i = Math.max(0, Math.min(f.columns - 2, Math.floor(x))), j = Math.max(0, Math.min(f.rows - 2, Math.floor(y))), u = x - i, v = y - j, k = j * f.columns + i;
         const value = (a: any) => (a[k] * (1 - u) + a[k + 1] * u) * (1 - v) + (a[k + f.columns] * (1 - u) + a[k + f.columns + 1] * u) * v;
         return global.WorldAtlasCitySite.isDry(f, p) && value(f.slopes) < maxSlope;
     }
@@ -5404,6 +5418,9 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         }
         if (!Number.isFinite(recipe.location.row) || !Number.isFinite(recipe.location.column)) {
             throw new TypeError("city recipe location must use finite world-grid coordinates");
+        }
+        if (recipe.urban && recipe.urban.radiusKm !== undefined && !(Number.isFinite(Number(recipe.urban.radiusKm)) && Number(recipe.urban.radiusKm) > 0)) {
+            throw new TypeError("city recipe urban.radiusKm must be a positive finite number");
         }
         if (!VALID_ERAS.has(recipe.era)) {
             throw new TypeError("city recipe requires a strict technology era");

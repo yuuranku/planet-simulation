@@ -92,7 +92,7 @@ self.RegionNaturals = (() => {
         if(region.ancientGround)paintTree(ctx);
         // 覆盖区以世界分区场为准。即使视口只擦过冰原边缘，仍能采到该处实有的冰盖。
         if(!realm)return;
-        for(let z=1;z<=8;z++) {
+        for(let z=1;z<ctx.tools.magicRock.length;z++) {
             if(!realm.zone.includes(z))continue;
             let site=null;
             for(const s of naturals) {
@@ -131,7 +131,7 @@ self.RegionNaturals = (() => {
     function paintSite(ctx,site) {
         const {region,tools,terrain,forest,open,unit,res,image,suitable,roadDist,waterDist,dryDist}=ctx;
         const {frame,realm,waterKind}=region, {half,cell,n}=frame;
-        const {proto,metrics}=site, z=metrics.region;
+        const proto = site?.proto, metrics = site?.metrics || {}, z = metrics.region;
         const profile=metrics.ancient && self.AncientUplands.profile(proto.slice(6),metrics.age);
         const span=z ? Infinity : Math.min(site.radius,reach[proto]||Infinity);
         const range=1.35*span;
@@ -139,10 +139,16 @@ self.RegionNaturals = (() => {
         const i0=col(site.x-range), i1=col(site.x+range), j0=col(site.y-range), j1=col(site.y+range);
         if(i0>=i1 || j0>=j1)return;
         const noise=tools.noise2(tools.hash32(site.id,'landform'));
-        const heading=metrics.phase ?? site.heading ?? 0, ca=Math.cos(heading), sa=Math.sin(heading);
+        const active=ctx.state?.site;
+        const style=active?.input?._siteStyle;
+        const local=Number.isFinite(style?.heading) && style.proto===proto && Math.hypot(site.x,site.y)<active.half;
+        const heading=local ? style.heading : metrics.phase ?? site.heading ?? 0, ca=Math.cos(heading), sa=Math.sin(heading);
         const rift=z===6 && proto==='magic-rift' && riftField(noise,heading,site.x,site.y);
         const fault=rift && (ctx.rift={x:site.x,y:site.y,heading,seed:tools.hash32(site.id,'landform'),
             mask:new Uint8ClampedArray(res*res)});
+        // 近景网格直接在顶点采样断层，避免八十米一格的区域图抹平谷底或把裂口挖两次。
+        const meshFault=fault && ctx.state?.skeleton.cityMesh && active.input?.city.naturalSite?.proto===proto;
+        if(meshFault)ctx.meshFault={mask:fault.mask,sample:rift};
         const sea=z===1 || proto==='magic-storm' || proto==='nat-reef';
         const lake=proto==='nat-greatlake', delta=proto==='nat-delta', forested=proto==='nat-forest' && !metrics.isIce;
         const ice=metrics.isIce || z===3;
@@ -269,6 +275,7 @@ self.RegionNaturals = (() => {
                         // 和近景共用岩石、土壤、出露带色板。裂隙沿主轴，晶簇依岩层，瘴沼退避陡坡。
                         const [light,dark,line]=tools.magicRock[z];
                         let seam=0, depth=sat(.42-.39*mass-.26*shelf+.98*slope+.085*grain);
+                        sterile=z!==5;
                         if(z===2) {
                             // 这里仅表现熔岩台地和风化坡。裂纹比一格窄，按屏幕分辨率另绘。
                             if(!ctx.wet[k])ember[k]=255*a;
@@ -301,6 +308,22 @@ self.RegionNaturals = (() => {
                             const gravel=noise(u/2250+.21*shelf,v/720+.46*mass);
                             seam=.37*step(.12,.93,gravel+.24*folds);
                             shade+=13*folds-10*gravel;
+                        } else if(z===10) {
+                            // 沙脊绕开河谷，保留受灌溉的耕地和河岸林。
+                            const dune=step(-.35,.77,folds+.28*mass);
+                            a*=step(70,340,waterDist[k]);
+                            seam=.75*dune*dune;
+                            shade+=18*folds-6*grain;
+                        } else if(z===9 || z===11 || z===12) {
+                            // 山脉、谷地、台地已在世界高程内。保留原有耕地，林冠随当地植被和雪线收窄。
+                            const {veg,snowLineM}=region.climate;
+                            const hollow=step(.7,.04,Math.abs(folds+.19*grain));
+                            const shelter=z===9 ? .65+.54*(1-hollow) : z===11 ? .69*(1-hollow) : 1-Math.abs(2*hollow-1);
+                            const timber=step(snowLineM-320,snowLineM-650,terrain[k]);
+                            trees=sat(veg*shelter)*timber;
+                            sterile=z===12 && hollow>.72 && slope>.16;
+                            seam=z===9 ? (1-hollow)*.64 : hollow*(z===12 ? .83 : .45);
+                            a*=step(snowLineM+90,snowLineM-80,terrain[k]);
                         }
                         r=light[0]+(dark[0]-light[0])*depth;
                         g=light[1]+(dark[1]-light[1])*depth;
@@ -317,11 +340,11 @@ self.RegionNaturals = (() => {
                             const ledge=rift(x+site.x,y+site.y,unit);
                             if(ledge) {
                                 const f=clear*ledge.mix;
+                                if(!meshFault)terrain[k]+=ledge.height*f;
                                 r+=(ledge.r-r)*f; g+=(ledge.g-g)*f; b+=(ledge.b-b)*f;
                                 shade*=1-f;
                             }
                         }
-                        sterile=z!==5;
                     } else if(forested) {
                         const trunk=noise(u/3970,v/820+mass*.89+.28*shelf);
                         const leaf=step(-.82,.16,.64*mass+.55*trunk+.39*shelf+.22*grain);
@@ -335,18 +358,34 @@ self.RegionNaturals = (() => {
                         r=snow ? 211-83*talus : iron ? 144-38*talus : 153-52*talus;
                         g=snow ? 223-86*talus : iron ? 131-29*talus : 137-44*talus;
                         b=snow ? 227-82*talus : iron ? 137-34*talus : 115-31*talus;
-                        shade+=ridge*17-22*fissure+13*face;
+                        shade+=ridge*13-16*fissure+10*face;
+                        if(local && proto==='nat-volcano') {
+                            const c=Math.cos(style.breach), s=Math.sin(style.breach);
+                            const flow=(u*c+v*s)/active.half;
+                            const side=(v*c-u*s)/active.half+.16*shelf;
+                            const lava=step(.12,.85,flow)*step(3.53,1.23,flow)*step(.59,.04,Math.abs(side));
+                            const ash=step(2.87,.48,Math.sqrt(d2)/active.half+.66*shelf+.35*grain);
+                            shade-=ash*(13+8*grain)+lava*(23+9*folds);
+                            r+=6*lava;
+                        }
                         sterile=true;
                     } else if(proto==='nat-rift' || proto==='nat-canyon' || proto==='nat-mesa' || proto==='magic-greatrift') {
-                        const stratum=Math.sin(terrain[k]*.072+mass+.41*shelf);
+                        const stratum=noise(terrain[k]/43+.72*mass+.31*shelf,u/741+v/970);
                         const canyon=proto==='nat-canyon', rift=proto==='nat-rift'||proto==='magic-greatrift';
                         const wall=canyon ? waterDist[k] : Math.abs(v+414*mass+167*shelf);
                         const lip=step(640,46,Math.abs(wall-810-240*mass))+.62*step(550,32,Math.abs(wall-1640+164*shelf));
                         const cliff=step(.015,.18,slope+.045*grain+.034*shelf+((rift||canyon)?lip*.118:.025));
                         if(canyon)a*=step(4900,235,wall);
                         if(rift)a*=step(.69,.18,Math.abs(v/span+.033*mass));
-                        shade+=cliff*(14*stratum+17*face-18*fissure+12*folds);
+                        shade+=cliff*(13*stratum+14*face-14*fissure+10*folds);
                         a*=.53+.46*cliff;
+                        if(local && rift) {
+                            const axis=.085*Math.sin(3.7*u/active.half+style.phase)+.055*Math.sin(6*u/active.half);
+                            const wash=step(.46,.05,Math.abs(v/active.half-axis+.09*grain));
+                            const damp=wash*step(4.1,.9,Math.abs(u/active.half))*(1-cliff);
+                            a*=1-.53*damp;
+                            trees=.61*damp;
+                        }
                         r=197-32*cliff; g=168-54*cliff; b=126-47*cliff;
                         sterile=cliff>.57;
                     } else if(proto==='magic-saltbasin') {
@@ -380,7 +419,11 @@ self.RegionNaturals = (() => {
                     }
                     if(sterile && a>.46)suitable[k]=0;
                     if(suitable[k])continue;
-                    forest[k]+=(trees*bank*step(5,116,roadDist[k])-forest[k])*a;
+                    if(sterile) {
+                        forest[k]*=1-a*.85;
+                    } else if(trees>0) {
+                        forest[k]+=(Math.max(forest[k],trees*bank*step(5,116,roadDist[k]))-forest[k])*a;
+                    }
                 }
                 pixels[off]+=(r+shade-pixels[off])*a;
                 pixels[off+1]+=(g+shade-pixels[off+1])*a;

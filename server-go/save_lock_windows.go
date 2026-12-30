@@ -5,6 +5,11 @@ import (
 	"syscall"
 )
 
+func isSaveLink(info os.FileInfo) bool {
+	attrs, ok := info.Sys().(*syscall.Win32FileAttributeData)
+	return !ok || attrs.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
 // A non-sharing handle is released by Windows even on abnormal process exit.
 // Keep the zero-byte file in place so a new owner can safely reopen it.
 func openSaveLock(name string) (*os.File, error) {

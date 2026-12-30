@@ -10,7 +10,7 @@
                     sArea[state[i]] += areaSoc[(i / WSoc) | 0];
                     sPop2[state[i]] += weight[i];
                 }
-            const totPop2 = sPop2.reduce((a: any, b: any) => a + b, 0);
+            const totPop2 = sPop2.reduce((a, b) => a + b, 0);
             const provTarget = Math.max(nK, targetCount || Math.round(urban.length * 0.32 * factor));
             // 先有国家、再分省：每个国家按“人口为主、面积兜底”定省数；城市不够时在人口相对集中处新设县城为省会
             const provSeeds: any = [], provState: any = [], provSeat: any = [], newSeats: any = [];
@@ -34,7 +34,7 @@
                     n = targetCount;
                 n = Math.max(1, Math.min(n, Math.floor(cells.length / 9) || 1));
                 const meanDen = sPop2[st] / Math.max(1e-9, sArea[st]);
-                const relDen = (c: any) => Math.min(3, (weight[c] / areaSoc[(c / WSoc) | 0]) / Math.max(1e-12, meanDen));
+                const relDen = (c: number) => Math.min(3, (weight[c] / areaSoc[(c / WSoc) | 0]) / Math.max(1e-12, meanDen));
                 const sepAt = (c: any, base: any) => base * Math.max(0.35, Math.min(2.2, Math.pow(1 / Math.max(0.05, relDen(c)), 0.5)));
                 const chosen = list.length ? [list[0]] : [];
                 let sep = Math.sqrt(sArea[st] / n) / cellKm * 0.62;
@@ -81,7 +81,7 @@
                                 const j = yy * WSoc + ((x0 + dx) % WSoc + WSoc) % WSoc;
                                 if (state[j] !== st || ice[j])
                                     continue;
-                                const v = seatScore(hab[j], pot[j], oceanCoast[j], order[j]);
+                                const v = seatScore(hab[j], pot[j], oceanCoast[j], order[j], portScores?.[j]);
                                 if (v > cv) {
                                     cv = v;
                                     c = j;
@@ -177,7 +177,7 @@
             return { human: { W: FW, H: PSoc.H, land: draft.land, layers: { country: fine, province: provinceF } },
                 countries, province, seatScores, provinces, cities: [] };
         }
-        const generatedProvinces = options.countryDraft && provincesWithin(options.countryDraft, { stateFr, stateTrans }, accessFinal, urban, siteScore, (cell: any) => drawSoc(libAt(cell), 'provinces'), provinceSeatScores({ hab, pot, oceanCoast, order }));
+        const generatedProvinces = options.countryDraft && provincesWithin(options.countryDraft, { stateFr, stateTrans }, accessFinal, urban, siteScore, (cell: number) => drawSoc(libAt(cell), 'provinces'), provinceSeatScores({ hab, pot, oceanCoast, order, portScores }));
         const { province, provSeeds, provState, provSeat, newSeats, sCities } = partitionProvinces(stateSoc, nK, urban, { stateFr, stateTrans }, accessFinal);
         for (const seat of newSeats)
             settlements.push(seat);

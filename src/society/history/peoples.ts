@@ -3,9 +3,33 @@
 (function(G: any) {
     'use strict';
 
-    function origins(h: any,R: any) {
+    interface SettledLand {
+        N: number; geoV?: number; popTotal: number;
+        speciesLibraries: { id: string; mountainMobility: number; temperature: ArrayLike<number> }[];
+        founders: ArrayLike<number>; weight: ArrayLike<number>; civSpecies: ArrayLike<number>; oceanCoast: ArrayLike<number>;
+    }
+    function origins(h: SettledLand, R: GeoRegions & { civ: ArrayLike<number>; weight: ArrayLike<number>; T: ArrayLike<number> }, geo?: GeoWorldData) {
         const species=h.speciesLibraries, n=R.nR+1;
-        const habitat=species.map((s: any)=>Float64Array.from({length:n},(_: any,r: any)=>r ? G.HumanAnchors.habitat(s,R,r) : 0));
+        const habitat=species.map(s=>Float64Array.from({length:n},(_,r)=>r ? G.HumanAnchors.habitat(s,R,r) : 0));
+        if ((h.geoV ?? 1) >= 2 && geo && geo.geoV >= 2 && geo.regionSummary) {
+            const { regionSummary: summary } = geo;
+            const marine = new Uint8Array(n);
+            for (let i = 0; i < h.N; i++)
+                if (h.oceanCoast[i] && !marine[R.regionOf[i]] && G.HumanAnchors.coastalHabitat(geo, i))
+                    marine[R.regionOf[i]] = 1;
+            for (let k = 0; k < species.length; k++) {
+                const preference: ((rock: number, ore: number, reef: boolean) => number) | null = G.HumanAnchors.geoAffinity(species[k]);
+                if (!preference) continue;
+                for (let r = 1; r < n; r++) {
+                    const p = summary.resPotential;
+                    const ore = Math.min(1, (p.iron[r] + p.copper[r] + p.precious[r] + p.tin[r]) / 3);
+                    const fit = (rock: number) => preference(rock, ore, !!marine[r]);
+                    const affinity = Math.max(fit(summary.dominantRock[r]), .8 * fit(summary.secondaryRock[r]));
+                    // 不让偏好使不耐寒的族群突破生存温度，也不抬高共有食物总量。
+                    habitat[k][r] *= .82 + .18 * affinity;
+                }
+            }
+        }
         const local=species.map(()=>new Float64Array(n)), founder=new Int16Array(n).fill(-1);
         const population=new Float64Array(n);
         for(let i=0;i<h.N;i++){
@@ -26,7 +50,7 @@
             }
             if(founder[r]>=0) population[r]=Math.round(Math.max(0,R.weight[r])*h.popTotal*.03*.8);
         }
-        if(!population.some((x: any)=>x>0))throw Error('所选种族无法在当地温度及粮食条件下定居，请调整种族适温或世界气候。');
+        if(!population.some(x=>x>0))throw Error('所选种族无法在当地温度及粮食条件下定居，请调整种族适温或世界气候。');
         return {habitat,founder,population};
     }
 
@@ -125,18 +149,32 @@
         return {study,shared,relief,remember,advance};
     }
 
+    function reignSpan(life: PlanetSpecies['life'], age: number, rate: number, mage: boolean, draw: () => number){
+        const safeRate = Number.isFinite(rate) && rate > 1e-4 ? rate : 1;
+        const safeAge = Number.isFinite(age) ? age : 0;
+        const risk = (k: number, u: number) => k <= 0 ? Infinity : -Math.log1p(-Math.min(0.999999, Math.max(0, u))) / k;
+        const health = Math.min(life.maximum-safeAge, life.oldAge-safeAge+risk(life.oldAgeMortality,draw()), risk(life.adultMortality,draw()));
+        const span = Math.floor(Math.min(life.maximum-safeAge,health*(mage ? .73+.27*draw() : .20+.78*draw()))/safeRate);
+        return Number.isFinite(span) ? Math.max(1, span) : 1;
+    }
+
     function create({h,R,D,P,owner,human,species,origin,stage,magic,carryOf,effectiveCulture,regionEffects,
                      unrest,famine,sync,onDeath,onMove,cultureNames,cfg,speciesOf}: any) {
         const n=R.nR+1, rng=G.Noise.mulberry32((h.seed|0)^0x5c3253);
         const plural=species.length>1 || !!magic;
         const withLives=plural || !!cfg.speciesLibraries?.length;
         const biologicalYear=cfg.yearDays*cfg.day/(365.25*24);
-        const clamp=(x: any,min: any=0,max: any=1)=>Math.min(max,Math.max(min,x));
+        const clamp=(x: number,min=0,max=1)=>Math.min(max,Math.max(min,x));
         const policies=['包容','排斥','迫害','种族灭绝'];
         const closed=new Uint8Array(n), disasters: any=[], records: any=[];
         const council: any=[], byRegion=new Float64Array(n), winds=new Float32Array(n);
         const firstSpecies=Int16Array.from(origin.founder), firstPeople=Float64Array.from(origin.population);
         const schools=magic?.schools, density=magic?.mageDensity || 0;
+        // 按当地实际居民计算学徒来源。魔法关闭或全员普通天赋时，直接沿用总人口。
+        const usual: number=G.HumanRules.DEFAULT_MAGIC_AFFINITY;
+        const residents: Pick<PlanetSpecies,'magicAffinity'>[]=species;
+        const talent=density && residents.some(s=>s.magicAffinity!==undefined && s.magicAffinity!==usual)
+            ? residents.map(s=>(s.magicAffinity ?? usual)/usual) : null;
         const ideas=magic && arcaneIdeas(R,D,magic,human,stage,owner,closed,byRegion,council);
         const shelterLimit=(r: any,emergency: any)=>emergency ? (ideas.relief[r]<1e9 ? 1.32 : 1.24) : 1;
         const groupName=(s: any,c: any)=>species[s].label+'·'+(c>=0 ? cultureNames[c] : c<=-2 ? D.ancient[-2-c].name : '未分化部族');
@@ -249,7 +287,7 @@
                 if(ancestry<0)return;
                 const life=species[ancestry].life;
                 const age=life.maturity+Math.floor((life.oldAge-life.maturity)*(.08+.5*draw()));
-                const local=density && s>=0 && stage[q.cap]>=2 && !closed[q.cap] ?
+                const local=density && s>=0 && talent?.[ancestry]!==0 && stage[q.cap]>=2 && !closed[q.cap] ?
                     Math.min(human.total(q.cap),byRegion[q.cap]) : 0;
                 const wind=local>=8 ? magic.wind(q.cap,from) : 0;
                 const power=wind ? Math.round(clamp((wind-10)/85)*100*Math.min(1,.32+magic.intensity*.30)) : 0;
@@ -257,10 +295,7 @@
                 const mage=power>=10 && draw()<access*(power/100)**.86;
                 const rate=biologicalYear/(mage?1+power*.032:1);
                 // 日历年与生理年分开。成年和高龄风险决定任期长度，政变、改朝、亡国可提前截断。
-                const risk=(k: any,u: any)=>k<=0?Infinity:-Math.log1p(-u)/k;
-                const health=Math.min(life.maximum-age,life.oldAge-age+risk(life.oldAgeMortality,draw()),
-                    risk(life.adultMortality,draw()));
-                const span=Math.max(1,Math.floor(Math.min(life.maximum-age,health*(mage ? .73+.27*draw() : .20+.78*draw()))/rate));
+                const span=reignSpan(life,age,rate,mage,draw);
                 const term={from,until:from+span,r:q.cap,species:ancestry,age,rate,maximum:life.maximum,
                     mage,wind:mage?magic.school(q.cap):null,power:mage?power:0,wardYears:0,lean:(draw()-.5)*.48};
                 a.terms.set(from,term);
@@ -359,19 +394,34 @@
         }
 
         // 法师离乡时仍是本地人口中的一员。每半世纪只沿可达陆路向更强风区迁一次。
-        function follow(y: any) {
+        function follow(y: number) {
             if(!density)return;
             const plans=[];
             for(let r=1;r<n;r++){
                 const pop=human.total(r);
                 winds[r]=closed[r]?0:magic.wind(r,y);
-                const seats=stage[r]<2 || winds[r]<10 ? 0 : Math.floor(pop*density*(winds[r]/75)**1.6*(ideas.study[r]<y?1.1:1));
-                byRegion[r]=Math.min(pop,Math.floor(.38*byRegion[r]+.62*seats));
+                let eligible=pop, weighted=pop;
+                if(talent && pop) {
+                    eligible=weighted=0;
+                    for(const g of human.view(r)) {
+                        const factor=talent[g.species];
+                        if(!factor)continue;
+                        eligible+=g.population;
+                        weighted+=g.population*factor;
+                    }
+                }
+                const seats=stage[r]<2 || winds[r]<10 ? 0 : Math.floor(weighted*density*(winds[r]/75)**1.6*(ideas.study[r]<y?1.1:1));
+                byRegion[r]=Math.min(eligible,Math.floor(.38*byRegion[r]+.62*seats));
             }
             for(let r=1;r<n;r++){
                 if(byRegion[r]<10)continue;
-                let g;
-                for(const f of human.view(r))if(!g || f.population>g.population) g=f;
+                // 只选择最可能拥有法师的居民群体，已经培养的法师人数不再乘天赋倍率。
+                let g, bestPool=0;
+                for(const f of human.view(r)){
+                    const pool=f.population*(talent?.[f.species] ?? 1);
+                    if(pool>bestPool){g=f;bestPool=pool;}
+                }
+                if(!g)continue;
                 let best=0, score=0;
                 for(const {b,cost} of destinations(r,g,false)){
                     const gain=(winds[b]-winds[r]-7)/(1+cost/50);
@@ -427,18 +477,19 @@
                 if(p<0 || !human.total(r))continue;
                 if(!totals.has(p))totals.set(p,{pop:0,mages:0,ancestry:new Set(),ethnic:new Set(),heart:r,mixed:0});
                 const row=totals.get(p);
-                byRegion[r]=Math.min(byRegion[r],human.total(r));
-                row.pop+=human.total(r); row.mages+=byRegion[r];
-                if(byRegion[r]>byRegion[row.heart])row.heart=r;
                 const groups=new Map();
-                let largest=0;
+                let largest=0, eligible=0;
                 for(const g of human.view(r)){
+                    if(talent?.[g.species]!==0)eligible+=g.population;
                     const key=g.species+','+g.culture;
                     row.ancestry.add(g.species);
                     if(g.culture!==-1)row.ethnic.add(key);
                     const total=(groups.get(key)||0)+g.population;
                     groups.set(key,total); largest=Math.max(largest,total);
                 }
+                byRegion[r]=Math.min(byRegion[r],eligible);
+                row.pop+=human.total(r); row.mages+=byRegion[r];
+                if(byRegion[r]>byRegion[row.heart])row.heart=r;
                 row.mixed+=human.total(r)-largest;
             }
             for(const [p,row] of totals){
@@ -483,10 +534,11 @@
                     const life=species[s].life;
                     if(age+years*term.rate>maximum) {
                         ruler[7]=Math.max(life.maturity,Math.floor(maximum-years*term.rate));
-                        if(years>0)ruler[11]=Math.min(term.rate,(maximum-ruler[7])/years);
+                        if(years>0)ruler[11]=Math.max(1e-4,Math.min(term.rate,(maximum-ruler[7])/years));
                     }
-                    const rate=ruler[11], ageEnd=ruler[7]+years*rate;
-                    ruler[9]=Math.min(ruler[9],Math.max(0,Math.floor((maximum-ageEnd)/rate)));
+                    const rate=Math.max(1e-4,Number.isFinite(ruler[11])?ruler[11]:term.rate), ageEnd=ruler[7]+years*rate;
+                    const remYears=Math.max(0,Math.floor((maximum-ageEnd)/rate));
+                    ruler[9]=Number.isFinite(ruler[9])?Math.min(ruler[9],remYears):remYears;
                     if(ruler[8]==='old' && ageEnd<life.oldAge)ruler[8]='ill';
                     if(ruler[8]==='ill' && ageEnd>=life.oldAge)ruler[8]='old';
                     // 王朝的统治文明可能改变，不将不同种族君主自动写成父子或兄弟。
@@ -507,8 +559,9 @@
                         '延缓衰老。当地术力 '+power+'，每十年约衰老 '+(rate*10).toFixed(1)+' 个生理年。',power>=65);
                     if(!previous || previous.i+1!==i || q.rulers[previous.i][3]!==ruler[3])runStart=from;
                     if(from<runStart+100 && (to===null ? end>=runStart+100 : to>=runStart+100)) {
-                        const year=G.HistoryDate.ceil(runStart+100),house=q.houses[ruler[3]][2];
-                        emit(year,'mageDynasty',nameAt(p,year)+'的'+house+'由法师连续执政满百年，现由'+name+'主持护国法术。');
+                        const year=G.HistoryDate.ceil(runStart+100),house=q.houses?.[ruler[3]]?.[2] || '';
+                        const lineageText = house ? '的' + house : '的执政集团';
+                        emit(year,'mageDynasty',nameAt(p,year)+lineageText+'由法师连续执政满百年，现由'+name+'主持护国法术。');
                     }
                     if(to!==null) {
                         const fallen=to===q.died, replaced=next && next[3]!==ruler[3];
@@ -562,5 +615,5 @@
             strength:(p: any)=>council[p]?.mageState ? .08 : 0,
             archive:{founder:firstSpecies,initial:firstPeople,disasters}};
     }
-    G.HistoryPeoples={origins,create};
+    G.HistoryPeoples={origins,create,reignSpan};
 })(typeof self!=='undefined'?self:globalThis);

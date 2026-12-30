@@ -220,6 +220,8 @@ test("includeTerrain 含地形对象 P 与单图重摇字段往返（函数安�
         downsample: () => {}
     };
     w.soloSoil = { type: new Uint8Array([1, 2, 3]) };
+    w.geoEdits = { geoEditMeta: { rev: 3 }, geoRockVal: new Uint8Array([4, 2]) };
+    w._soloGeoOverlay = { P: w.P, plateNames: ["East"], hazard: new Float32Array([0.25]) };
     w.cultureTheme = { cultures: [{ name: "云梦" }] };
 
     const blob = await sb.WorldPackage.encodeFull(w, { ...META, includeTerrain: true }, [], sb.WorldSnapshot);
@@ -229,6 +231,11 @@ test("includeTerrain 含地形对象 P 与单图重摇字段往返（函数安�
     assert.equal(out.world.P.H, 100);
     assert.ok(out.world.P.elev instanceof Float32Array);
     assert.equal(out.world.P.elev[100], 3210.5);
+    assert.equal(out.world.geoEdits.geoEditMeta.rev, 3);
+    assert.deepEqual(Array.from(out.world.geoEdits.geoRockVal), [4, 2]);
+    assert.equal(out.world._soloGeoOverlay.P, out.world.P);
+    assert.equal(out.world._soloGeoOverlay.plateNames[0], "East");
+    assert.equal(out.world._soloGeoOverlay.hazard[0], 0.25);
     assert.equal(out.world.P.upsample, undefined, "函数字段应被安全剥离，由装载侧重绑");
     assert.deepEqual(plain(out.world.cultureTheme), { cultures: [{ name: "云梦" }] });
 });

@@ -20,6 +20,14 @@ declare const Timeline: any;
     fineLakes?: ArrayLike<number> | null;
   }
   class TerrainPrepError extends Error {}
+  function normalizeFineLakes(fineLakes: ArrayLike<number> | null | undefined): Uint8Array | null {
+    if (!fineLakes) return null;
+    const out = new Uint8Array(fineLakes.length);
+    for (let i = 0; i < fineLakes.length; i++) {
+      out[i] = fineLakes[i] !== 0 ? 1 : 0;
+    }
+    return out;
+  }
   function analyzeTerrain(instance: WebAssembly.Instance, { W, H, terrain, fineLakes }: TerrainAnalysisInput) {
     const cells = W * H;
     if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || !Number.isSafeInteger(cells) || terrain.length !== cells) {
@@ -39,7 +47,8 @@ declare const Timeline: any;
     if (!prepare(W, H, Number(Boolean(fineLakes)))) throw new TerrainPrepError("\u65E0\u6CD5\u5206\u914D\u5730\u5F62\u5206\u6790\u7F51\u683C");
     new Float32Array(memory.buffer, bufferOf(BufferSlot.Terrain) >>> 0, cells).set(terrain);
     if (fineLakes) {
-      new Uint8Array(memory.buffer, bufferOf(BufferSlot.FineLakes) >>> 0, fineLakes.length).set(fineLakes);
+      const normalized = normalizeFineLakes(fineLakes)!;
+      new Uint8Array(memory.buffer, bufferOf(BufferSlot.FineLakes) >>> 0, normalized.length).set(normalized);
     }
     const statsOffset = analyze() >>> 0;
     const buffer = memory.buffer;
@@ -70,7 +79,7 @@ declare const Timeline: any;
       for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
           const top = y * 2 * fineStride + x * 2;
-          const count = fineLakes[top] + fineLakes[top + 1] + fineLakes[top + fineStride] + fineLakes[top + fineStride + 1];
+          const count = (fineLakes[top] !== 0 ? 1 : 0) + (fineLakes[top + 1] !== 0 ? 1 : 0) + (fineLakes[top + fineStride] !== 0 ? 1 : 0) + (fineLakes[top + fineStride + 1] !== 0 ? 1 : 0);
           lake[y * W + x] = count >= 2 ? 1 : 0;
         }
       }
@@ -234,17 +243,162 @@ declare const Timeline: any;
       return analyzeTerrainJs(input);
     }
   }
-  function runJsFallback(input: any, onSuccess: any, onError: any, defaultMsg?: string) {
-    let analysis: any;
+  function runJsFallback(input: TerrainAnalysisInput, onSuccess: (analysis: unknown) => void, onError: (error: Error) => void, defaultMsg?: string) {
+    let analysis: unknown;
     try {
       analysis = analyzeTerrainJs(input);
-    } catch (e: any) {
+    } catch (e: unknown) {
       onError(defaultMsg ? new Error(defaultMsg) : (e instanceof Error ? e : new Error(String(e))));
       return;
     }
     onSuccess(analysis);
   }
-  function start(input: any, onSuccess: any, onError: any) {
+  interface PooledTask {
+    seq: number;
+    cancelled: boolean;
+    input: TerrainAnalysisInput;
+    onSuccess: (analysis: unknown) => void;
+    onError: (error: Error) => void;
+  }
+  let pooledWorker: Worker | null = null;
+  let pooledSeq = 0;
+  let inFlightTask: PooledTask | null = null;
+  let inFlightTimer: ReturnType<typeof setTimeout> | null = null;
+  let queuedTask: PooledTask | null = null;
+  let consecutiveWorkerFailures = 0;
+
+  function clearInFlightTimer() {
+    if (inFlightTimer !== null) {
+      clearTimeout(inFlightTimer);
+      inFlightTimer = null;
+    }
+  }
+
+  function terminatePooledWorkerOnly() {
+    clearInFlightTimer();
+    if (pooledWorker) {
+      try { pooledWorker.terminate(); } catch { /* 忽略已停止 Worker */ }
+      pooledWorker = null;
+    }
+  }
+
+  function disposeWorker() {
+    clearInFlightTimer();
+    if (inFlightTask) {
+      inFlightTask.cancelled = true;
+      inFlightTask = null;
+    }
+    if (queuedTask) {
+      queuedTask.cancelled = true;
+      queuedTask = null;
+    }
+    terminatePooledWorkerOnly();
+  }
+
+  function noteWorkerFailure(task: PooledTask | null, fallbackMsg?: string) {
+    terminatePooledWorkerOnly();
+    inFlightTask = null;
+    consecutiveWorkerFailures++;
+    // 仅连续失败达到 2 次后才永久降级到主线程 JS，偶发瞬时异常仅本次兜底并重建 Worker。
+    if (consecutiveWorkerFailures >= 2) markFallback(false);
+    try {
+      if (task && !task.cancelled) {
+        runJsFallback(task.input, task.onSuccess, task.onError, fallbackMsg);
+      }
+    } finally {
+      drainQueuedTask();
+    }
+  }
+
+  function drainQueuedTask() {
+    if (inFlightTask || !queuedTask) return;
+    const next = queuedTask;
+    queuedTask = null;
+    if (next.cancelled) return;
+    if (fallback) {
+      Promise.resolve().then(() => {
+        if (!next.cancelled) runJsFallback(next.input, next.onSuccess, next.onError);
+      });
+      return;
+    }
+    dispatchTask(next);
+  }
+
+  function ensurePooledWorker(): Worker {
+    if (pooledWorker) return pooledWorker;
+    const worker = new Worker(workerUrl);
+    worker.onmessage = ({ data }: { data: { ok?: boolean; seq?: number; analysis?: unknown; fatal?: boolean; error?: string } }) => {
+      const task = inFlightTask;
+      if (!task || (data.seq !== undefined && data.seq !== task.seq)) return;
+      clearInFlightTimer();
+      inFlightTask = null;
+      if (data.ok === true) {
+        consecutiveWorkerFailures = 0;
+        try {
+          if (!task.cancelled) task.onSuccess(data.analysis);
+        } finally {
+          drainQueuedTask();
+        }
+      } else if (data.fatal === true) {
+        try {
+          if (!task.cancelled) task.onError(new Error(data.error || "\u5730\u5F62\u5206\u6790\u5931\u8D25"));
+        } finally {
+          drainQueuedTask();
+        }
+      } else {
+        noteWorkerFailure(task);
+      }
+    };
+    worker.onerror = (event) => {
+      noteWorkerFailure(inFlightTask, event.message || "\u5730\u5F62\u5206\u6790\u8FDB\u7A0B\u65E0\u6CD5\u8FD0\u884C");
+    };
+    worker.onmessageerror = () => {
+      const task = inFlightTask;
+      terminatePooledWorkerOnly();
+      inFlightTask = null;
+      try {
+        if (task && !task.cancelled) {
+          task.onError(new Error("\u5730\u5F62\u5206\u6790\u7ED3\u679C\u65E0\u6548"));
+        }
+      } finally {
+        drainQueuedTask();
+      }
+    };
+    pooledWorker = worker;
+    return worker;
+  }
+
+  function dispatchTask(task: PooledTask) {
+    try {
+      const normalizedInput: TerrainAnalysisInput = task.input.fineLakes
+        ? { ...task.input, fineLakes: normalizeFineLakes(task.input.fineLakes) }
+        : task.input;
+      const request = { seq: task.seq, module: getRuntime().module, input: normalizedInput };
+      const worker = ensurePooledWorker();
+      inFlightTask = task;
+      clearInFlightTimer();
+      inFlightTimer = setTimeout(() => {
+        if (inFlightTask === task) {
+          noteWorkerFailure(task, "\u5730\u5F62\u5206\u6790\u8D85\u65F6");
+        }
+      }, 30000);
+      worker.postMessage(request);
+    } catch (_error: unknown) {
+      terminatePooledWorkerOnly();
+      inFlightTask = null;
+      consecutiveWorkerFailures++;
+      if (consecutiveWorkerFailures >= 2) markFallback(false);
+      Promise.resolve().then(() => {
+        try {
+          if (!task.cancelled) runJsFallback(task.input, task.onSuccess, task.onError);
+        } finally {
+          drainQueuedTask();
+        }
+      });
+    }
+  }
+
+  function start(input: TerrainAnalysisInput, onSuccess: (analysis: unknown) => void, onError: (error: Error) => void) {
     if (fallback) {
       let cancelled = false;
       Promise.resolve().then(() => {
@@ -253,33 +407,24 @@ declare const Timeline: any;
       });
       return { terminate() { cancelled = true; } };
     }
-    const request = { module: getRuntime().module, input };
-    const worker = new Worker(workerUrl);
-    worker.onmessage = ({ data }: { data: { ok?: boolean; analysis?: unknown; fatal?: boolean; error?: string } }) => {
-      worker.terminate();
-      if (data.ok === true) onSuccess(data.analysis);
-      else if (data.fatal === true) onError(new Error(data.error || "\u5730\u5F62\u5206\u6790\u5931\u8D25"));
-      else {
-        // 工作线程内 trap/模块不匹配时关闭异常 Worker 并主线程 JS 兜底重试一次。
-        runJsFallback(input, onSuccess, onError);
+    const seq = ++pooledSeq;
+    if (inFlightTask) inFlightTask.cancelled = true;
+    if (queuedTask) queuedTask.cancelled = true;
+    const task: PooledTask = { seq, cancelled: false, input, onSuccess, onError };
+    if (inFlightTask) {
+      // 单飞 + 1 槽覆盖待发：避免连续改地形时向 Worker 队列疯狂拷贝巨型高程数组。
+      queuedTask = task;
+    } else {
+      dispatchTask(task);
+    }
+    // 取消句柄仅作废当前任务而不销毁常驻 Worker，保留 WASM 实例与线性内存复用；会话结束时由 disposeWorker 释放。
+    return {
+      terminate() {
+        task.cancelled = true;
+        if (queuedTask === task) queuedTask = null;
       }
     };
-    worker.onerror = (event) => {
-      worker.terminate();
-      runJsFallback(input, onSuccess, onError, event.message || "\u5730\u5F62\u5206\u6790\u8FDB\u7A0B\u65E0\u6CD5\u8FD0\u884C");
-    };
-    worker.onmessageerror = () => {
-      worker.terminate();
-      onError(new Error("\u5730\u5F62\u5206\u6790\u7ED3\u679C\u65E0\u6548"));
-    };
-    try {
-      worker.postMessage(request);
-    } catch (error: any) {
-      worker.terminate();
-      throw error;
-    }
-    return worker;
   }
-  var terrainAnalysis = { ready, analyze, start };
+  var terrainAnalysis = { ready, analyze, start, disposeWorker };
   Object.assign(globalThis, { TerrainAnalysis: terrainAnalysis });
 })();

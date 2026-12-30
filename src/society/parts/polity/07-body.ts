@@ -4,7 +4,7 @@
         const cult = new Int32Array(nR + 1).fill(-1), rel = new Int32Array(nR + 1).fill(-1), cLog: any[] = [], rLog: any[] = [];
         const species = h.speciesLibraries;
         const ancientSpecies = D.ancient.map((c: any) => G.HumanRules.cultureSpecies(species, c));
-        const speciesOf = (c: any) => c >= 0 ? h.civSpecies[c] : c <= -2 ? ancientSpecies[-2 - c] : -1;
+        const speciesOf = (c: number) => c >= 0 ? h.civSpecies[c] : c <= -2 ? ancientSpecies[-2 - c] : -1;
         const human = G.HumanPopulation.create(nR, speciesOf);
         if (!Array.isArray(species) || !species.length)
             throw new Error('人文人口缺少选中的种族库');
@@ -12,10 +12,15 @@
         // 先民已有种族和家园，文化与宗教在此后的传播和认同变化中形成。
         const CAPK = [0.03, 0.08, 0.14, 0.22, 0.31, 0.42, 0.6, 0.76, 1];
         const capK = new Float64Array(nR + 1).fill(CAPK[0]), govK = new Float64Array(nR + 1).fill(1);
-        const carryOf = (r: any) => Math.max(1, RPol.weight[r] * h.popTotal * capK[r] * govK[r] * RPol.nature.carry[r] * (worksSim ? worksSim.carryK[r] : 1));
+        const carryOf = (r: number, works: number = worksSim ? worksSim.carryK[r] : 1) => {
+            const terrain = RPol.weight[r] * h.popTotal;
+            if (geoClimatePol)
+                return Math.max(1, terrain * geoClimatePol.balance(r, capK[r], works) * govK[r] * RPol.nature.carry[r]);
+            return Math.max(1, terrain * capK[r] * govK[r] * RPol.nature.carry[r] * works);
+        };
         for (let r = 1; r <= nR; r++)
             if (initial[r]) human.add(r, founder[r], -1, -1, initial[r]);
-        const sync = (r: any, y: any) => {
+        const sync = (r: number, y: number) => {
             const c = human.dominant(r, 'culture'), f = human.dominant(r, 'religion');
             if (cult[r] !== c) {
                 cult[r] = c;
@@ -71,4 +76,4 @@
             localEffective.set(key, result);
             return result;
         }
-        let initialPopulation = 0, births = 0, deaths = 0, migrated = 0, foodSummary: any = null, lastFood: any = null, snapshotBytes = 0, peakGroups = 0, lastHumanTick = 0;
+        let initialPopulation = 0, births = 0, deaths = 0, migrated = 0, lastFood: any = null, snapshotBytes = 0, peakGroups = 0, lastHumanTick = 0;

@@ -52,12 +52,18 @@ interface Window {
     }
     const get = (k: any, d: any) => { try {
         const v = JSON.parse(localStorage.getItem(k) || 'null');
-        return v == null ? d : v;
+        if (v == null) return d;
+        if (Array.isArray(d)) return Array.isArray(v) ? v : d;
+        if (d && typeof d === 'object') return typeof v === 'object' && !Array.isArray(v) ? v : d;
+        return v;
     }
     catch (e: any) {
         return d;
     } };
-    const put = (k: any, v: any) => localStorage.setItem(k, JSON.stringify(v));
+    const put = (k: any, v: any) => {
+        try { localStorage.setItem(k, JSON.stringify(v)); return true; }
+        catch (err) { console.warn('宗教库写入失败：', err); alert('本地存储空间不足或受限，无法保存宗教库更改。'); return false; }
+    };
     const source = new URL('../core/religions.js', (document.currentScript as any).src);
     source.search = new URL((document.currentScript as any).src).search;
     let builtin: any = null, tab = 'all';
@@ -68,26 +74,73 @@ interface Window {
             return Promise.resolve(builtin = window.RELIGION_LIBRARIES);
         return new Promise((res, rej) => { const s = document.createElement('script'); s.src = source.href; s.onload = () => res(builtin = window.RELIGION_LIBRARIES); s.onerror = rej; document.head.appendChild(s); });
     }
-    function all() { const o = get(OVR, {}), hid = new Set(get(HID, [])); return (builtin || []).filter((l: any) => !hid.has(l.id)).map((l: any) => normalize(o[l.id] ? { ...o[l.id], builtin: true, edited: true } : { ...l, builtin: true })).concat(get(CUS, []).map((l: any) => normalize({ ...l, builtin: false }))); }
+    const copyLabel = (raw: unknown) => {
+        const suffix = '（副本）';
+        const base = String(raw || '').replace(/（.*?）$/, '').trim();
+        return base.slice(0, 100 - suffix.length) + suffix;
+    };
+    function faithReferrers(id: string): string[] {
+        try {
+            const speciesLib = G.SpeciesLib as { rawList?: () => PlanetSpecies[]; desk?: { list?: () => PlanetSpecies[] } } | undefined;
+            const list: PlanetSpecies[] = speciesLib?.rawList?.() || speciesLib?.desk?.list?.() || [];
+            return list
+                .filter((s) => Array.isArray(s.cultures) && s.cultures.some((c) => Array.isArray(c.faiths) && c.faiths.some((f) => f.id === id)))
+                .map((s) => s.label || s.id);
+        } catch {
+            return [];
+        }
+    }
+    function all() {
+        const o = get(OVR, {}), hid = new Set(get(HID, []));
+        const out = [];
+        const seen = new Set<string>();
+        const base = builtin || window.RELIGION_LIBRARIES || [];
+        for (const l of base) {
+            if (hid.has(l.id) || seen.has(l.id)) continue;
+            seen.add(l.id);
+            out.push(normalize(o[l.id] ? { ...o[l.id], builtin: true, edited: true } : { ...l, builtin: true }));
+        }
+        for (const l of get(CUS, [])) {
+            if (!l || typeof l.id !== 'string' || seen.has(l.id)) continue;
+            seen.add(l.id);
+            out.push(normalize({ ...l, builtin: false }));
+        }
+        return out;
+    }
     function getSel() { const v = get(SEL, null); return Array.isArray(v) ? v : null; }
+    function ensureFaithSelection() {
+        const libs = all(), selected = getSel();
+        if (!libs.length || !selected || libs.some((l:{id:string})=>selected.includes(l.id))) return '';
+        const presets = libs.filter((l:{builtin:boolean})=>l.builtin);
+        put(SEL,(presets.length ? presets : libs).map((l:{id:string})=>l.id));
+        return '宗教库';
+    }
     function snapshot() {
         if (!builtin)
             builtin = G.RELIGION_LIBRARIES;
         if (!builtin)
             throw new Error('宗教库尚未载入');
-        const libs = all(), sel = getSel() || libs.map((l: any) => l.id);
+        ensureFaithSelection();
+        const libs = all(), sel = getSel() || libs.map((l: {id:string}) => l.id);
         const custom = libs.filter((l: any) => sel.includes(l.id)).map(({ builtin, edited, ...l }: any) => JSON.parse(JSON.stringify(l)));
         if (!custom.length)
             throw new Error('至少选择一个宗教库');
         custom.forEach((l: any) => G.HumanRules.validateLibrary(l, 'religion'));
         return { ids: [], custom };
     }
-    function selectedCount() { const s = getSel(); return s ? s.length : (builtin ? builtin.length : (window.RELIGION_LIBRARIES || []).length || 15); }
+    function selectedCount() {
+        const libs = all();
+        const s = getSel();
+        if (!s) return libs.length || (window.RELIGION_LIBRARIES || []).length || 15;
+        if (!libs.length) return new Set(s).size;
+        const valid = new Set(libs.map((l: { id: string }) => l.id));
+        return new Set(s.filter((id: string) => valid.has(id))).size;
+    }
     function modal(title: any, body: any, foot?: any) { $('libModalBody').innerHTML = `<header class="lm-head"><h3>${title}</h3><button class="x" data-lm-close><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header><div class="lm-body">${body}</div>${foot ? `<footer class="lm-foot">${foot}</footer>` : ''}`; $('libModal').hidden = false; }
     const close = () => { $('libModal').hidden = true; };
     async function show() { G.LibNav && G.LibNav('relPage'); $('relPage').hidden = false; $('relGrid').innerHTML = '<p class="home-empty">正在载入宗教库…</p>'; await load(); render(); }
     function render() {
-        const libs = all(), sel = getSel() || libs.map((l: any) => l.id), T = TYPES();
+        const libs = all(), validIds = new Set(libs.map((l: { id: string }) => l.id)), sel = [...new Set((getSel() || libs.map((l: any) => l.id)).filter((id: string) => validIds.has(id)))], T = TYPES();
         const nh = get(HID, []).length;
         $('relSummary').innerHTML = esc(`已选 ${sel.length} / ${libs.length} 个宗教库 · 每个库都是可以改写的自定义宗教：教义（信仰领袖、教会制度、神职与圣职）、教条、名称都能改。推演时按宗教发源地的文明匹配所选库；教义决定宗座与教区、异端的出现与镇压。`) + (nh ? ` <button class="btn ghost" id="relRestoreHidden">恢复已删除的 ${nh} 个内置库</button>` : '');
         const rb = $('relRestoreHidden');
@@ -154,18 +207,22 @@ interface Window {
             if (l.builtin && !isNew) {
                 const o = get(OVR, {});
                 o[lib.id] = lib;
-                put(OVR, o);
+                if (!put(OVR, o)) return;
                 close();
                 render();
                 return;
             }
-            const cu = get(CUS, []).filter((x: any) => x.id !== lib.id);
+            const prevCu = get(CUS, []);
+            const cu = prevCu.filter((x: { id: string }) => x.id !== lib.id);
             cu.push(lib);
-            put(CUS, cu);
-            const sel = getSel() || all().map((x: any) => x.id);
+            if (!put(CUS, cu)) return;
+            const sel = getSel() || all().map((x: { id: string }) => x.id);
             if (!sel.includes(lib.id))
                 sel.push(lib.id);
-            put(SEL, sel);
+            if (!put(SEL, sel)) {
+                put(CUS, prevCu);
+                return;
+            }
             close();
             render();
         };
@@ -205,32 +262,50 @@ interface Window {
             if (b.dataset.rcopy) {
                 const src = find(b.dataset.rcopy);
                 if (!src) return;
-                edit({ ...JSON.parse(JSON.stringify(src)), id: null, builtin: false, label: String(src.label || '').replace(/（.*?）$/, '') + '（副本）' }, true);
+                edit({ ...JSON.parse(JSON.stringify(src)), id: null, builtin: false, label: copyLabel(src.label) }, true);
             }
             if (b.dataset.rreset && confirm('恢复这个内置宗教库的默认内容？已推演的世界不受影响。')) {
                 const o = get(OVR, {});
                 delete o[b.dataset.rreset];
-                put(OVR, o);
-                render();
+                if (put(OVR, o)) render();
             }
-            if (b.dataset.rdel && confirm('删除这个宗教库？已推演的世界不受影响（保存时已冻结快照）。')) {
+            if (b.dataset.rdel) {
                 const id = b.dataset.rdel, sel = getSel() || all().map((l: any) => l.id);
+                const refs = faithReferrers(id);
+                if (refs.length) {
+                    alert(`无法删除：以下物种引用了该宗教库（${refs.join('、')}）。请先在物种库中移除对应引用。`);
+                    return;
+                }
                 if (sel.includes(id) && sel.length <= 1) {
                     alert('至少保留一个已选择的宗教库');
                     return;
                 }
+                if (!confirm('删除这个宗教库？已推演的世界不受影响（保存时已冻结快照）。'))
+                    return;
                 if ((builtin || []).some((l: any) => l.id === id)) {
-                    const h = get(HID, []);
+                    const prevHid = get(HID, []);
+                    const h = prevHid.slice();
                     if (!h.includes(id))
                         h.push(id);
-                    put(HID, h);
-                    const o = get(OVR, {});
+                    if (!put(HID, h)) return;
+                    const prevOvr = get(OVR, {});
+                    const o = { ...prevOvr };
                     delete o[id];
                     put(OVR, o);
+                    if (!put(SEL, sel.filter((x: any) => x !== id))) {
+                        put(HID, prevHid);
+                        put(OVR, prevOvr);
+                        return;
+                    }
                 }
-                else
-                    put(CUS, get(CUS, []).filter((l: any) => l.id !== id));
-                put(SEL, sel.filter((x: any) => x !== id));
+                else {
+                    const prevCu = get(CUS, []);
+                    if (!put(CUS, prevCu.filter((l: { id: string }) => l.id !== id))) return;
+                    if (!put(SEL, sel.filter((x: string) => x !== id))) {
+                        put(CUS, prevCu);
+                        return;
+                    }
+                }
                 render();
             }
         });
@@ -247,62 +322,75 @@ interface Window {
                 const d = JSON.parse(await f.text()), arr = d.libraries || d;
                 if (!Array.isArray(arr) || !arr.length || arr.some(l => !l || !l.names || !l.id))
                     throw new Error('文件里没有有效宗教库');
-                const seen = new Set(all().map((l: any) => l.id));
+                const seen = new Set([
+                    ...(builtin || window.RELIGION_LIBRARIES || []).map((l: { id: string }) => l.id),
+                    ...all().map((l: { id: string }) => l.id)
+                ]);
                 for (const l of arr) {
                     if (seen.has(l.id))
                         throw new Error('库 ID 已存在：' + l.id + '；已存在的库不会被覆盖。可复制为自定义库或使用其他 ID。');
                     seen.add(l.id);
                     G.HumanRules.validateLibrary(l, 'religion');
                 }
-                const cu = get(CUS, []), sel = getSel() || all().map((l: any) => l.id);
+                const prevCu = get(CUS, []);
+                const cu = prevCu.slice(), sel = getSel() || all().map((l: any) => l.id);
                 for (const { builtin, edited, ...l } of arr) {
                     cu.push(l);
                     sel.push(l.id);
                 }
-                put(CUS, cu);
-                put(SEL, sel);
+                if (!put(CUS, cu)) return;
+                if (!put(SEL, sel)) {
+                    put(CUS, prevCu);
+                    return;
+                }
                 render();
                 alert(`已导入 ${arr.length} 个宗教库`);
             }
-            catch (err: any) {
-                alert('导入失败：' + err.message);
+            catch (err: unknown) {
+                alert('导入失败：' + (err instanceof Error ? err.message : String(err)));
             }
         };
     }
     document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', bind) : bind();
-    load();
+    load().catch(console.warn);
     const deskApi = {
         kind: 'religion', title: '宗教库', unit: '个宗教库',
         note: '推演时按宗教发源地的文明匹配已启用的库；教义决定宗座与教区、异端的出现与镇压。内置库也可以改写或删除。',
         load: () => load(),
         list: () => all(),
         enabled: () => getSel() || all().map((l: any) => l.id),
-        setEnabled(id: any, on: any) { let sel = getSel() || all().map((l: any) => l.id); if (on) {
-            if (!sel.includes(id))
-                sel.push(id);
-        }
-        else {
-            if (sel.length <= 1 && sel.includes(id))
-                return '至少启用一个宗教库。';
-            sel = sel.filter((x: any) => x !== id);
-        } put(SEL, sel); return ''; },
-        enableAll() { put(SEL, all().map((l: any) => l.id)); },
+        ensureEnabled: ensureFaithSelection,
+        setEnabled(id: string, on: boolean) { return this.setMany([id],on); },
+        setMany(ids: string[], on: boolean) {
+            const sel = new Set<string>(this.enabled());
+            for (const id of ids) {
+                if (on) sel.add(id);
+                else sel.delete(id);
+            }
+            put(SEL,[...sel]);
+            return '';
+        },
         filters: () => Object.entries(TYPES()),
         filterOf: (l: any) => l.type,
         row(l: any) { const nm = l.names || {}; return { tag: TYPES()[l.type] || l.type || '—', origin: (l.mode === 'fantasy' ? '架空' : '写实') + (l.builtin ? (l.edited ? ' · 已改' : '') : ' · 自建'), size: (SPREADS()[l.spread] || '').split(' · ')[0] || '—', sample: (nm.faiths || []).slice(0, 3).join('、'), symbol: l.symbol || '✦', color: l.color }; },
         meta: (l: any) => `${TYPES()[l.type] || ''} · ${(SPREADS()[l.spread] || '').split(' · ')[0]} · ${l.mode === 'fantasy' ? '架空' : '写实化名'} · ${l.builtin ? (l.edited ? '已改写' : '预设') : '自建'}`,
         detail: (l: any) => `<p class="lm-note ld-doc">${esc(docSummary(l))}</p>` + viewHtml(l),
         edit: (l: any) => edit(l, false),
-        copy: (l: any) => edit({ ...JSON.parse(JSON.stringify(l)), id: null, builtin: false, label: l.label.replace(/（.*?）$/, '') + '（副本）' }, true),
+        copy: (l: any) => edit({ ...JSON.parse(JSON.stringify(l)), id: null, builtin: false, label: copyLabel(l.label) }, true),
         create: () => $('relNew').onclick(null),
         canReset: (l: any) => l.builtin && l.edited,
         reset(l: any) { if (!confirm('恢复这个内置宗教库的默认内容？已推演的世界不受影响。'))
-            return false; const o = get(OVR, {}); delete o[l.id]; put(OVR, o); return true; },
+            return false; const o = get(OVR, {}); delete o[l.id]; return put(OVR, o); },
         canDelete: () => true,
         remove(l: any) {
             const id = l.id, sel = getSel() || all().map((x: any) => x.id);
-            if (sel.includes(id) && sel.length <= 1) {
-                alert('至少保留一个已启用的宗教库');
+            const refs = faithReferrers(id);
+            if (refs.length) {
+                alert(`无法删除：以下物种引用了该宗教库（${refs.join('、')}）。请先在物种库中移除对应引用。`);
+                return false;
+            }
+            if (all().length <= 1 || (sel.includes(id) && sel.length <= 1)) {
+                alert('至少保留一个宗教库');
                 return false;
             }
             if (!confirm('删除这个宗教库？已推演的世界不受影响（保存时已冻结快照）。'))
@@ -311,13 +399,12 @@ interface Window {
                 const h = get(HID, []);
                 if (!h.includes(id))
                     h.push(id);
-                put(HID, h);
+                if (!put(HID, h)) return false;
                 const o = get(OVR, {});
                 delete o[id];
                 put(OVR, o);
             }
-            else
-                put(CUS, get(CUS, []).filter((x: any) => x.id !== id));
+            else if (!put(CUS, get(CUS, []).filter((x: any) => x.id !== id))) return false;
             put(SEL, sel.filter((x: any) => x !== id));
             return true;
         },

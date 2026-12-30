@@ -4,24 +4,29 @@
 
 ## 模组管理与开发
 
-制作第一个模组，或查找某项功能对应的源码和替换路径，请看[模组开发手册](docs/模组开发手册.md)。也可以下载[离线交互版](docs/模组开发手册.html)，用浏览器打开后搜索文件、按改动类型生成检查清单。手册示例需要包含 [#46](https://github.com/yuuranku/planet-simulation/pull/46) 的源码构建。发行版 `v1.7.11` 尚未包含这次合并。制作替换包时，请载入目标构建的 `site/mod-catalog.json` 核对路径和摘要。
+制作第一个模组，或查找某项功能对应的源码和替换路径，请看[模组开发手册](docs/模组开发手册.md)。也可以下载[离线交互版](docs/模组开发手册.html)，用浏览器打开后搜索文件、按改动类型生成检查清单。制作替换包时，请载入目标构建的 `site/mod-catalog.json` 核对路径和摘要。
 
-在支持模组的版本中，从首页「模组管理」导入组合。参阅[制作规范与发布手册](docs/mod规范与发布手册.md)、[玩家指南](docs/mod管理器使用指南.md)、[制作教程](docs/mod制作入门教程.md)和[字段与预设速查](docs/mod接口与字段速查.md)。
+从首页「模组管理」导入组合。参阅[制作规范与发布手册](docs/mod规范与发布手册.md)、[玩家指南](docs/mod管理器使用指南.md)、[制作教程](docs/mod制作入门教程.md)和[字段与预设速查](docs/mod接口与字段速查.md)。
 
-本分支的模组管理器支持 Schema 1 声明式 JSON / ZIP，以及 Schema 3 代码与资源 ZIP（API 3.0.0）。发行版请以实际提供的功能为准。代码包要在原版首页「启动前检查」后「保存并启动」。**第三方脚本可读写游戏数据，请只启动可信的包。** 先分别备份组合与世界。故障时直接回到原始首页，Android 可用系统返回键回原版。详见[权限与恢复说明](docs/模组加载架构.md)和[编辑器清单结构](docs/代码模组清单.schema.json)。
+1.8.0 的模组管理器支持 Schema 1 声明式 JSON / ZIP，以及 Schema 3 代码与资源 ZIP（API 3.0.0）。代码包要在原版首页「启动前检查」后「保存并启动」。**第三方脚本可读写游戏数据，请只启动可信的包。** 先分别备份组合与世界。故障时直接回到原始首页，Android 可用系统返回键回原版。详见[权限与恢复说明](docs/模组加载架构.md)和[编辑器清单结构](docs/代码模组清单.schema.json)。
 
 ## 当前版本
 
-**[星球推演 1.7.11 · 地图缩放瓦片加载与海岸等高线清晰度优化](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11)**
+**星球推演 1.8.0 · 从河谷到城邦**　[查看自 1.7.11 以来的完整更新](docs/release-1.8.0.md)
 
-重构四叉树瓦片跨级回退合成与渐进上屏机制，优化连续缩放防饥饿调度与后台条带优先级，消除地图放大缩小及平移时海岸线与等高线变模糊的现象。
+在 A6 找一条季节河，看看枯水时附近还能从哪里取水。切到 A10 比较河谷两岸的物产，再沿 B12 的商路走进港城。打开 3D，可以从码头一路看到城内的街巷和院落。
 
-**[下载桌面版与 Android APK（GitHub Releases）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [打包与渠道规范](docs/packaging.md) · [地球数据来源](site/engine/data/earth/SOURCES.md)
+- **编辑世界**　手绘岩性、矿脉、泉眼与时令干谷，调整政体、省份和诸侯关系。修复连续跳步、重复应用、旧草稿串入和导入高度图后再次编辑的问题。
+- **地理与历史**　回看灾害和工程减灾，沿时间轴追踪跨国贸易。物种、物产、制度与军事补给共同影响聚落和国家兴衰。
+- **地图与城市**　地表、地下、海底可进入三维实景。新增自然胜景、奇观与魔法地貌，聚落顺着河岸、洞壁和礁群生长。
+- **模组和存档**　首页可管理模组播放集。桌面端可选择存档目录，导出工作室可打包完整世界。符合条件的世界重新打开时可复用推演结果。
+
+**[已发布的桌面版与 Android APK](https://github.com/yuuranku/planet-simulation/releases/latest)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [打包与渠道规范](docs/packaging.md) · [地球数据来源](site/engine/data/earth/SOURCES.md)
 
 - **Windows / macOS / Linux 桌面版**　优先下载对应平台的**单文件自解压版**（`planet-server-<版本>-<系统>-<架构>[.exe]`），双击即用，升级只需替换这一个文件；也提供包含 `site/` 目录的**免安装完整包 ZIP**（`planet-simulation-<版本>-<系统>-<架构>.zip`）。默认端口是 `18971`。
 - **Android 8.0 及以上**　下载 `planet-simulation-<版本>-android.apk` 后直接覆盖安装。包名和签名与上一版相同，卸载旧版会清除本地数据。
 
-**升级前请导出重要世界和资料库。** 保留旧版目录，确认新版能打开存档后再处理旧文件。
+**升级前请保留原程序，分别备份重要世界、资料库与模组组合。** 如需保留旧规则下的城镇、边界与历史，请用创建该世界的版本查看。重新推演可能产生不同结果。
 
 ## 1.7.11 · 地图缩放瓦片加载与海岸等高线清晰度优化
 
@@ -58,9 +63,9 @@
 
 | 平台 | 使用方法 |
 | --- | --- |
-| [Windows / macOS / Linux 单文件版（主线）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11) | 下载单个 `planet-server-<版本>-<系统>-<架构>[.exe]` 直接运行（macOS 未签名首次需右键「打开」），自动释放资源并打开浏览器。 |
-| [Windows / macOS / Linux 完整包 ZIP（备用）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11) | 完整解压 `planet-simulation-<版本>-<系统>-<架构>.zip`，直接运行目录内的 `planet-server[.exe]`，使用期间保留启动窗口。 |
-| [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
+| [Windows / macOS / Linux 单文件版（主线）](https://github.com/yuuranku/planet-simulation/releases/latest) | 下载单个 `planet-server-<版本>-<系统>-<架构>[.exe]` 直接运行（macOS 未签名首次需右键「打开」），自动释放资源并打开浏览器。 |
+| [Windows / macOS / Linux 完整包 ZIP（备用）](https://github.com/yuuranku/planet-simulation/releases/latest) | 完整解压 `planet-simulation-<版本>-<系统>-<架构>.zip`，直接运行目录内的 `planet-server[.exe]`，使用期间保留启动窗口。 |
+| [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/latest) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
 
 **更新前请先导出重要存档和资料库。** Windows 版默认端口从 `18860` 改为 `18971`，旧版世界不会自动出现在新端口的列表中。请在旧版导出世界文件，再到新版总览选择「导入存档」。Android 版沿用上一版的包名和签名，建议直接覆盖安装，避免卸载时清除本地数据。
 
@@ -101,7 +106,7 @@
 - 支持军事组织、战争、战役、攻守城、军队和战报。
 - 沿时间轴查看历史事件、政权、城市、人物、文化和宗教的演变。
 - 在历史城市或省份中创建人物，生成其生涯经历和人物叙事。
-- 管理自定义的种族、文化和宗教资料库。
+- 管理物种、资源、文化和宗教资料库。
 
 ### 地图与城市
 
@@ -189,10 +194,10 @@ Android 构建需要 JDK 17、Android SDK Platform 35、Android SDK Build Tools�
 | 工具 | 基线版本 | 用途 |
 | --- | --- | --- |
 | Windows | Windows 10 或更高版本 | 本地服务和 Android 开发环境 |
-| Node.js | 20 LTS 或更高版本 | npm 依赖、esbuild 和 Node 测试 |
+| Node.js | 22 或更高版本 | npm 依赖、esbuild 和 Node 测试（使用 `Promise.withResolvers`） |
 | npm | 随 Node.js 提供的版本 | 按 `package-lock.json` 安装依赖 |
 | Python | Python 3.10 或更高版本 | 开发级本地 HTTP 服务（`windows/server.py`） |
-| Go | 1.22 或更高版本（见 `go.mod`） | 桌面分发服务端与单文件自解压构建（`server-go/`） |
+| Go | 1.26 或更高版本（见 `go.mod`） | 桌面分发服务端与单文件自解压构建（`server-go/`） |
 | Rust | stable 工具链 | Rust 地形分析模块 |
 | Rust target | `wasm32-unknown-unknown` | 生成地形分析 WebAssembly |
 | JDK | 17 | Android 构建 |
@@ -222,7 +227,7 @@ Android 环境的详细 SDK、签名和 WebView 说明仍以 [<code>android/READ
 
 GitHub Actions 配置位于 [<code>.github/workflows/ci.yml</code>](.github/workflows/ci.yml)。每次向 `main` 推送或创建 Pull Request 时，CI 会执行以下检查
 
-- Linux 任务使用 Node.js 20 安装锁定依赖，执行 `check:types`、`build:all` 与 `build:wasm`，检查仓库 JS 语法并运行 `verify:package`（含 manifest 校验）、Go 单元测试与双模式/Windows 交叉编译，再跑全量 Node 回归测试并上传日志。
+- Linux 任务使用 Node.js 22 安装锁定依赖，执行 `check:types`、`build:all` 与 `build:wasm`，检查仓库 JS 语法并运行 `verify:package`（含 manifest 校验）、Go 单元测试与双模式/Windows 交叉编译，再跑全量 Node 回归测试并上传日志。
 - Windows 任务使用 Node.js 22 在 Windows 上完整跑一遍 `npm ci`、`build:all`、`build:wasm`、`check:types`、`verify:package` 与全量测试。
 
 测试失败会使 CI 失败。基线记录见 [<code>docs/test-baseline.md</code>](docs/test-baseline.md)。
@@ -391,9 +396,9 @@ Android 构建会把根目录的 <code>site/</code> 复制到 APK 的 <code>asse
 
 ## 存档和兼容性
 
-世界存档包含推演设置、地图输入、编辑稿、人物、标记和资料库信息。读取存档时，项目会根据保存的种子和设置重新推演，因此不同版本可能产生不同的政治历史结果。已保存的人物经历以存档内容为准。
+普通世界包 `.planet.zip` 保存种子、设置与创作输入等数据，打开时可按设置重新推演。完整世界数据包 `.planet-pack.zip` 还包含推演快照，只有引擎、规则、所需底图和模组等条件匹配时才能原样恢复。代码模组组合请另行备份。
 
-发布或升级前请导出重要世界、城市和资料库。导入旧存档后建议另存为当前版本的 ZIP 文件。
+升级前请导出重要世界、城市和资料库，并保留原程序。切换桌面存档目录前请核对目标位置，两个目录中的内容不会自动合并。详见[存档与规则约定](docs/save-and-rules-contract.md)。
 
 ## 第三方资源和许可
 

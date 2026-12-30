@@ -30,6 +30,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf16"
 )
@@ -106,6 +107,16 @@ type worldDataResolution struct {
 	lockReason string
 }
 
+func explicitSaveDirectory(flagDataDir string) (string, string) {
+	if dir := cleanPathInput(flagDataDir); dir != "" {
+		return dir, "命令行参数 -data-dir"
+	}
+	if dir := cleanPathInput(os.Getenv("PLANET_WORLD_DATA")); dir != "" {
+		return dir, "环境变量 PLANET_WORLD_DATA"
+	}
+	return "", ""
+}
+
 // resolveWorldDataConfig 统一解析本机存档目录：
 // 命令行 -data-dir > 环境变量 PLANET_WORLD_DATA > state/storage-config.json > 默认 appDir/world-data。
 func resolveWorldDataConfig(flagDataDir string) (worldDataResolution, error) {
@@ -115,25 +126,13 @@ func resolveWorldDataConfig(flagDataDir string) (worldDataResolution, error) {
 		res.defaultDir = filepath.Join(appDir, "world-data")
 		res.configPath = filepath.Join(appDir, "state", storageConfigFileName)
 	}
-	if cleaned := cleanPathInput(flagDataDir); cleaned != "" {
-		abs, err := filepath.Abs(cleaned)
+	if dir, reason := explicitSaveDirectory(flagDataDir); dir != "" {
+		abs, err := filepath.Abs(dir)
 		if err != nil {
 			return res, err
 		}
 		res.dataDir = filepath.Clean(abs)
-		res.lockReason = "命令行参数 -data-dir"
-		if res.defaultDir == "" {
-			res.defaultDir = res.dataDir
-		}
-		return res, nil
-	}
-	if env := cleanPathInput(os.Getenv("PLANET_WORLD_DATA")); env != "" {
-		abs, err := filepath.Abs(env)
-		if err != nil {
-			return res, err
-		}
-		res.dataDir = filepath.Clean(abs)
-		res.lockReason = "环境变量 PLANET_WORLD_DATA"
+		res.lockReason = reason
 		if res.defaultDir == "" {
 			res.defaultDir = res.dataDir
 		}
@@ -145,6 +144,11 @@ func resolveWorldDataConfig(flagDataDir string) (worldDataResolution, error) {
 	if customDir, ok := readStorageConfig(res.configPath); ok {
 		res.dataDir = customDir
 		return res, nil
+	}
+	for _, name := range []string{res.configPath, res.configPath + ".bak"} {
+		if _, err := os.Lstat(name); !errors.Is(err, os.ErrNotExist) {
+			return res, fmt.Errorf("存档位置设置无法读取：%s", name)
+		}
 	}
 	res.dataDir = res.defaultDir
 	return res, nil
@@ -208,6 +212,17 @@ func canonicalForCompare(p string) string {
 	return resolved
 }
 
+const directoryIDHeader = "X-Planet-Directory-Id"
+
+// 与 sameDirPath 采用相同的目录身份，探活响应和窗口锁都不公开本机路径。
+func directoryFingerprint(path string) string {
+	if path == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(canonicalForCompare(path)))
+	return hex.EncodeToString(sum[:])
+}
+
 func resolveExistingPrefix(p string) string {
 	cur := filepath.Clean(p)
 	var suffix []string
@@ -231,7 +246,8 @@ func sameDirPath(a, b string) bool {
 	if a == "" || b == "" {
 		return false
 	}
-	return canonicalForCompare(a) == canonicalForCompare(b)
+	// 每个快照分段都带回服务端给出的原路径，完全相同时无需重复解析两遍符号链接。
+	return a == b || canonicalForCompare(a) == canonicalForCompare(b)
 }
 
 func isSubDir(parent, child string) bool {
@@ -312,6 +328,7 @@ var knownManagedStores = map[string]bool{
 	"city-layouts": true,
 	"photos":       true,
 	"snapshots":    true,
+	"drafts":       true,
 	"meta":         true,
 }
 
@@ -335,26 +352,139 @@ func isManagedKVFile(store string, name string, fullPath string) bool {
 	return json.Unmarshal(data, &env) == nil && env.Key != ""
 }
 
-func listManagedFiles(root string) ([]managedFile, storageStats) {
+func isManagedV2RelPath(relSlash, fullPath string) bool {
+	parts := strings.Split(relSlash, "/")
+	if len(parts) < 2 {
+		return false
+	}
+	if parts[0] == v2GlobalDirName {
+		if len(parts) == 2 {
+			return parts[1] == v2LayoutFile
+		}
+		if len(parts) == 3 {
+			if parts[1] == "shared" {
+				return blobNameRe.MatchString(parts[2])
+			}
+			if kvStoreRe.MatchString(parts[1]) && parts[1] != "contents" && parts[1] != v2GlobalDirName && parts[1] != v2WorldsDirName {
+				return isManagedKVFile(parts[1], parts[2], fullPath)
+			}
+		}
+		return false
+	}
+	if parts[0] == v2WorldsDirName {
+		if len(parts) < 3 || extractWorldIDFromDirName(parts[1]) == "" {
+			return false
+		}
+		if len(parts) == 3 {
+			return parts[2] == "world.json" || parts[2] == "snapshot.json" || parts[2] == "snapshot.pack"
+		}
+		if len(parts) == 4 {
+			if parts[2] == "assets" {
+				return blobNameRe.MatchString(parts[3])
+			}
+			if parts[2] == "photos" {
+				return isManagedKVFile("photos", parts[3], fullPath)
+			}
+			if parts[2] == "layouts" {
+				return isManagedKVFile("city-layouts", parts[3], fullPath)
+			}
+		}
+		return false
+	}
+	return false
+}
+
+func listManagedFiles(root string) ([]managedFile, storageStats, error) {
 	var files []managedFile
 	var stats storageStats
 	if root == "" {
-		return files, stats
+		return files, stats, nil
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		return files, stats
+		if errors.Is(err, os.ErrNotExist) {
+			return files, stats, nil
+		}
+		return nil, stats, err
 	}
+	v2 := isV2Layout(root)
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
 		sub := entry.Name()
 		subPath := filepath.Join(root, sub)
+		if sub == v2GlobalDirName || sub == v2WorldsDirName {
+			if !v2 {
+				continue
+			}
+			werr := filepath.WalkDir(subPath, func(p string, d os.DirEntry, err error) error {
+				if err != nil {
+					if errors.Is(err, os.ErrNotExist) {
+						return nil
+					}
+					return err
+				}
+				if d.IsDir() {
+					if sub == v2WorldsDirName && filepath.Dir(p) == subPath && extractWorldIDFromDirName(d.Name()) != "" && hasWorldFiles(p) {
+						stats.Worlds++
+					}
+					return nil
+				}
+				fn := d.Name()
+				if strings.HasPrefix(fn, ".") || strings.HasSuffix(fn, ".staging") || strings.HasSuffix(fn, ".bak") {
+					return nil
+				}
+				rel, rerr := filepath.Rel(root, p)
+				if rerr != nil {
+					return nil
+				}
+				// 仅纳入受白名单保护的 V2 托管路径，绝不搬运或清理用户自行存放在 worlds/ 或 _global/ 内的截图、笔记等文件。
+				if !isManagedV2RelPath(filepath.ToSlash(rel), p) {
+					return nil
+				}
+				info, ierr := d.Info()
+				if ierr != nil {
+					if errors.Is(ierr, os.ErrNotExist) {
+						return nil
+					}
+					return ierr
+				}
+				parentBase := filepath.Base(filepath.Dir(p))
+				isBlob := (parentBase == "assets" || parentBase == "shared") && blobNameRe.MatchString(fn)
+				mf := managedFile{
+					relPath: rel,
+					isBlob:  isBlob,
+					size:    info.Size(),
+				}
+				if isBlob {
+					mf.blobSum = fn
+				}
+				files = append(files, mf)
+				stats.Files++
+				stats.Bytes += info.Size()
+				if isBlob || fn == "snapshot.pack" {
+					stats.Blobs++
+				} else {
+					stats.Records++
+				}
+				return nil
+			})
+			if werr != nil {
+				return nil, stats, fmt.Errorf("无法读取目录（%s）：%w", sub, werr)
+			}
+			continue
+		}
+		if v2 {
+			continue
+		}
 		if sub == "contents" {
 			blobs, berr := os.ReadDir(subPath)
 			if berr != nil {
-				continue
+				if errors.Is(berr, os.ErrNotExist) {
+					continue
+				}
+				return nil, stats, fmt.Errorf("无法读取 contents 目录：%w", berr)
 			}
 			for _, b := range blobs {
 				if b.IsDir() || !blobNameRe.MatchString(b.Name()) {
@@ -362,7 +492,10 @@ func listManagedFiles(root string) ([]managedFile, storageStats) {
 				}
 				info, ierr := b.Info()
 				if ierr != nil {
-					continue
+					if errors.Is(ierr, os.ErrNotExist) {
+						continue
+					}
+					return nil, stats, fmt.Errorf("无法读取内容块信息（%s）：%w", b.Name(), ierr)
 				}
 				files = append(files, managedFile{
 					relPath: filepath.Join("contents", b.Name()),
@@ -381,7 +514,10 @@ func listManagedFiles(root string) ([]managedFile, storageStats) {
 		}
 		recs, rerr := os.ReadDir(subPath)
 		if rerr != nil {
-			continue
+			if errors.Is(rerr, os.ErrNotExist) {
+				continue
+			}
+			return nil, stats, fmt.Errorf("无法读取仓目录（%s）：%w", sub, rerr)
 		}
 		for _, rec := range recs {
 			if rec.IsDir() {
@@ -393,7 +529,10 @@ func listManagedFiles(root string) ([]managedFile, storageStats) {
 			}
 			info, ierr := rec.Info()
 			if ierr != nil {
-				continue
+				if errors.Is(ierr, os.ErrNotExist) {
+					continue
+				}
+				return nil, stats, fmt.Errorf("无法读取记录信息（%s/%s）：%w", sub, rec.Name(), ierr)
 			}
 			files = append(files, managedFile{
 				relPath: filepath.Join(sub, rec.Name()),
@@ -408,7 +547,7 @@ func listManagedFiles(root string) ([]managedFile, storageStats) {
 		}
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].relPath < files[j].relPath })
-	return files, stats
+	return files, stats, nil
 }
 
 func countWorldsInRecordFile(path string) int {
@@ -447,10 +586,22 @@ func hashFileSHA256(path string) (string, int64, error) {
 
 // copyFileVerified 流式复制文件并在落盘前后双端校验 SHA-256 与字节长度，再原子改名就位。
 func copyFileVerified(srcPath, dstPath string, expectedBlobHash string) (copied bool, nBytes int64, err error) {
-	if expectedBlobHash != "" {
+	if info, statErr := os.Lstat(dstPath); statErr == nil {
+		if !info.Mode().IsRegular() || isSaveLink(info) {
+			return false, 0, fmt.Errorf("目标不是普通文件：%s", dstPath)
+		}
+		if expectedBlobHash == "" {
+			expectedBlobHash, _, err = hashFileSHA256(srcPath)
+			if err != nil {
+				return false, 0, err
+			}
+		}
 		if existingSum, existingSize, herr := hashFileSHA256(dstPath); herr == nil && existingSum == expectedBlobHash {
 			return false, existingSize, nil
 		}
+		return false, 0, fmt.Errorf("目标已有不同内容或无法校验：%s", dstPath)
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return false, 0, statErr
 	}
 	src, err := os.Open(srcPath)
 	if err != nil {
@@ -495,27 +646,113 @@ func copyFileVerified(srcPath, dstPath string, expectedBlobHash string) (copied 
 	return true, written, nil
 }
 
+func isCrossDeviceErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.EXDEV) {
+		return true
+	}
+	var errno syscall.Errno
+	// Windows ERROR_NOT_SAME_DEVICE = 17（POSIX errno 17 为 EEXIST，必须限定 Windows）
+	if runtime.GOOS == "windows" && errors.As(err, &errno) && errno == syscall.Errno(17) {
+		return true
+	}
+	return false
+}
+
 func replaceFileAtomic(tmpName, final string) error {
-	if err := os.Rename(tmpName, final); err == nil {
+	var lastErr error
+	for attempt := 0; attempt < 4; attempt++ {
+		if err := os.Rename(tmpName, final); err == nil {
+			return nil
+		} else {
+			lastErr = err
+			if isCrossDeviceErr(err) {
+				break
+			}
+		}
+		if attempt < 3 {
+			time.Sleep(time.Duration(20*(attempt+1)) * time.Millisecond)
+		}
+	}
+	// 仅在真实跨分区/跨挂载点触发 EXDEV / ERROR_NOT_SAME_DEVICE 时，退化为目标同目录落盘 + fsync + 原子替换，且绝不穿透至外层 .bak。
+	if isCrossDeviceErr(lastErr) && !sameDirPath(filepath.Dir(tmpName), filepath.Dir(final)) {
+		localTmp, cerr := os.CreateTemp(filepath.Dir(final), ".xdev-tmp-*")
+		if cerr != nil {
+			return cerr
+		}
+		localName := localTmp.Name()
+		src, oerr := os.Open(tmpName)
+		if oerr != nil {
+			_ = localTmp.Close()
+			_ = os.Remove(localName)
+			return oerr
+		}
+		_, copyErr := io.Copy(localTmp, src)
+		_ = src.Close()
+		syncErr := localTmp.Sync()
+		closeErr := localTmp.Close()
+		if copyErr != nil || syncErr != nil || closeErr != nil {
+			_ = os.Remove(localName)
+			if copyErr != nil {
+				return copyErr
+			}
+			if syncErr != nil {
+				return syncErr
+			}
+			return closeErr
+		}
+		if rerr := replaceFileAtomic(localName, final); rerr != nil {
+			_ = os.Remove(localName)
+			return rerr
+		}
+		_ = os.Remove(tmpName)
 		return nil
 	}
 	bak := final + ".bak"
-	_ = os.Remove(bak)
 	hadBak := false
-	if err := os.Rename(final, bak); err == nil {
-		hadBak = true
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+	oldBakSaved := ""
+	_, finalStatErr := os.Stat(final)
+	if finalStatErr == nil {
+		// 仅在 final 确实存在时才轮换旧 .bak；且旧 .bak 先暂存改名而非提前删除，防止中途失败永久销毁恢复备份。
+		if _, bakErr := os.Stat(bak); bakErr == nil {
+			oldBakSaved = fmt.Sprintf("%s.oldbak-%d-%d", final, os.Getpid(), time.Now().UnixNano())
+			if rerr := os.Rename(bak, oldBakSaved); rerr != nil {
+				oldBakSaved = ""
+				_ = os.Remove(bak)
+			}
+		}
+		if err := os.Rename(final, bak); err == nil {
+			hadBak = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			if oldBakSaved != "" {
+				_ = os.Rename(oldBakSaved, bak)
+			}
+			return err
+		}
+	} else if !errors.Is(finalStatErr, os.ErrNotExist) {
+		return finalStatErr
 	}
 	if err := os.Rename(tmpName, final); err != nil {
 		if hadBak {
 			if rbErr := os.Rename(bak, final); rbErr != nil {
 				return errors.Join(err, rbErr)
 			}
+			if oldBakSaved != "" {
+				_ = os.Rename(oldBakSaved, bak)
+			}
 		}
 		return err
 	}
 	if hadBak {
+		_ = os.Remove(bak)
+	}
+	if oldBakSaved != "" {
+		_ = os.Remove(oldBakSaved)
+	}
+	// final 已成功就位，若有历史遗留 .bak 也一并清理避免读回旧数据
+	if !hadBak {
 		_ = os.Remove(bak)
 	}
 	return nil
@@ -558,7 +795,7 @@ func (h *handler) buildLocationSnapshotLocked() storageLocationResponse {
 			exists = true
 		}
 	}
-	_, stats := listManagedFiles(dir)
+	_, stats, _ := listManagedFiles(dir)
 	return storageLocationResponse{
 		CurrentDir:    dir,
 		DefaultDir:    def,
@@ -601,14 +838,12 @@ func (h *handler) inspectTargetDirLocked(rawPath string) storageInspectResponse 
 			Error:          "目标文件夹不能位于当前存档目录内部，也不能包含当前存档目录",
 		}
 	}
-	exists := false
-	if st, err := os.Stat(resolved); err == nil {
-		if !st.IsDir() {
-			return storageInspectResponse{Valid: false, ResolvedPath: resolved, Error: "该路径是一个文件，请选择文件夹"}
-		}
-		exists = true
-	} else if !errors.Is(err, os.ErrNotExist) {
+	exists, err := saveDirExists(resolved)
+	if err != nil {
 		return storageInspectResponse{Valid: false, ResolvedPath: resolved, Error: "无法访问该目录：" + err.Error()}
+	}
+	if _, err := inspectSaveLayout(resolved); err != nil {
+		return storageInspectResponse{Valid: false, ResolvedPath: resolved, Error: err.Error()}
 	}
 	writable := probeDirWritable(resolved) == nil
 	if !writable {
@@ -622,7 +857,18 @@ func (h *handler) inspectTargetDirLocked(rawPath string) storageInspectResponse 
 			Error:         "没有该目录的写入权限，请换一个普通文件夹（避免系统保护目录或只读磁盘）",
 		}
 	}
-	_, stats := listManagedFiles(resolved)
+	_, stats, lerr := listManagedFiles(resolved)
+	if lerr != nil {
+		return storageInspectResponse{
+			Valid:         false,
+			ResolvedPath:  resolved,
+			SameAsCurrent: same,
+			IsDefault:     isDef,
+			Exists:        exists,
+			Writable:      true,
+			Error:         "无法读取目标目录内容：" + lerr.Error(),
+		}
+	}
 	return storageInspectResponse{
 		Valid:           true,
 		ResolvedPath:    resolved,
@@ -660,6 +906,11 @@ func (h *handler) serveDataLocation(w http.ResponseWriter, r *http.Request, sub 
 			http.Error(w, "方法不允许", http.StatusMethodNotAllowed)
 			return
 		}
+		if !h.pickMu.TryLock() {
+			http.Error(w, "系统文件夹选择框已打开，请先完成或关闭当前窗口", http.StatusConflict)
+			return
+		}
+		defer h.pickMu.Unlock()
 		startDir := h.currentDataDir()
 		picked, cancelled, supported, err := pickNativeFolder(r.Context(), startDir)
 		if err != nil {
@@ -714,11 +965,11 @@ func (h *handler) serveDataLocation(w http.ResponseWriter, r *http.Request, sub 
 			http.Error(w, "请求格式不正确", http.StatusBadRequest)
 			return
 		}
-		if !h.importMu.TryLock() {
+		if !h.enterImport(r) {
 			http.Error(w, "请等待存档导入或恢复完成后再更换目录", http.StatusConflict)
 			return
 		}
-		defer h.importMu.Unlock()
+		defer h.leaveImport()
 		h.handleLocationSet(w, req)
 	default:
 		http.NotFound(w, r)
@@ -726,20 +977,46 @@ func (h *handler) serveDataLocation(w http.ResponseWriter, r *http.Request, sub 
 }
 
 func (h *handler) handleLocationSet(w http.ResponseWriter, req storageSetRequest) {
+	if !h.migrating.CompareAndSwap(false, true) {
+		http.Error(w, "已有存档迁移或切换任务正在进行，请稍候", http.StatusConflict)
+		return
+	}
+	defer h.migrating.Store(false)
+
+	// 等待所有已进入流式传输的在途写请求彻底结束（新到达的写请求已被 migrating=true 立即 503 拒掉），杜绝迁移窗口 TOCTOU。
+	h.writeGate.Lock()
+	defer h.writeGate.Unlock()
+
 	h.dataMu.Lock()
-	defer h.dataMu.Unlock()
+	locked := true
+	unlock := func() {
+		if locked {
+			locked = false
+			h.dataMu.Unlock()
+		}
+	}
+	relock := func() {
+		if !locked {
+			h.dataMu.Lock()
+			locked = true
+		}
+	}
+	defer unlock()
 
 	if h.lockReason != "" {
 		http.Error(w, "当前存档位置已由"+h.lockReason+"固定，无法在界面中修改", http.StatusConflict)
 		return
 	}
 	targetInput := req.Path
-	if req.Reset || strings.TrimSpace(targetInput) == "" {
+	if req.Reset {
 		if h.defaultDataDir == "" {
 			http.Error(w, "未找到默认存档目录", http.StatusServiceUnavailable)
 			return
 		}
 		targetInput = h.defaultDataDir
+	} else if strings.TrimSpace(targetInput) == "" {
+		http.Error(w, "请提供目标存档目录路径", http.StatusBadRequest)
+		return
 	}
 	mode := strings.TrimSpace(req.Mode)
 	if mode == "" {
@@ -757,6 +1034,10 @@ func (h *handler) handleLocationSet(w http.ResponseWriter, req storageSetRequest
 	oldDir := h.dataDir
 	newDir := check.ResolvedPath
 	if check.SameAsCurrent {
+		if err := prepareSaveDirectory(newDir); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		if err := writeStorageConfig(h.configPath, newDir, h.defaultDataDir); err != nil {
 			http.Error(w, "保存存档位置设置失败："+err.Error(), http.StatusInternalServerError)
 			return
@@ -780,19 +1061,52 @@ func (h *handler) handleLocationSet(w http.ResponseWriter, req storageSetRequest
 		return
 	}
 
-	// Hold both directories during transfer. Failed copies release only the target.
+	// Hold both directories during transfer. Failed copies release only the target and roll back newly created files.
 	nextLock, err := claimSaveDirectory(newDir)
 	if err != nil {
 		http.Error(w, "目标存档目录正在使用或不可写，请关闭占用它的启动器后重试", http.StatusConflict)
 		return
 	}
+	var copiedPaths []string
+	var rollbackNewDir = true
 	defer func() {
+		if rollbackNewDir && len(copiedPaths) > 0 {
+			subDirs := map[string]bool{}
+			cleanNew := filepath.Clean(newDir)
+			for _, p := range copiedPaths {
+				for d := filepath.Dir(p); d != cleanNew && d != filepath.Dir(d); d = filepath.Dir(d) {
+					subDirs[d] = true
+				}
+				_ = os.Remove(p)
+			}
+			dirList := make([]string, 0, len(subDirs))
+			for d := range subDirs {
+				dirList = append(dirList, d)
+			}
+			sort.Slice(dirList, func(i, j int) bool { return len(dirList[i]) > len(dirList[j]) })
+			for _, d := range dirList {
+				if entries, rerr := os.ReadDir(d); rerr == nil && len(entries) == 0 {
+					_ = os.Remove(d)
+				}
+			}
+		}
 		if nextLock != nil {
 			nextLock.Close()
 		}
 	}()
 	if mode == "migrate" {
-		if _, stats := listManagedFiles(newDir); stats.Files > 0 {
+		if ready, err := inspectSaveLayout(newDir); ready || err != nil {
+			http.Error(w, "目标目录已有存档或结构异常，请改选空文件夹", http.StatusConflict)
+			return
+		}
+		if old, err := inspectLegacyFiles(newDir); err != nil || len(old.records) != 0 {
+			http.Error(w, "目标目录含有旧存档或无法识别的文件，请改选空文件夹", http.StatusConflict)
+			return
+		}
+		if _, stats, lerr := listManagedFiles(newDir); lerr != nil {
+			http.Error(w, "无法校验目标存档目录："+lerr.Error(), http.StatusInternalServerError)
+			return
+		} else if stats.Files > 0 {
 			http.Error(w, "目标存档目录已变更，请重新检查后再迁移", http.StatusConflict)
 			return
 		}
@@ -802,16 +1116,34 @@ func (h *handler) handleLocationSet(w http.ResponseWriter, req storageSetRequest
 	var copiedBytes int64
 	var migratedFiles []managedFile
 	if mode == "migrate" && oldDir != "" {
-		files, _ := listManagedFiles(oldDir)
+		if _, err := inspectSaveLayout(oldDir); err != nil {
+			http.Error(w, "原存档目录异常，未开始迁移："+err.Error(), http.StatusConflict)
+			return
+		}
+		files, _, lerr := listManagedFiles(oldDir)
+		if lerr != nil {
+			http.Error(w, "无法读取当前存档清单（迁移未开始）："+lerr.Error(), http.StatusInternalServerError)
+			return
+		}
+		// 将 _global/layout.json 排到最后写入，作为整批文件校验完成后的最终提交标记，防止强杀留下半成品 V2 目录。
+		layoutRel := v2GlobalDirName + "/" + v2LayoutFile
+		sort.SliceStable(files, func(i, j int) bool {
+			iLayout := filepath.ToSlash(files[i].relPath) == layoutRel
+			jLayout := filepath.ToSlash(files[j].relPath) == layoutRel
+			return !iLayout && jLayout
+		})
+		// 长耗时大文件复制与双端校验在全局写锁外执行（h.migrating 已阻断并发数据写入且不阻塞 ping/location 查询）。
+		unlock()
 		for _, mf := range files {
 			src := filepath.Join(oldDir, mf.relPath)
 			dst := filepath.Join(newDir, mf.relPath)
 			didCopy, n, err := copyFileVerified(src, dst, mf.blobSum)
 			if err != nil {
-				http.Error(w, "迁移中断（原存档未被修改）："+err.Error(), http.StatusInternalServerError)
+				http.Error(w, "迁移中断（原存档未被修改，已清理半成品文件）："+err.Error(), http.StatusInternalServerError)
 				return
 			}
 			if didCopy {
+				copiedPaths = append(copiedPaths, dst)
 				copiedFiles++
 				copiedBytes += n
 			} else {
@@ -819,13 +1151,21 @@ func (h *handler) handleLocationSet(w http.ResponseWriter, req storageSetRequest
 			}
 			migratedFiles = append(migratedFiles, mf)
 		}
+		relock()
 	}
 
+	if err := prepareSaveDirectory(newDir); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	if err := writeStorageConfig(h.configPath, newDir, h.defaultDataDir); err != nil {
 		http.Error(w, "保存存档位置设置失败："+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	rollbackNewDir = false
 	h.dataDir = newDir
+	// 切换到新存档目录后清空旧目录的删世界墓碑，避免同 ID 世界（如 earth-personal）在新目录被误拦。
+	h.deletedWorlds = nil
 	if h.saveLock != nil {
 		defer h.saveLock.Close()
 	}
@@ -859,17 +1199,29 @@ func (h *handler) handleLocationSet(w http.ResponseWriter, req storageSetRequest
 }
 
 // cleanupMigratedManagedFiles 仅删除已成功迁移且校验通过的受管文件及随后变空的受管子目录，绝不触碰用户无关文件。
-func cleanupMigratedManagedFiles(oldDir string, files []managedFile) error {
+func cleanupMigratedManagedFiles(oldDir string, files []managedFile, managedDirs ...string) error {
 	var firstErr error
 	subDirs := map[string]bool{}
+	for _, dir := range managedDirs {
+		subDirs[dir] = true
+	}
+	cleanRoot := filepath.Clean(oldDir)
 	for _, mf := range files {
 		full := filepath.Join(oldDir, mf.relPath)
-		subDirs[filepath.Dir(full)] = true
+		for d := filepath.Dir(full); d != cleanRoot && d != filepath.Dir(d); d = filepath.Dir(d) {
+			subDirs[d] = true
+		}
 		if err := os.Remove(full); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
 			firstErr = err
 		}
 	}
+	dirList := make([]string, 0, len(subDirs))
 	for d := range subDirs {
+		dirList = append(dirList, d)
+	}
+	// 从最深层子目录向上逐级移除变空的受管目录。
+	sort.Slice(dirList, func(i, j int) bool { return len(dirList[i]) > len(dirList[j]) })
+	for _, d := range dirList {
 		entries, err := os.ReadDir(d)
 		if err == nil && len(entries) == 0 {
 			_ = os.Remove(d)

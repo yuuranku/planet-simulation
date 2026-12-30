@@ -160,10 +160,33 @@
     // Each batch is sequential. The first actual task starts the worker, and no preview keeps it alive.
     async function withWorker<T>(build: string, work: (run: (task: Task) => Promise<Undo | Uint8Array>) => Promise<T>) {
         let worker: Worker | undefined;
+        const dropIdleWorker = () => {
+            if (!worker) return;
+            worker.onmessage = null;
+            worker.onerror = null;
+            worker.onmessageerror = null;
+            worker.terminate();
+            worker = undefined;
+        };
         const run = (task: Task) =>
             new Promise<Undo | Uint8Array>((ok, fail) => {
-                const stop = () => {
+                let settled = false;
+                const finish = (cb: () => void) => {
+                    if (settled) return;
+                    settled = true;
                     clearTimeout(timer);
+                    if (worker) {
+                        worker.onmessage = null;
+                        worker.onerror = dropIdleWorker;
+                        worker.onmessageerror = dropIdleWorker;
+                    }
+                    cb();
+                };
+                const stop = () => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    dropIdleWorker();
                     fail(new WorkerFailure('兼容线程未能完成检查，请重试'));
                 };
                 const timer = setTimeout(stop, 30000);
@@ -173,15 +196,22 @@
                     );
                     worker.onmessageerror = worker.onerror = stop;
                     worker.onmessage = ({ data }: MessageEvent<unknown>) => {
+                        if (settled) return;
                         clearTimeout(timer);
                         if (!data || typeof data !== 'object' || !('ok' in data)) return stop();
-                        if (data.ok === false && 'error' in data && typeof data.error === 'string')
-                            return fail(Error(data.error));
+                        if (data.ok === false && 'error' in data && typeof data.error === 'string') {
+                            const msg = data.error;
+                            return finish(() => fail(Error(msg)));
+                        }
                         if (data.ok !== true || !('value' in data)) return stop();
                         const value = data.value;
                         if (task.kind === 'capture') {
-                            if (captureReply(value, task)) return ok(value);
-                        } else if (value instanceof Uint8Array && value.length <= limit) return ok(value);
+                            if (captureReply(value, task)) {
+                                return finish(() => ok(value));
+                            }
+                        } else if (value instanceof Uint8Array && value.length <= limit) {
+                            return finish(() => ok(value));
+                        }
                         stop();
                     };
                     worker.postMessage(task);
@@ -428,15 +458,25 @@
         await Promise.all([scan(), scan()]);
         const nativePages = catalog.nativePages ?? [];
         if (android && !nativePages.length) throw Error('原生页面目录已过期，请更新应用');
+        const isNativePage = (path: string) => android && nativePages.includes(path);
+        // 仅并行读取启用的原版入口（至多七个上下文）。大体积替换文件仍逐份解码、校验和暂存。
+        const paths = new Set(plan.entries.map((e) => catalog.entries[e.context].path));
+        const originals = new Map<string, Blob>();
+        await Promise.all(
+            [...paths].map(async (path) => {
+                if (table.has(path)) return;
+                const response = await load((isNativePage(path) ? '__mods/base/' : '') + path);
+                originals.set(path, await response.blob());
+            })
+        );
         async function wrap(path: string, context?: string, offset = 0) {
             const row = table.get(path);
             const html = path.endsWith('.html');
             const entries = plan.entries.filter((e) => e.context === context);
-            const native = android && nativePages.includes(path);
+            const native = isNativePage(path);
             if (!entries.length && !(row && (native || context === 'world'))) return;
-            const src = row
-                ? await checked(row.digest)
-                : await (await load((native ? '__mods/base/' : '') + path)).blob();
+            const src = row ? await checked(row.digest) : originals.get(path);
+            if (!src) throw Error('缺少发布资源 ' + path);
             const bytes = new Uint8Array(await src.arrayBuffer());
             if (!row && (await M.digest(bytes)) !== catalog.files[path].sha256)
                 throw Error('入口已更新，请刷新 ' + path);
@@ -628,6 +668,7 @@
                         },
                         (e) => {
                             state = String(e);
+                            monitor(3000, state);
                         }
                     );
                     return true;
@@ -714,7 +755,7 @@
         });
     }
     let busy = false;
-    async function start(items: unknown[], revision: number, expected?: Binding, worldHash = '') {
+    async function start(items: unknown[], revision: number, expected?: Binding, worldHash = '', cancelMessage = '已保存，未启动') {
         if (busy) throw Error('正在准备组合，请稍候');
         if (mounted) throw Error('请先返回原版再切换组合');
         if (!globalThis.crypto?.randomUUID)
@@ -740,7 +781,7 @@
             if (expected && p.codeKey !== expected.codeKey)
                 throw Error('模组包和顺序相同，但当前游戏生成的组合与原组合不一致，请使用保存世界时的游戏构建和模组组合。');
             const receipt = await prepare(p, job);
-            if (!(await confirmLaunch(receipt, p.plan))) throw Error('已保存，未启动');
+            if (!(await confirmLaunch(receipt, p.plan))) throw Error(cancelMessage);
             const publish = () => L.publish(receipt, revision, job);
             if (android) {
                 await transfer(receipt, worldHash, publish, p.plan.entries);
@@ -761,7 +802,7 @@
         binding.packages.forEach((ref, i) => {
             if (!items[i]) throw Error('缺少 ' + ref.id + '@' + ref.version + ' ' + ref.content);
         });
-        return start(items, revision, binding, worldHash);
+        return start(items, revision, binding, worldHash, '已取消启动代码组合');
     }
     Object.assign(G, { ModLaunch: Object.freeze({ preview, start, restore, collectUndo, verifyUndo }) });
 })(globalThis);

@@ -131,8 +131,8 @@
         // 机会节点：发源地、海岸登陆点、河流汇口、山口、资源点
         const anchors: any = [];
         {
-            const occ: any = [];
-            const add = (c: any, kind: any, s: any) => { anchors.push({ cell: c, kind, score: s }); occ.push(c); };
+            const occ: number[] = [];
+            const add = (c: number, kind: string, s: number) => { anchors.push({ cell: c, kind, score: s }); occ.push(c); };
             civSeeds.forEach((s: any) => { if (s.primary)
                 add(s.cell, 'hearth', s.strength); });
             const count = Math.max(4, Math.min(96, 2 * civSeeds.filter((s: any) => s.primary).length)), spacing = Math.max(3, Math.min(WSoc, HSoc) / 36);
@@ -173,6 +173,13 @@
                 maxima[i] = m ? 1 : 0;
             }
             sel('resource', maxima, pot, count);
+            if (geoSitesSoc) {
+                const taken = new Set(occ);
+                for (const [i, flow] of geoSitesSoc.springSupply) {
+                    if (taken.has(i) || Pr[i] >= 350 || !domain[i]) continue;
+                    add(i, 'spring', flow);
+                }
+            }
         }
         // Before cities exist, accessibility comes from natural gateways and confluences.
         const gateways = new Uint8Array(N);
@@ -200,7 +207,11 @@
                 const pull = density[i] / (density[i] + Math.max(0.01, meanDensity));
                 const marsh = wetStress[i] / 255 * (1 - smoothstep(0.01, 0.055, slopeN[i]));
                 const upkeep = 0.65 * woodland[i] / 255 + 0.70 * marsh + 0.45 * (1 - pull);
-                roadFr[i] = Math.max(0.72, 1 + upkeep - 0.60 * pull + 12 * clampSoc(h - 0.25, 0, 0.75) + 60 * Math.pow(clampSoc(h - 0.42, 0, 0.58), 2) + 76 * slopeN[i] * 0.45 + 30 * clampSoc(h - broad[i], 0, 1) + 1.6 * (1 - pot[i]) - 0.48 * riverCorr[i] - 0.42 * clampSoc(order[i] / 3, 0, 1)) * siting.roads[i];
+                const dryDesert = (kop[i] === 3 || kop[i] === 4) && order[i] === 0 && Pr[i] < 160 && !(geoSitesSoc && geoSitesSoc.springSupply.has(i));
+                const desertPen = dryDesert ? 4.8 * (1 - clampSoc(Pr[i] / 160, 0, 1)) : 0;
+                const coldPen = T[i] < -8 ? 2.8 * clampSoc((-8 - T[i]) / 14, 0, 1) : 0;
+                roadFr[i] = Math.max(0.72, 1 + upkeep + desertPen + coldPen - 0.60 * pull + 12 * clampSoc(h - 0.25, 0, 0.75) + 60 * Math.pow(clampSoc(h - 0.42, 0, 0.58), 2) + 76 * slopeN[i] * 0.45 + 30 * clampSoc(h - broad[i], 0, 1) + 1.6 * (1 - pot[i]) - 0.48 * riverCorr[i] - 0.42 * clampSoc(order[i] / 3, 0, 1)) * siting.roads[i];
+                if (geoSitesSoc && Pr[i] < 350 && geoSitesSoc.springSupply.has(i)) roadFr[i] *= .62;
             }
         }
         if (theme !== 'religion')

@@ -3,7 +3,7 @@
 (function (G: any) {
     'use strict';
     const RTYPE: any = { monotheist: '一神天启', dualist: '光暗二元', polytheist: '多神信仰', dharmic: '轮回觉悟', ancestral: '祖灵礼教', shamanic: '萨满万灵', philosophy: '哲学教化' };
-    const KIND: any = { root: '宗教', branch: '教派', heresy: '异端' };
+    const KIND: Record<string, string> = { root: '宗教', branch: '教派', heresy: '异端' };
     const FAITH_EVENTS = new Set(['religion', 'schism', 'theocracy', 'heresy', 'heresyEnd', 'faithEnd', 'heresyRevive', 'heresyMajor', 'seeMove', 'seeReturn', 'seeVacant', 'headTransfer', 'investiture', 'holyWarStart', 'holyWarWon', 'holyWarFail', 'holyWarConquest']);
     const HR = () => G.HumanRules;
     const docLabel = (id: any) => (HR().DOCTRINES.find((d: any) => d.id === id) || {}).label || id;
@@ -47,7 +47,7 @@
         }
         return { regs, share: tot > 0 ? mine / tot : 0, byFaith };
     }
-    function stateRel(X: any, p: any, y: any) { const q = X.H.polities[p]; if (q.theo !== undefined && q.theo !== null && y >= q.theo && q.theoRel >= 0)
+    function stateRel(X: any, p: any, y: any) { const q = X.H.polities[p]; if (!q) return -1; if (q.theo !== undefined && q.theo !== null && y >= q.theo && q.theoRel >= 0)
         return q.theoRel; const c = X.capAt(p, y); return c ? X.faithAt(c[2], y) : -1; }
     // 教区：按教会制度分层
     function dioceses(X: any, F: any, f: any, regs: any, y: any, see: any) {
@@ -177,7 +177,7 @@
         <div><dt>创立</dt><dd>${X.dateLabel(F.founded)}${origin >= 0 ? ' · ' + esc(X.cityName(origin, F.founded)) : ''}</dd></div>
         ${F.holy && F.kind === 'root' ? `<div><dt>圣地</dt><dd>${esc(F.holy)}${origin >= 0 ? `（${esc(X.cityName(origin, y))}）` : ''}${F.relic ? ' · 圣物 ' + esc(F.relic) : ''}</dd></div>` : ''}
         ${d && d.head !== 'none' ? `<div><dt>信仰领袖</dt><dd>${CH ? (head && born && !gone ? `${esc(CH.headTitle)} <b>${esc(head.name)}</b>${head.polity !== undefined ? ' · ' + plink(head.polity) + '君主兼任' : ''} <button class="tf-life-btn tl-plife-now" data-plife="${CH.heads.indexOf(head)}">生平</button>` : `${esc(CH.headTitle)}之位虚悬`) : '—'}</dd></div>` : d ? `<div><dt>信仰领袖</dt><dd>无（${esc(optLabel('structure', d.structure))}）</dd></div>` : ''}
-        ${see && see.seat > 0 && d.head === 'spiritual' ? `<div><dt>宗座所在</dt><dd>${esc(see.city || '—')}${see.exile ? ' <small class="mute">流亡中</small>' : ''}</dd></div>` : ''}
+        ${see && see.seat > 0 && d?.head === 'spiritual' ? `<div><dt>宗座所在</dt><dd>${esc(see.city || '—')}${see.exile ? ' <small class="mute">流亡中</small>' : ''}</dd></div>` : ''}
         ${born && !gone ? `<div><dt>奉为国教</dt><dd>${faithful.length ? faithful.slice(0, 6).map(([c, n]) => plink(c, n)).join('、') + (faithful.length > 6 ? ` 等 ${faithful.length} 国` : '') : '<span class="mute">没有国家奉为国教</span>'}</dd></div>` : ''}</dl>
       ${CH ? '<div class="tf-life tl-pontiff-life" id="tlPontiffLife" hidden></div>' : ''}
       <h4 class="tl-sub">教义<small>${d ? (F.diff && F.diff.length ? `改写 ${F.diff.length} 处` : '9 类') : '旧规则'}</small></h4>${docHtml}<div class="tchips tl-rel-tenets">${tenets}</div>

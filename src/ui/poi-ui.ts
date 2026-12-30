@@ -32,10 +32,19 @@ interface PoiUiScope {
         if (escBound) return;
         escBound = true;
         document.addEventListener('keydown', e => {
-            if (e.key !== 'Escape' || document.querySelector('.name-editor')) return;
+            if (e.defaultPrevented || e.isComposing || e.key !== 'Escape' || document.querySelector('.name-editor')) return;
             const wl = document.getElementById('wonderListsModal');
-            if (wl && !wl.hidden) { wl.hidden = true; return; }
-            if (cardEl && !cardEl.hidden) closeCard();
+            if (wl && !wl.hidden) {
+                wl.hidden = true;
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                return;
+            }
+            if (cardEl && !cardEl.hidden) {
+                closeCard();
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            }
         });
     }
 
@@ -52,6 +61,12 @@ interface PoiUiScope {
 
     function closeCard() {
         if (cardEl) cardEl.hidden = true;
+    }
+
+    function closeAll() {
+        closeCard();
+        const wl = document.getElementById('wonderListsModal');
+        if (wl) wl.hidden = true;
     }
 
     function pinToMap(app: any, title: any, sub: any, gx: any, gy: any) {
@@ -122,7 +137,7 @@ interface PoiUiScope {
     }
     function openWork(app: any, work: any, activeSeg: any) {
         if (!work || !app || !app.data) return;
-        const allSegs=work.segs;
+        const allSegs = Array.isArray(work.segs) ? work.segs : [];
         const segIdx=Math.max(0,activeSeg ? allSegs.findIndex((s: any)=>s===activeSeg || activeSeg.id!=null && activeSeg.id===s.id) : allSegs.findIndex((s: any)=>!s.supersededBy));
         if (G.City.inspect({kind:'work',id:work.id,segIndex:segIdx})) return;
         const el=ensureCard(), DW=G.DataWorks;
@@ -131,7 +146,8 @@ interface PoiUiScope {
         const links=cityLinks(app,seg0?.cities,'关联城镇');
         const segHtml = allSegs.map((s: any, idx: any) => {
             const on = idx === segIdx ? ' class="active"' : '';
-            const supTag = (s.magic ? ' · ' + DW.MAGIC[s.magic].name : '') + (s.supersededBy ? ' · 已升格' : '');
+            const magicName = s.magic && DW?.MAGIC?.[s.magic]?.name ? DW.MAGIC[s.magic].name : '';
+            const supTag = (magicName ? ' · ' + magicName : '') + (s.supersededBy ? ' · 已升格' : '');
             return `<li${on} data-open-seg="${idx}" style="cursor:pointer" title="点击打开该段微观测绘实景"><b>${esc(G.HistoryDate.shortLabel(s.start))}</b>${esc(s.builder?.country || '古国')}（第 ${idx + 1} 段 · ${esc(s.siteLost ? '原址已失效' : STATE_LABEL[s.now] || s.now)}${supTag}）</li>`;
         }).join('');
         const viewBtnLabel = work.geom === 'line' && allSegs.length > 1 ? '查看该段实景' : '查看实景';
@@ -189,7 +205,7 @@ interface PoiUiScope {
         if (!G.DataWorks.strength(state)) return ['工程效用已停用'];
         const labels = [];
         if (state === 'decay') labels.push('失修，保留 45% 效用');
-        const percent = (v: any) => Math.round(v * 1000) / 10 + '%';
+        const percent = (v: number) => Math.round(v * 1000) / 10 + '%';
         for (const [key, label] of [['carry','人口承载 +'], ['flood','洪灾损失 −'], ['drought','旱灾损失 −'],
             ['border','边防阻力 +'], ['coast','海防守护 +']]) {
             if (effect[key] > 0) labels.push(label + percent(effect[key]));
@@ -252,7 +268,8 @@ interface PoiUiScope {
             ['声望', `${prestige} / 100`]
         ];
         if (magic) {
-            facts.push(['主导风系', magic.schools[m.wind].name]);
+            const windName = magic.schools?.[m.wind]?.name;
+            if (windName) facts.push(['主导风系', windName]);
             if (nat.proto==='magic-frost' && Number.isFinite(m.priorTemperature)) {
                 facts.push(['成冰前年均温',m.priorTemperature.toFixed(1)+' °C']);
                 facts.push(['霜风寒源',m.coldSource+' / 100']);
@@ -260,8 +277,8 @@ interface PoiUiScope {
             if (m.spanKm) facts.push([nat.proto==='magic-worldtree'?'冠幅':'地貌跨度', '约 '+m.spanKm.toLocaleString('zh-CN')+' km']);
             if (m.areaKm2 > 0) facts.push(['覆盖范围', `约 ${m.areaKm2.toLocaleString('zh-CN')} km²`]);
             if (m.node != null) {
-                const node = magic.nodes[m.node];
-                facts.push(['魔力节点', `${node.name} · ${node.degree} 条灵脉`]);
+                const node = magic.nodes?.[m.node];
+                if (node) facts.push(['魔力节点', `${node.name} · ${node.degree} 条灵脉`]);
             }
         }
         if ((m.drop > 0 || magic) && m.elev > 0) {
@@ -282,12 +299,12 @@ interface PoiUiScope {
     function openNatural(app: any, nat: any) {
         if (!nat || !app || !app.data || G.City.inspect({kind:'natural',id:nat.id})) return;
         const d = app.data, el = ensureCard();
-        const primaryPort = nat.metrics.ancient && nat.cities?.find((i: any)=>d.cities[i]?.ancientPort);
+        const primaryPort = nat.metrics?.ancient && nat.cities?.find((i: any)=>d.cities[i]?.ancientPort);
         const port = Number.isInteger(primaryPort) ? d.cities[primaryPort] : null;
-        const links = port ? cityLinks(app,nat.cities.filter((i: any)=>i!==primaryPort),'附近城镇') : naturalLinks(app, nat);
+        const links = port ? cityLinks(app,(nat.cities || []).filter((i: any)=>i!==primaryPort),'附近城镇') : naturalLinks(app, nat);
         const {cat,proto,metricLabel,metricVal,facts,prose,magic}=naturalProfile(app,nat);
         const dispName=app.nameOf('natural:'+nat.id,nat.name);
-        const m=nat.metrics, canViewSite=proto.hasSiteView;
+        const m=nat.metrics || {}, canViewSite=proto.hasSiteView;
 
         el.innerHTML = `
             <header class="poi-head">
@@ -319,7 +336,7 @@ interface PoiUiScope {
                 G.City.openNaturalSite(nat);
             };
         }
-        el.querySelector('#poiLocate').onclick = () => app.map.flyTo(nat.x, nat.y, m.ancient ? Math.min(8.5,.18*d.W/m.radius) : 8.5);
+        el.querySelector('#poiLocate').onclick = () => app.map.flyTo(nat.x, nat.y, m.ancient && m.radius > 0 ? Math.min(8.5, .18 * d.W / m.radius) : 8.5);
         el.querySelector('#poiPin').onclick = () => pinToMap(app, dispName, proto.name, nat.x, nat.y);
     }
 
@@ -455,5 +472,5 @@ interface PoiUiScope {
         return h;
     }
 
-    G.PoiUI = { workProfile, naturalProfile, pinToMap, cityLinks, naturalLinks, workEffects, openWonder, openWork, openNatural, openWonderLists, closeCard, renderLegendHtml, buildTimelineBar, STATE_LABEL, STATE_COLOR };
+    G.PoiUI = { workProfile, naturalProfile, pinToMap, cityLinks, naturalLinks, workEffects, openWonder, openWork, openNatural, openWonderLists, closeCard, closeAll, renderLegendHtml, buildTimelineBar, STATE_LABEL, STATE_COLOR };
 })(window as unknown as PoiUiScope);

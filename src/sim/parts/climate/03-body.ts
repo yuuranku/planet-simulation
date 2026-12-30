@@ -18,7 +18,7 @@
             if (!precip_prepare(cW, cH))
                 return false;
             // 旧 wasm 没有 51/52 槽位（返回 0）时立刻解绑并走 JS 兜底，避免先白拷贝 48 张表或往地址 0 写入。
-            if (!precip_buffer(51) || !precip_buffer(52)) {
+            if (!(precip_buffer(51) >>> 0) || !(precip_buffer(52) >>> 0)) {
                 bindPrecipFallback();
                 return false;
             }
@@ -52,56 +52,56 @@
                 dirs[2 * d + 1] = transient.dirs[d][1];
             }
             const buf = () => memory.buffer;
-            new Float32Array(buf(), precip_buffer(3), n).set(rain);
-            new Float32Array(buf(), precip_buffer(4), n).set(background);
-            new Float32Array(buf(), precip_buffer(5), n).set(coastalAnomaly);
-            new Float32Array(buf(), precip_buffer(6), n).set(seaBreeze);
-            new Float32Array(buf(), precip_buffer(7), n).set(windSea);
-            new Float32Array(buf(), precip_buffer(8), n).set(T);
-            new Float32Array(buf(), precip_buffer(9), n).set(Pp);
-            new Float32Array(buf(), precip_buffer(10), n).set(u);
-            new Float32Array(buf(), precip_buffer(11), n).set(v);
-            new Float32Array(buf(), precip_buffer(12), n).set(contin);
-            new Float32Array(buf(), precip_buffer(13), n).set(distLand);
-            new Float32Array(buf(), precip_buffer(14), n).set(distOcean);
-            new Float32Array(buf(), precip_buffer(15), n).set(eC);
-            new Float32Array(buf(), precip_buffer(16), n).set(regionalLand);
-            new Float32Array(buf(), precip_buffer(17), n).set(fetchEastSea);
-            new Float32Array(buf(), precip_buffer(18), n).set(fetchWestSea);
-            new Float32Array(buf(), precip_buffer(19), n).set(fetchEquatorSea);
-            new Float32Array(buf(), precip_buffer(20), n).set(fetchEastLee);
-            new Float32Array(buf(), precip_buffer(21), n).set(fetchWestLee);
+            new Float32Array(buf(), (precip_buffer(3) >>> 0), n).set(rain);
+            new Float32Array(buf(), (precip_buffer(4) >>> 0), n).set(background);
+            new Float32Array(buf(), (precip_buffer(5) >>> 0), n).set(coastalAnomaly);
+            new Float32Array(buf(), (precip_buffer(6) >>> 0), n).set(seaBreeze);
+            new Float32Array(buf(), (precip_buffer(7) >>> 0), n).set(windSea);
+            new Float32Array(buf(), (precip_buffer(8) >>> 0), n).set(T);
+            new Float32Array(buf(), (precip_buffer(9) >>> 0), n).set(Pp);
+            new Float32Array(buf(), (precip_buffer(10) >>> 0), n).set(u);
+            new Float32Array(buf(), (precip_buffer(11) >>> 0), n).set(v);
+            new Float32Array(buf(), (precip_buffer(12) >>> 0), n).set(contin);
+            new Float32Array(buf(), (precip_buffer(13) >>> 0), n).set(distLand);
+            new Float32Array(buf(), (precip_buffer(14) >>> 0), n).set(distOcean);
+            new Float32Array(buf(), (precip_buffer(15) >>> 0), n).set(eC);
+            new Float32Array(buf(), (precip_buffer(16) >>> 0), n).set(regionalLand);
+            new Float32Array(buf(), (precip_buffer(17) >>> 0), n).set(fetchEastSea);
+            new Float32Array(buf(), (precip_buffer(18) >>> 0), n).set(fetchWestSea);
+            new Float32Array(buf(), (precip_buffer(19) >>> 0), n).set(fetchEquatorSea);
+            new Float32Array(buf(), (precip_buffer(20) >>> 0), n).set(fetchEastLee);
+            new Float32Array(buf(), (precip_buffer(21) >>> 0), n).set(fetchWestLee);
             for (let k = 0; k < 7; k++)
-                new Float32Array(buf(), precip_buffer(22 + k), n).set(influence[k]);
+                new Float32Array(buf(), (precip_buffer(22 + k) >>> 0), n).set(influence[k]);
             for (let d = 0; d < 8; d++)
-                new Float32Array(buf(), precip_buffer(29 + d), n).set(transient.fields[d]);
-            new Uint8Array(buf(), precip_buffer(37), n).set(isLand);
-            new Int32Array(buf(), precip_buffer(38), n).set(coastLand);
-            new Float32Array(buf(), precip_buffer(39), cH).set(latArr);
-            new Float32Array(buf(), precip_buffer(40), cW).set(itczArr);
-            new Float32Array(buf(), precip_buffer(41), cH).set(itczMix);
-            new Float64Array(buf(), precip_buffer(42), cH * 4).set(bands);
-            new Float64Array(buf(), precip_buffer(43), n).set(ridge);
-            new Float64Array(buf(), precip_buffer(44), 32).set(RAIN_NORMAL);
-            new Float64Array(buf(), precip_buffer(45), 20).set(MOISTURE_PATH);
-            new Float64Array(buf(), precip_buffer(46), 16).set(dirs);
-            new Float64Array(buf(), precip_buffer(47), cH).set(summerRow);
-            new Float64Array(buf(), precip_buffer(48), cH).set(winterRow);
-            new Float64Array(buf(), precip_buffer(49), cH).set(springRow);
-            new Float64Array(buf(), precip_buffer(50), cH).set(warmRow);
-            new Float64Array(buf(), precip_buffer(51), cH).set(normalWarmRow);
-            new Float64Array(buf(), precip_buffer(52), cH).set(normalSpringRow);
+                new Float32Array(buf(), (precip_buffer(29 + d) >>> 0), n).set(transient.fields[d]);
+            new Uint8Array(buf(), (precip_buffer(37) >>> 0), n).set(isLand);
+            new Int32Array(buf(), (precip_buffer(38) >>> 0), n).set(coastLand);
+            new Float32Array(buf(), (precip_buffer(39) >>> 0), cH).set(latArr);
+            new Float32Array(buf(), (precip_buffer(40) >>> 0), cW).set(itczArr);
+            new Float32Array(buf(), (precip_buffer(41) >>> 0), cH).set(itczMix);
+            new Float64Array(buf(), (precip_buffer(42) >>> 0), cH * 4).set(bands);
+            new Float64Array(buf(), (precip_buffer(43) >>> 0), n).set(ridge);
+            new Float64Array(buf(), (precip_buffer(44) >>> 0), 32).set(RAIN_NORMAL);
+            new Float64Array(buf(), (precip_buffer(45) >>> 0), 20).set(MOISTURE_PATH);
+            new Float64Array(buf(), (precip_buffer(46) >>> 0), 16).set(dirs);
+            new Float64Array(buf(), (precip_buffer(47) >>> 0), cH).set(summerRow);
+            new Float64Array(buf(), (precip_buffer(48) >>> 0), cH).set(winterRow);
+            new Float64Array(buf(), (precip_buffer(49) >>> 0), cH).set(springRow);
+            new Float64Array(buf(), (precip_buffer(50) >>> 0), cH).set(warmRow);
+            new Float64Array(buf(), (precip_buffer(51) >>> 0), cH).set(normalWarmRow);
+            new Float64Array(buf(), (precip_buffer(52) >>> 0), cH).set(normalSpringRow);
             precip_run(hE, fE, cellKm, moisture, vapourGain, extraMoisture, itczBase);
-            pr.set(new Float32Array(buf(), precip_buffer(0), n));
-            passing.set(new Float32Array(buf(), precip_buffer(1), n));
-            weightsByCell.set(new Float32Array(buf(), precip_buffer(2), n));
+            pr.set(new Float32Array(buf(), (precip_buffer(0) >>> 0), n));
+            passing.set(new Float32Array(buf(), (precip_buffer(1) >>> 0), n));
+            weightsByCell.set(new Float32Array(buf(), (precip_buffer(2) >>> 0), n));
             return true;
         } catch (e) {
             poisonWasmCl(kernel, () => { if (precipKernel === kernel) bindPrecipFallback(); });
             return false;
         }
     }
-    function simulate(P: any, cfg: any, progress: any) {
+    function simulate(P: any, cfg: any, progress: (stage: string, fraction: number) => void) {
         const { cW, cH, C } = P;
         const N = cW * cH, f = P.W / cW;
         const cellKm = 2 * Math.PI * cfg.radius / cW;
@@ -183,10 +183,13 @@
         const influence = circulationContext(C, regionalLand, eC, cellKm, retro);
         const coastLand = nearestCoastLand(C, isLand, distLand, cellKm);
         const fetch = marineExposure(C, isLand, eC, cellKm, retro);
-        // 问卷中 1.0× 到 1.2× 的额外水汽延长天气系统的输送距离。
-        // 仍沿八个方向追溯实际海面，途中最高山脊削弱背风侧的补给。
+        // 同一组海面回溯同时供过境天气和季风通道使用。暖湿世界的输送尺度上限仍为 4800 km。
         const extraMoisture = Math.max(0, Math.min(1, (cfg.moisture - 1) / 0.2));
-        const transient = transientFetch(C, landC, eC, cellKm, 2400 * (1 + extraMoisture));
+        const oceanRain: Float32Array[] | null = cfg.climateV >= 9 ? [] : null;
+        // 小行星按环流带的地理尺度截断，衰减距离至多跨 45° 大圆弧。
+        const marineLimit = oceanRain ? Math.PI * cfg.radius / 4 : Infinity;
+        const reachKm = oceanRain ? Math.min(marineLimit, 3800 + 1000 * extraMoisture) : 2400 * (1 + extraMoisture);
+        const transient = transientFetch(C, landC, eC, cellKm, reachKm);
         const warming = Math.max(0, cfg.tempBias + 80 * (S0 / EARTH_FLUX - 1));
         // 暖空气能携带更多水汽，只放大海洋输送项，增益不超过一倍。
         const vapourGain = 1 + Math.min(1, 0.07 * warming);
@@ -245,7 +248,7 @@
         const itczN = G.Noise.simplex2(cfg.seed + 707);
         // 逐经度的赤道辐合带：跟随热赤道（夏季大陆把它拉向高纬 → 季风），沿经度平滑并带轻微摆动，
         // 不再是一条按纬度画死的直线（否则雨林带、沙漠边缘、风带都会被横向切成直线）。
-        function itczOf(T: any, s: number) {
+        function itczOf(T: Float32Array, s: number) {
             const base = 0.45 * decl[s], lim = Math.abs(decl[s]) * 1.05 + 4, out = new Float32Array(cW);
             if (itczCore(out, T, isLand, C.cosLat, C.lat, base, cW, cH))
                 return itczTailJs(out, s, base, lim, itczN, seasonalNoise, cW);
@@ -284,6 +287,48 @@
         }
         const correctWind = G.SeasonalNormals.windCorrection(P, cfg, isLand, eC, cellKm, hE, distOcean, distLand,
             coastX, coastY, coastReach, coastalAnomaly, fetch, curU, curV, blurSim);
+        // 季均环流订正依赖典型的东西岸分布。保留真实风场输送的雨量证据，
+        // 并估计八向平均容易漏掉的单条海风通道。两者描述同一水源，不能相加。
+        function marineRain(
+            rain: Float32Array, windSea: Float32Array, u: Float32Array, v: Float32Array,
+            temperature: Float32Array, pressure: Float32Array, itcz: ArrayLike<number> & { base: number }
+        ): Float32Array {
+            // 本季平流已经结束，复用其雨量缓冲区。海格清零以免海上暴雨扩散进沿海。
+            for (let y = 0; y < cH; y++) {
+                for (let x = 0; x < cW; x++) {
+                    const i = y * cW + x;
+                    if (!isLand[i]) {
+                        rain[i] = 0;
+                        continue;
+                    }
+                    const speed = Math.hypot(u[i], v[i]);
+                    let access = windSea[i] * Math.min(1, speed / 2), mean = 0;
+                    // 季均风较弱时允许天气系统偏转约 3 m/s。每条路径已按沿途最高山脊衰减。
+                    for (let d = 0; d < transient.dirs.length; d++) {
+                        const [dx, dy] = transient.dirs[d];
+                        const projection = (v[i] * dy - u[i] * dx) / (dx && dy ? Math.SQRT2 : 1);
+                        const sea = transient.fields[d][i];
+                        mean += sea / transient.dirs.length;
+                        access = Math.max(access, sea * Math.max(0, 3 + projection) / (3 + speed));
+                    }
+                    // 多面临海的地区已有过境天气补给。仅保留突出于周围的上风向通道，
+                    // 海面覆盖越广，留给这项修正的权重越低。
+                    const corridor = Math.pow(Math.max(0, access - mean), 0.7) * (1 - mean) ** 5;
+                    const latitude = C.lat[y] - (itcz.base + itcz[x] * itczMix[y]);
+                    const convection = Math.exp(-((latitude / 16) ** 2));
+                    const warm = smoothstepSim(-5, 19, temperature[i] - 0.0065 * Math.max(0, eC[i]));
+                    const current = Math.max(0.3, Math.min(1, 1 + coastalAnomaly[i] * 0.3));
+                    const lift = 1 - 0.8 * smoothstepSim(1011, 1023, pressure[i]);
+                    // 同时考虑赤道辐合带和中纬度锋面，后者的位置随自转周期移动。
+                    const front = Math.exp(-(((Math.abs(latitude) - (hE + fE) / 2) / 16) ** 2));
+                    const frontal = (350 + 620 * convection + 690 * front) * corridor * warm * current * lift;
+                    // 与 precipFinal 的陆地通量同单位（毫米/季），限制短时强降水对季节常值的影响。
+                    const advected = Math.min(100, rain[i] * 12400 * warm * (0.5 + 0.5 * access));
+                    rain[i] = cfg.moisture * Math.max(advected, frontal);
+                }
+            }
+            return blurSim(rain, cW, cH, 1, 1);
+        }
         let adv = null;
         for (let s = 0; s < 4; s++) {
             progress('四季气候 · ' + SEASONSSim[s], 0.55 + s * 0.05);
@@ -322,12 +367,12 @@
             if (!windFields(u, v, seaBreeze, Pp, rowPressure, C.lat, C.cosLat, regionalLand, fetch.equator.sea, fetch.equatorDeep.sea, coastX, coastY, itczX, itczX.base, itczMix, decl[s], decl[prev[s]], cellKm, hE, fE, retro, cW, cH))
                 windFieldsJs(u, v, seaBreeze, Pp, rowPressure, C.lat, C.cosLat, regionalLand, fetch.equator.sea, fetch.equatorDeep.sea, coastX, coastY, itczX, itczX.base, itczMix, decl[s], decl[prev[s]], cellKm, hE, fE, retro, cW, cH);
             correctWind(s, decl[s], u, v, seaBreeze);
-            const windSea = windMarine(C, isLand, eC, cellKm, u, v, 3000);
+            const windSea = windMarine(C, isLand, eC, cellKm, u, v, Math.min(marineLimit, 3000));
             U.push(u);
             V.push(v);
             // 降水：半拉格朗日水汽输送
             const M = new Float32Array(N), Mn = new Float32Array(N), rain = new Float32Array(N);
-            const itczWidth = Float32Array.from({ length: cW }, (_: any, x: number) => 7 + 1.5 * itczN(x / cW * 7, 70 + phase));
+            const itczWidth = Float32Array.from({ length: cW }, (_, x) => 7 + 1.5 * itczN(x / cW * 7, 70 + phase));
             const evap = new Float32Array(N), rateB = new Float32Array(N), background = new Float32Array(N);
             if (!precipEvap(M, evap, rateB, background, T, u, v, Pp, anomaly, isLand, lakeCover, distOcean, eC, C.lat, itczX, itczX.base, itczMix, itczWidth, itczN, phase, hE, fE, cW, cH))
                 precipEvapJs(M, evap, rateB, background, T, u, v, Pp, anomaly, isLand, lakeCover, distOcean, eC, C.lat, itczX, itczX.base, itczMix, itczWidth, itczN, phase, hE, fE, cW, cH);
@@ -347,6 +392,7 @@
             const pr = new Float32Array(N), passing = new Float32Array(N), weightsByCell = new Float32Array(N);
             if (!precipFinal(pr, passing, weightsByCell, s, rain, background, isLand, coastLand, distLand, distOcean, eC, regionalLand, coastalAnomaly, seaBreeze, windSea, T, Pp, u, v, contin, fetch.east.sea, fetch.west.sea, fetch.equator.sea, fetch.east.lee, fetch.west.lee, influence, transient, C.lat, itczX, itczX.base, itczMix, normalBands, decl[s], tilt, cellKm, cfg.moisture, vapourGain, extraMoisture, hE, fE, cW, cH))
                 precipFinalJs(pr, passing, weightsByCell, (y: number, i: number, base: number) => normalAdjustment(y, i, s, base, RAIN_NORMAL), s, rain, background, isLand, coastLand, distLand, distOcean, eC, regionalLand, coastalAnomaly, seaBreeze, windSea, T, Pp, u, v, contin, fetch.east.sea, fetch.west.sea, fetch.equator.sea, fetch.east.lee, fetch.west.lee, influence, transient, C.lat, itczX, itczX.base, itczMix, normalBands, decl[s], tilt, cellKm, cfg.moisture, vapourGain, extraMoisture, hE, fE, cW, cH);
+            if (oceanRain) oceanRain.push(marineRain(rain, windSea, u, v, T, Pp, itczX));
             const precip = blurSim(pr, cW, cH, 1, 1);
             // Roundoff in the moving sum can leave a trace of negative rain in dry cells.
             for (let i = 0; i < precip.length; i++)
@@ -357,6 +403,12 @@
             frontWeight.push(blurSim(weightsByCell, cW, cH, 1, 1));
         }
         G.SeasonalNormals.adjust(C, landC, eC, cellKm, hE, cfg, T0, T0ann, Ps, U, V, distOcean, coastalAnomaly, blurSim);
+        // 在气候常值订正后只补缺口，随后统一计算蒸散回收、水文和柯本分类。
+        if (oceanRain) {
+            for (let s = 0; s < oceanRain.length; s++)
+                for (let i = 0; i < N; i++)
+                    if (isLand[i] && oceanRain[s][i] > Ps[s][i]) Ps[s][i] = oceanRain[s][i];
+        }
         seasonalWater(T0, Ps, landC, eC, fronts, frontWeight);
         const monsoon = seasonalOnshore(C, landC, U, V, cellKm);
         return { cW, cH, f, cellKm, T0, T0ann, Ps, U, V, Pr, isLand, distOcean, distLand, anomaly, coastalAnomaly, curU, curV, monsoon, decl, hE, fE };

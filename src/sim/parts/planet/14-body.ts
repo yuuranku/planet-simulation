@@ -99,8 +99,17 @@ declare const procedural: any;
                 const { memory, erode_prepare, erode_buffer, erode_seed, erode_run, erode_finish, erode_rng_state } = kernel;
                 if (erode_prepare(W, H, rnd.getState() >>> 0)) {
                     const n = W * H;
-                    new Float32Array(memory.buffer, erode_buffer(0), n).set(elev);
-                    const lk = new Uint8Array(memory.buffer, erode_buffer(1), n);
+                    const dstElev = new Float32Array(memory.buffer, erode_buffer(0) >>> 0, n);
+                    let hasNonFinite = false;
+                    for (let i = 0; i < n; i++) {
+                        if (!Number.isFinite(elev[i])) { hasNonFinite = true; break; }
+                    }
+                    if (hasNonFinite) {
+                        for (let i = 0; i < n; i++) dstElev[i] = Number.isFinite(elev[i]) ? elev[i] : 0;
+                    } else {
+                        dstElev.set(elev);
+                    }
+                    const lk = new Uint8Array(memory.buffer, erode_buffer(1) >>> 0, n);
                     if (locked)
                         lk.set(locked);
                     else
@@ -115,7 +124,7 @@ declare const procedural: any;
                         erode_run(Math.min(32768, count - d0));
                     }
                     erode_finish();
-                    elev.set(new Float32Array(memory.buffer, erode_buffer(2), n));
+                    elev.set(new Float32Array(memory.buffer, erode_buffer(2) >>> 0, n));
                     rnd.setState(erode_rng_state() | 0);
                     return;
                 }
@@ -126,7 +135,7 @@ declare const procedural: any;
         }
         erodeJs(elev, W, H, count, rnd, onP, locked);
     }
-    function erodeJs(elev: Float32Array, W: number, H: number, count: number, rnd: any, onP: any, locked: any) {
+    function erodeJs(elev: Float32Array, W: number, H: number, count: number, rnd: () => number, onP: ((p: number) => void) | null | undefined, locked: ArrayLike<number> | null | undefined) {
         const S = 1 / 40000;
         const h = new Float32Array(elev.length);
         for (let i = 0; i < h.length; i++)
@@ -171,7 +180,7 @@ declare const procedural: any;
                 dx = dx * inertia - gx * (1 - inertia);
                 dy = dy * inertia - gy * (1 - inertia);
                 const len = Math.hypot(dx, dy);
-                if (len < 1e-12)
+                if (!(len > 1e-12))
                     break;
                 dx /= len;
                 dy /= len;
@@ -183,7 +192,7 @@ declare const procedural: any;
                 }
                 else if (px >= W)
                     px -= W;
-                if (py < 1 || py >= H - 2)
+                if (!(py >= 1 && py < H - 2))
                     break;
                 const nx = px | 0, ny = py | 0, ncx = px - nx, ncy = py - ny, nx1 = nx + 1 === W ? 0 : nx + 1;
                 const j00 = ny * W + nx, j10 = ny * W + nx1;
@@ -262,9 +271,11 @@ declare const procedural: any;
                         seen[j] = 1;
                         queue[end++] = j;
                     } });
-                    around(i, (j: number) => { if (!lakes[j])
+                    around(i, (j: number) => { if (!lakes[j] && elev[j] > 0)
                         level = Math.min(level, elev[j]); });
                 }
+                if (!Number.isFinite(level) || level <= 0)
+                    continue;
                 const cells = queue.subarray(0, end);
                 const shore: number[] = [];
                 for (const i of cells) {

@@ -1,5 +1,12 @@
         // ---------- 国家的户口：每十年按当年疆域合计；同一片疆土上的户口大增大减写进编年史，并写明是谁、为什么 ----------
-        let prevCum: any = null, prevCum2: any = null, prevCumYear = -1;
+        let prevCum: Float64Array | null = null, prevCum2: Float64Array | null = null, prevCumYear = -1;
+        function recordStrataPol(y: number, owners: ArrayLike<number>, food: {foodDemand: ArrayLike<number>; flows?: readonly TradeFlow[]}, mode: 'first' | 'current' | 'census' = 'census') {
+            return G.HumanPopulation.recordStrata(PPol, owners, sg, human, food, y, (p: number) => {
+                const q = PPol[p], livelihood = livelihoodAtPol(q, y);
+                const regime = constitutionalRegime(q,y);
+                return { regime, livelihood };
+            }, mode);
+        }
         function trackPolityPop(y: number) {
             const pop = new Float64Array(PPol.length), regs = new Map();
             for (let r = 1; r <= nR; r++) {
@@ -12,10 +19,15 @@
                     regs.set(p, L = []);
                 L.push(r);
             }
+            let firstCensus = false;
             for (const [p] of regs) {
                 const q = PPol[p];
+                if (!q.strata && !q.rebel && pop[p] > 0) firstCensus = true;
                 (q.pops || (q.pops = [])).push(y, Math.round(pop[p]));
             }
+            // 任期不足百年的政权也保留首期户口。百年及终年采样由全国普查负责。
+            if (geoPol && firstCensus && y < E)
+                recordStrataPol(y, owner, lastFood, 'first');
             if (y % 50 || y - ys < 100)
                 return;
             let world = 0;
@@ -53,8 +65,11 @@
             prevCum = Float64Array.from(cumShock);
             prevCumYear = y;
         }
-        // 古典秩序崩解的缘由要与人口账本对得上：近几十年境内瘟疫死者过半成户口才说“大疫流行”，草原强邻或边地用兵才说“诸族内侵”，否则是豪强割据
-        function crisisWhy(p: any, barbarian: any) {
+        // 都城和各地可能先后进入封建时代，同一次转型只结算一次。
+        function classicalTransition(p: number, y: number) {
+            const q = PPol[p];
+            if (q.antique !== undefined) return;
+            q.antique = y;
             const base = prevCum2 || null;
             let pop = 0, plague = 0;
             for (let r = 1; r <= nR; r++) {
@@ -64,7 +79,13 @@
                 const b = r * NS + 3;
                 plague += cumShock[b] - (base ? base[b] : 0);
             }
-            if (plague >= 0.05 * pop)
-                return 'plague';
-            return barbarian ? 'barbarian' : 'warlord';
+            const epidemic = pop > 0 && plague >= 0.05 * pop;
+            const shrink = q.n < 0.7 * q.peakN;
+            const over = q.admFill > 1.1;
+            const strain = Number(epidemic) + Number(shrink) + Number(over);
+            q.coh = Math.max(0, q.coh - 0.12 - 0.17 * strain);
+            if (strain || q.coh < 0.5) {
+                const why = epidemic ? 'plague' : shrink ? 'shrink' : over ? 'over' : 'court';
+                ev(y, 'eraCrisis', { p, r: q.cap, why, n: q.n });
+            }
         }

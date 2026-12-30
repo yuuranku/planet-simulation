@@ -38,11 +38,15 @@
     "古灵森林": ["255847", "8eb481", "609060", "b0b395"],
     "虚空裂隙": ["51435b", "aaa18e", "88728c", "b6a7ad"],
     "魔瘴沼泽": ["4d5c44", "97a778", "747e60", "aaa389"],
-    "禁魔区": ["676956", "b9b08e", "94937c", "c2baa8"]
+    "禁魔区": ["676956", "b9b08e", "94937c", "c2baa8"],
+    "雾海山脉": ["376654", "8cb18c", "719776", "a4b1a1"],
+    "吞雨沙海": ["83643b", "b7a463", "a0955d", "cfab7a"],
+    "长春谷地": ["3c723f", "9cc469", "79a55b", "b9b28a"],
+    "雷鸣高原": ["475f50", "97aa71", "7b8b5f", "a9a38f"]
   };
-  function landscapeArt({ zone, cover, realm, realmShare }: any) {
-    const art = palettes[cover] || palettes[zone], ink = realmPaint[realm];
-    if (!ink || realmShare < 0.2) return art;
+  function landscapeArt({ zone, cover, realm, realmShare }: TownLandscape) {
+    const art = palettes[cover] || palettes[zone], ink = realm && realmPaint[realm];
+    if (!ink || realmShare === undefined || realmShare < 0.2) return art;
     const [wood, leaf, park, bare] = ink;
     return { ...art, wood: "#" + wood, leaf: "#" + leaf, park: "#" + park, bare: "#" + bare, garden: rgb(leaf) };
   }

@@ -370,18 +370,18 @@
     function fillFloodInputs(kernel: any, elevation: any, ocean: any, filled: any) {
         const cells = elevation.length;
         let buffer = kernel.memory.buffer;
-        new Float32Array(buffer, kernel.flood_buffer(FloodBuffer.elevation), cells).set(elevation);
-        new Uint8Array(buffer, kernel.flood_buffer(FloodBuffer.ocean), cells).set(ocean);
-        new Float32Array(buffer, kernel.flood_buffer(FloodBuffer.filled), cells).set(filled);
+        new Float32Array(buffer, kernel.flood_buffer(FloodBuffer.elevation) >>> 0, cells).set(elevation);
+        new Uint8Array(buffer, kernel.flood_buffer(FloodBuffer.ocean) >>> 0, cells).set(ocean);
+        new Float32Array(buffer, kernel.flood_buffer(FloodBuffer.filled) >>> 0, cells).set(filled);
         return cells;
     }
     function readFloodOutputs(kernel: any, filled: any, from: any, popOrder: any, count: number) {
         const cells = filled.length;
         const buffer = kernel.memory.buffer;
-        filled.set(new Float32Array(buffer, kernel.flood_buffer(FloodBuffer.filled), cells));
+        filled.set(new Float32Array(buffer, kernel.flood_buffer(FloodBuffer.filled) >>> 0, cells));
         if (from && popOrder) {
-            from.set(new Int32Array(buffer, kernel.flood_buffer(FloodBuffer.from), cells));
-            popOrder.set(new Int32Array(buffer, kernel.flood_buffer(FloodBuffer.order), count));
+            from.set(new Int32Array(buffer, kernel.flood_buffer(FloodBuffer.from) >>> 0, cells));
+            popOrder.set(new Int32Array(buffer, kernel.flood_buffer(FloodBuffer.order) >>> 0, count));
         }
     }
     // The worker reuses the Wasm workspace for lake levels and drainage passes.
@@ -407,7 +407,7 @@
                 throw new Error('水文网格尺寸无效');
             }
             fillFloodInputs(kernel, elevation, ocean, filled);
-            new Float32Array(kernel.memory.buffer, flood_buffer(FloodBuffer.outlets), cells).set(outletValues);
+            new Float32Array(kernel.memory.buffer, (flood_buffer(FloodBuffer.outlets) >>> 0), cells).set(outletValues);
             const count = flood_run(Number(drawnShore));
             readFloodOutputs(kernel, filled, from, popOrder, count);
             return count;
@@ -445,8 +445,8 @@
             }
             const cells = fillFloodInputs(kernel, elevation, ocean, filled);
             const buffer = kernel.memory.buffer;
-            new Float32Array(buffer, flood_buffer(FloodBuffer.levels), cells).set(levels);
-            new Uint8Array(buffer, flood_buffer(FloodBuffer.mask), cells).set(mask);
+            new Float32Array(buffer, (flood_buffer(FloodBuffer.levels) >>> 0), cells).set(levels);
+            new Uint8Array(buffer, (flood_buffer(FloodBuffer.mask) >>> 0), cells).set(mask);
             const count = flood_run_masked(Number(drawnShore));
             readFloodOutputs(kernel, filled, from, popOrder, count);
             return count;
@@ -813,12 +813,21 @@
         for (const r of list) {
             if (r.k !== 'cut') continue;
             const cells = riverCells(r.p, W, H);
-            if (r.cutCells?.width === W) cells.push(...r.cutCells.cells);
+            if (r.cutCells?.width === W) {
+                for (let i = 0; i < r.cutCells.cells.length; i++)
+                    cells.push(r.cutCells.cells[i]);
+            }
             for (const c of cells) {
-                const x = c % W, y = Math.floor(c / W), radius = r.s;
-                for (let row = Math.max(0, y - radius); row <= Math.min(H - 1, y + radius); row++)
-                    for (let col = x - radius; col <= x + radius; col++)
-                        cut.add(row * W + (col + W) % W);
+                const x = c % W, y = Math.floor(c / W), radius = Math.max(0, r.s | 0);
+                const fullRow = radius * 2 + 1 >= W;
+                for (let row = Math.max(0, y - radius); row <= Math.min(H - 1, y + radius); row++) {
+                    if (fullRow) {
+                        for (let col = 0; col < W; col++) cut.add(row * W + col);
+                    } else {
+                        for (let col = x - radius; col <= x + radius; col++)
+                            cut.add(row * W + (((col % W) + W) % W));
+                    }
+                }
             }
         }
         return cut;
@@ -989,7 +998,7 @@
         return { paths, cut: cut.size ? cut : null, replaced, exact, mouths, rejected };
     }
     // 汇流和点读共享气候场的周期储水与融雪计算。
-    function runoffSeasons(Cl: any, i: number, elevation: any, seasonal?: any) {
-        return G.Climate.waterYear(Cl.Ts, Cl.Ps, i, elevation, seasonal);
+    function runoffSeasons(Cl: { Ts: Float32Array[]; Ps: Float32Array[] }, i: number, elevation: number, seasonal?: Float64Array, snowRunoff?: Float64Array): number {
+        return G.Climate.waterYear(Cl.Ts, Cl.Ps, i, elevation, seasonal, null, snowRunoff);
     }
 

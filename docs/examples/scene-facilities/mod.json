@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "example.scene.facilities",
+  "name": "城市设施 · 石埠",
+  "version": "1.0.3",
+  "gameVersions": [
+    "1.8.0"
+  ],
+  "description": "青灰石墙与驳岸、浅色铺路、低饱和度田野和木港。",
+  "rules": {
+    "scene.roads": "#C1AE90",
+    "scene.banks": "#AD9C85",
+    "scene.walls": "#928C81",
+    "scene.wallHeight": 114,
+    "scene.fields": "#A6AC75",
+    "scene.pastures": "#819568",
+    "scene.harbor": "#946C47",
+    "scene.works": "#998776"
+  }
+}

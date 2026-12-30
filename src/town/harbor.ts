@@ -1,4 +1,7 @@
   // 星球推演 · 城市生成器源码/src/harbor.js
+  function portWaterKind(type: string): number {
+    return type === "lake-port" ? 2 : type === "port" || type === "island-port" ? 1 : 0;
+  }
   function harborForm(sea: boolean, population: number, length: number, curve: number, stone3: boolean): string {
     if (population < (sea ? 2600 : 4600) || length < 96) return "landing";
     if (sea && population > 2e4 && length > 230 && curve > 15) return "basin";
@@ -21,7 +24,13 @@
       }
       return k1;
     };
-    const wantLake = input.city.type === "lake-port";
+    // 河口的海岸和河岸可能属于同一条闭合线。选岸、重采样和避让城墙时沿用同一水域偏好。
+    const portKind = portWaterKind(input.city.type);
+    const shorePenalty = (kind: number): number => {
+      if (kind < 1 || kind > 3) return Infinity;
+      if (kind === 3) return portKind === 2 ? 650 : 250;
+      return portKind && kind !== portKind ? 400 : 0;
+    };
     const fortF = c.fort && c.fort.frame && c.fort.wall !== "open" ? c.fort : null;
     let ref = M, refGate: any = null;
     if (fortF) {
@@ -48,25 +57,16 @@
       for (let i = 0; i < m2; i++) {
         const kn = kindNear(P2[i * 2], P2[i * 2 + 1]);
         if (kn !== 1 && kn !== 2 && kn !== 3) continue;
-        const d = Math.hypot(P2[i * 2] - ref[0], P2[i * 2 + 1] - ref[1]) + (kn === 3 ? 250 : 0) + (wantLake && kn !== 2 ? 400 : 0);
-        if (!best || d < best.d) best = { d, r, i, kn };
+        const d = Math.hypot(P2[i * 2] - ref[0], P2[i * 2 + 1] - ref[1]) + shorePenalty(kn);
+        if (!best || d < best.d) best = { d, r };
       }
     }
     if (!best || best.d > (fortF && refGate ? 300 : builtR * 1.3 + 400)) return null;
-    const ring: any = lfResample(closeRing(Array.from(best.r.pts)), 8);
-    if (Math.hypot(ring[0] - ring.at(-2), ring[1] - ring.at(-1)) < 0.01) ring.splice(-2);
+    const ring = lfResample(closeRing(Array.from(best.r.pts)), 8);
+    if (Math.hypot(ring[0] - ring[ring.length-2], ring[1] - ring[ring.length-1]) < 0.01) ring.splice(-2);
     const m = ring.length / 2;
-    let i0 = 0, bd = Infinity;
-    for (let i = 0; i < m; i++) {
-      const d = Math.hypot(ring[i * 2] - ref[0], ring[i * 2 + 1] - ref[1]);
-      if (d < bd) {
-        bd = d;
-        i0 = i;
-      }
-    }
     const stone3 = p.quayKind === "quay", wq = stone3 ? 9 : 6;
     const shoreLength = fortF ? Math.min(1e3, 140 + Math.sqrt(pop) * 2.3) : Math.min(1600, 160 + Math.sqrt(pop) * 3.2);
-    const Lq = harborForm(best.kn === 1, pop, shoreLength, 0, stone3) === "landing" ? 100 : best.kn === 3 ? Math.min(shoreLength, 180 + Math.sqrt(pop) * 1.4) : shoreLength;
     const reach = fortF ? 300 + Math.sqrt(pop) * 1.3 : builtR * 1.15 + (input.city.ancientPort ? 415 : 120);
     const fortB = c.fort && c.fort.wall !== "open" ? c.fort : null;
     const cityShore = (i: number): boolean => {
@@ -79,18 +79,19 @@
       for (const r of [20, 50, 80]) for (let a2 = 0; a2 < 8; a2++) if (c.urbanAt(x + Math.cos(a2 * 0.785) * r, y + Math.sin(a2 * 0.785) * r) > 0.45) return true;
       return false;
     };
-    if (!cityShore(i0)) {
-      let bi = -1, bd2 = Infinity;
-      for (let i = 0; i < m; i++) {
-        const d = Math.hypot(ring[i * 2] - ref[0], ring[i * 2 + 1] - ref[1]);
-        if (d < bd2 && d < reach && cityShore(i)) {
-          bd2 = d;
-          bi = i;
-        }
+    let i0 = -1, shoreKind = 0, bestScore = Infinity;
+    for (let i = 0; i < m; i++) {
+      const x = ring[i * 2], y = ring[i * 2 + 1], d = Math.hypot(x - ref[0], y - ref[1]);
+      if (d >= reach || d >= bestScore) continue;
+      const kind = kindNear(x, y), score = d + shorePenalty(kind);
+      if (score < bestScore && cityShore(i)) {
+        i0 = i;
+        bestScore = score;
+        shoreKind = kind;
       }
-      if (bi < 0) return null;
-      i0 = bi;
     }
+    if (i0 < 0) return null;
+    const Lq = harborForm(shoreKind === 1, pop, shoreLength, 0, stone3) === "landing" ? 100 : shoreKind === 3 ? Math.min(shoreLength, 180 + Math.sqrt(pop) * 1.4) : shoreLength;
     let a = i0, b = i0, L = 0;
     while (L < Lq) {
       const na = (a - 1 + m) % m, nb = (b + 1) % m;
@@ -142,13 +143,19 @@
       berthKinds.push(kind);
       if (kind >= 1 && kind <= 3) waterKinds[kind]++;
     }
-    let waterKind = best.kn;
+    let waterKind = shoreKind;
     for (const kind of [1, 2, 3]) if (waterKinds[kind] > waterKinds[waterKind]) waterKind = kind;
     const alongBank = (i: number): boolean => waterKind === 3 || berthKinds[i] === 3 || reaches[i] <= 40;
     const sea = waterKind === 1;
     const { scores, bayDepth } = surveyFrontage(line, nrm, reaches, g, site);
     let form = harborForm(sea, pop, lfLength(line), bayDepth, stone3);
-    const docks: any[] = [], lights: any[] = [], berthLocations: any[] = [], quayParts: any[] = [];
+    // 富渔港优先修栈桥与防波堤，仍须通过原港池的水深、泊位、航道与桥梁净空校验。
+    const geo: TownGeography | undefined = input.geo;
+    if (sea && geo?.port && geo.fishery >= 5 && pop >= 1200) {
+      if (form === "quay" || form === "landing") form = "piers";
+      if (lfLength(line) >= 135 && pop >= (geo.port === "deep" ? 3000 : 6500)) form = "basin";
+    }
+    const docks: any[] = [], lights: number[] = [], berthLocations: any[] = [], quayParts: any[] = [];
     const apronBuilt = new Uint8Array(n - 1);
     const atCreekMouth = (x: number, y: number): any => site.fine?.cd && site.fbil(site.fine.cd, x, y) < Math.max(7, site.fine.cf);
     const apron = (i: number): number => {
@@ -158,7 +165,7 @@
     };
     for (let i = 1; i < n; i++) {
       const ax = line[i * 2 - 2], ay = line[i * 2 - 1], bx = line[i * 2], by = line[i * 2 + 1];
-      if (atCreekMouth(ax, ay) || atCreekMouth((ax + bx) / 2, (ay + by) / 2) || atCreekMouth(bx, by)) continue;
+      if (!c.clearOfMoat(ax,ay,bx,by,Math.max(apron(i-1),apron(i))) || atCreekMouth(ax, ay) || atCreekMouth((ax + bx) / 2, (ay + by) / 2) || atCreekMouth(bx, by)) continue;
       const anx = nrm[i * 2 - 2], any = nrm[i * 2 - 1], bnx = nrm[i * 2], bny = nrm[i * 2 + 1];
       const wa = apron(i - 1), wb = apron(i);
       if (Math.min(wa, wb) < 1 || !site.wet(ax + anx * wa, ay + any * wa) || !site.wet(bx + bnx * wb, by + bny * wb)) continue;
@@ -167,15 +174,18 @@
       apronBuilt[i - 1] = 1;
       quayParts[i - 1] = { poly: Float32Array.from(area(q) > 0 ? q : [q[6], q[7], q[4], q[5], q[2], q[3], q[0], q[1]]), kind: "quay" };
     }
-    const pierSpots = planPiers(form, scores, reaches, alongBank, apronBuilt as any, pop, R);
+    const pierSpots = planPiers(form, scores, reaches, alongBank, apronBuilt, pop, R);
     // 验过可用水面、桥梁净空和栈桥间距后才接街，未成形的栈桥不引入货运路。
-    const piers: any[] = [];
+    const piers: (HarborFleetPier & { nx:number; ny:number; poly: Float32Array; cargo:boolean })[] = [];
     for (const { i, cargo } of pierSpots) {
       const x = line[i * 2], y = line[i * 2 + 1], nx = nrm[i * 2], ny = nrm[i * 2 + 1];
       const wp = form === "landing" ? 4 : cargo ? stone3 ? 9.5 : 7 : 4.2;
       if (atCreekMouth(x, y) || !apronBuilt[i - 1] || !apronBuilt[i]) continue;
       let len = 0;
-      const want = form === "landing" ? 13 + R() * 8 : alongBank(i) ? 14 + R() * 12 : cargo ? 35 + Math.min(30, Math.sqrt(pop) / 7) + R() * 14 : 16 + R() * 14;
+      const longBerth = geo?.port === "deep" && pop >= 8000;
+      const want = form === "landing" ? 13 + R() * 8 : alongBank(i) ? 14 + R() * 12 :
+        cargo ? (longBerth ? 43 : 30) + Math.min(30, Math.sqrt(pop) / 7) + R() * 15 :
+        (geo && geo.fishery >= 5 ? 22 : 15) + R() * 13;
       const start = apron(i), limit = Math.min(want + start, reaches[i - 1], reaches[i], reaches[i + 1]);
       for (let d = start; d <= limit; d += 3) {
         if (!site.wet(x + nx * d - ny * wp / 2, y + ny * d + nx * wp / 2, 1) || !site.wet(x + nx * d + ny * wp / 2, y + ny * d - nx * wp / 2, 1)) break;
@@ -186,11 +196,11 @@
       const flare = form === "landing" ? 1.7 : 1;
       const bx = x + nx * foot, by = y + ny * foot, ex = x + nx * len, ey = y + ny * len, ox = -ny * wp / 2, oy = nx * wp / 2;
       const q = [bx + ox * flare, by + oy * flare, ex + ox, ey + oy, ex - ox, ey - oy, bx - ox * flare, by - oy * flare];
-      if (!clearOfBridge(q, c.bridges) || piers.some(d => satDepth(d.poly,q) > 0)) continue;
+      if (!c.clearOfMoat(bx,by,ex,ey,wp*0.5+4) || !clearOfBridge(q, c.bridges) || piers.some(d => satDepth(d.poly,q) > 0)) continue;
       const poly = Float32Array.from(area(q)>0 ? q : [q[6],q[7],q[4],q[5],q[2],q[3],q[0],q[1]]);
       piers.push({ i, x, y, nx, ny, start: foot, len, wp, poly, cargo });
     }
-    const cargo = (form === "quay" ? piers.slice(0,1) : piers).filter((s: any) => s.cargo).map((s: any) => s.i).sort((a: number,b: number) => a-b);
+    const cargo = (form === "quay" ? piers.slice(0,1) : piers).filter(s => s.cargo).map(s => s.i).sort((a: number,b: number) => a-b);
     const quays = connectWharves(c, line, nrm, apronBuilt, !!fortF, wq, cargo);
     for (let i = 0; i < apronBuilt.length; i++) if (apronBuilt[i]) docks.push(quayParts[i]);
     if (!docks.length) return null;
@@ -202,10 +212,11 @@
     }
     let mid = Math.floor(n/2);
     if (!apronBuilt[mid]) mid = apronBuilt.findIndex(Boolean);
-    let fairway: any = null;
+    let fairway: number[] | null = null;
     if (form === "basin") {
-      const basin = planBreakwater({ site, bridges: c.bridges, docks, line, nrm, reaches, apronBuilt: apronBuilt as any, alongBank, stone: stone3, bayDepth });
-      if (basin) {
+      const basin = planBreakwater({ site, bridges: c.bridges, docks, line, nrm, reaches, apronBuilt, alongBank, stone: stone3, bayDepth });
+      if (basin && basin.mole.every(({poly:q}) =>
+        c.clearOfMoat((q[0]+q[6])/2,(q[1]+q[7])/2,(q[2]+q[4])/2,(q[3]+q[5])/2,6))) {
         docks.push(...basin.mole);
         lights.push(...basin.light);
         fairway = basin.fairway;
@@ -213,7 +224,7 @@
     }
     if (form === "basin" && !lights.length) form = "piers";
     if (form === "piers" && berthLocations.length < 2) form = "quay";
-    const mooringObstacles: any[] = fairway ? [...docks, { poly: fairway }] : docks;
+    const mooringObstacles: HarborFleetDock[] = fairway ? [...docks, { poly: fairway }] : docks;
     const boats = planHarborFleet({
       site,
       bridges: c.bridges,
@@ -221,13 +232,15 @@
       line,
       nrm,
       reaches,
-      apronBuilt: apronBuilt as any,
+      apronBuilt: apronBuilt,
       apron,
       alongBank,
       berthLocations,
       form,
       waterKind,
       population: pop,
+      fishery: geo?.fishery ?? 0,
+      deep: geo?.port === "deep",
       seed: p.seed
     });
     const labelOffset = Math.min(40, reaches[mid] * 0.85);

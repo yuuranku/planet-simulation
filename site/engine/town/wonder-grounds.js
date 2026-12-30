@@ -27,6 +27,7 @@
     function normalizeState(now) {
         if (now === 'ruin' || now === 'lost' || now === 'abandoned') return 'ruin';
         if (now === 'hurt' || now === 'damaged' || now === 'decay') return 'hurt';
+        if (now === 'build') return 'unfinished';
         if (now === 'breach' || now === 'unfinished') return now;
         return now === 'converted' || now === 'convert' ? 'converted' : 'active';
     }
@@ -51,7 +52,7 @@
 
     function placement(w, sk, info) {
         const data = G.DataWonders;
-        const proto = data?.PROTO_BY_ID[w.proto || w.id];
+        const proto = data?.PRECINCT_BY_ID[w.proto || w.id];
         const protoId = proto?.id || w.proto || w.id;
         const bp = w.bp || proto?.bp;
         const isCity = (w.base || proto?.base) === 'city';
@@ -1485,6 +1486,56 @@
         a.plan.entrance.approachId = id || null;
     }
 
+    // Town buildings, paths and working berths enter the same spatial registry
+    // as the earlier palace courts. No square reservation for a whole icon.
+    function buildDistrict(a) {
+        const {plan,p,entry}=a;
+        const quay=Boolean(G.DataWonders.PRECINCT_BY_ID[p.protoId].waterfront);
+        plan.quay = quay;
+        const align=quay ? p.angle-entry.frame.angle : 0;
+        const w=quay ? p.bw : a.w, d=quay ? p.bd : a.d;
+        const height=M.min(a.height,M.max(18,.69*M.min(w,d)));
+        const admit=lot=>{
+            const berth=lot.kind==='tideStair';
+            lot.quay=quay && (p.protoId!=='magic-flightlocks' || lot.kind==='lock');
+            lot.zone=a.sk.landscape?.zone;
+            const [x,y]=rotate(lot.x,lot.y,align);
+            const turn={x,y,angle:align+lot.angle};
+            if(lot.role==='foundation') {
+                a.op('districtBuilding',[0,0,lot.w,lot.d,lot],{turn,zone:'landscape',pass:0,role:lot.role});
+                return true;
+            }
+            if(lot.role==='walk') {
+                // The pavement lies flush under entrances, on the city texture.
+                a.op('streetMouth',[-lot.w/2,-lot.d/2,lot.w,lot.d,false],{turn,zone:'landscape',pass:1,role:'district-walk'});
+                return true;
+            }
+            a.kit.pushFrame(x,y,turn.angle);
+            const shape=a.kit.makeOBB(-lot.w/2,-lot.d/2,lot.w,lot.d);
+            a.kit.popFrame();
+            return !!a.group('districtBuilding',[0,0,lot.w,lot.d,lot],[shape],{
+                role:lot.role,turn,pad:0.08,carved:quay||berth,allowWater:quay||berth,joinsStreet:quay
+            });
+        };
+        LandmarkDistricts.plan(p.protoId,plan.formSeed,w,d,height,G.DataWonders.PRECINCT_BY_ID[p.protoId].tradition || p.culture,admit);
+        if (p.protoId==='harbor-salt' && p.precinct?.intake?.length) {
+            // The intake runs under existing roads. Only its open reaches
+            // appear above ground, using the same channel as the salt pans.
+            const {width,length}=p.precinct.intake, n=M.ceil(length), step=length/n;
+            let start=0;
+            for(let i=0;i<=n;i++) {
+                if(i<n) {
+                    const shape=a.kit.makeOBB(-width/2,-d/2-(i+1)*step,width,step);
+                    if(!a.site.touchesBlock(shape) && !a.site.obstacles.conflicts(shape,'prop',0,true))continue;
+                }
+                if(i>start)admit({kind:'saltpan',x:0,y:-d/2-(start+i)*step/2,w:width,d:(i-start)*step,
+                    h:0,angle:0,variant:5,role:'foundation',form:plan.formSeed,culture:p.culture});
+                start=i+1;
+            }
+        }
+        plan.arrangement=p.protoId;
+    }
+
     function outerCompound(a) {
         const { p, m, plan } = a;
         if (!p.isWild || p.protoId === 'monu-geoglyph') return;
@@ -1795,18 +1846,67 @@
     }
 
 
+    // Attach each exposed foundation to its original structure. Courtyards
+    // reserve a single plot, but their wings and galleries are separate lots.
+    function buryStructures(plan, sk) {
+        function footprint(op, x, y, angle, w, d) {
+            if (!(w > 0 && d > 0)) return;
+            const form = hash32(plan.seed + ':strata:' + op.id + ':' + op.traces.length);
+            const h = clamp(M.min(w,d) * .057, .35, op.role === 'principal' ? 2.1 : .94);
+            const turn = { x,y,angle };
+            const lot = { ...turn, w,d,h,kind:'vestige',role:op.type,variant:0,culture:plan.culture,
+                form,zone:sk.landscape?.zone };
+            op.traces.push({id:op.id,type:'districtBuilding',zone:op.zone,role:'vestige',pass:2,turn,args:[0,0,w,d,lot]});
+        }
+        for (const op of plan.ops) {
+            if (op.type === 'geoglyph' || op.type === 'terrainPatch') continue;
+            op.traces = [];
+            if (!op.supportedBy) continue;
+            const [x,y,w,d] = op.args;
+            const place = (u,v,b,h,angle=0) => {
+                const frame = op.turn ?? {x:0,y:0,angle:0};
+                const [dx,dy] = rotate(u,v,frame.angle);
+                footprint(op,frame.x+dx,frame.y+dy,frame.angle+angle,b,h);
+            };
+            switch (op.type) {
+                case 'hall': case 'stair': case 'gardenPool':
+                    place(x+w/2,y+d/2,w,d);
+                    break;
+                case 'tower': case 'dome': case 'pavilion': case 'monolith':
+                    place(x,y,w*2,w*2);
+                    break;
+                case 'pyramid':
+                    place(x,y,w,w);
+                    break;
+                case 'colonnade':
+                    place((x+w)/2,(y+d)/2,M.hypot(w-x,d-y),op.args[5]*3,M.atan2(d-y,w-x));
+                    break;
+            }
+        }
+        for (const s of plan.occupancy) {
+            const op = plan.ops[s.opId - 1];
+            if (!op.traces || op.supportedBy || (op.type === 'terrace' && op.zone === 'annex')) continue;
+            const sacred = op.type === 'treeRaw' && op.zone === 'core' && plan.proto === 'sanc-tree';
+            if (s.layer !== 'building' && !sacred && op.type !== 'monolith') continue;
+            const [x,y] = toLocal(plan.frame, s.cx, s.cy);
+            const angle = s.kind === 'obb' ? M.atan2(s.sin, s.cos) - plan.frame.angle : 0;
+            footprint(op,x,y,angle,2*(s.r ?? s.hx),2*(s.r ?? s.hy));
+        }
+    }
+
     function planWonderLayout(w, sk, ctxInfo = {}) {
         if (!w || !sk) return null;
         const p = placement(w, sk, ctxInfo);
-        const blueprint = p.isCity ? [cityLandmark, 'central-landmark', 'civic-landmark', 'market-landmark'] : BLUEPRINTS[p.bp];
+        const district = G.DataWonders.PRECINCT_BY_ID[p.protoId]?.kit;
+        const blueprint = district ? [buildDistrict, p.protoId] : p.isCity ? [cityLandmark, 'central-landmark', 'civic-landmark', 'market-landmark'] : BLUEPRINTS[p.bp];
         if (!blueprint) return null;
         const [build, ...variants] = blueprint;
         const index = p.seed % variants.length;
         const entry = entryFrame(p);
         const site = siteGeometry(sk, p, ctxInfo);
         const plan = {
-            wonderId: w.id, proto: p.protoId, blueprint: p.bp, variantId: variants[index], seed: p.seed,
-            culture: p.culture, material: p.mat, state: p.state, mode: p.mode, isWild: p.isWild, roadPolicy: p.roadPolicy,
+            wonderId: w.id, proto: p.protoId, kit: !!district, blueprint: p.bp, variantId: variants[index], seed: p.seed,
+            culture: p.culture, material: p.mat, state: p.state, lost: w.now === 'lost', mode: p.mode, isWild: p.isWild, roadPolicy: p.roadPolicy,
             compoundRadius: p.compoundR, plot: { x: p.x, y: p.y, angle: p.angle, bw: p.bw, bd: p.bd, replacedSeat: p.replacedSeat },
             frame: entry.frame,
             entrance: { portal: point(p.portal) ? Array.from(p.portal) : null, front: point(p.front) ? Array.from(p.front) : null,
@@ -1816,11 +1916,20 @@
             ops: [], traitEffects: []
         };
         const a = new Assembly(p, sk, plan, entry, site);
-        if ((!p.isCity || p.precinct) && !['offshore','gate','bridge'].includes(p.mode)) approach(a);
+        if ((!p.isCity || p.precinct) && !['offshore','gate','bridge'].includes(p.mode) &&
+            !G.DataWonders.PRECINCT_BY_ID[p.protoId]?.waterfront &&
+            !(p.isWild && G.DataWonders.PRECINCT_BY_ID[p.protoId]?.deep)) approach(a);
         if (p.isWild && !ANCIENT.has(p.protoId) && ['processional', 'trail'].includes(p.roadPolicy) &&
             !site.wet(a.kit.makeOBB(-a.w * 0.45, -a.d * 0.45, a.w * 0.90, a.d * 0.90))) {
             a.op('softTerrainBlend', [a.w * 0.45, a.d * 0.45, envColors(null, sk, p.culture).blendRgb, 0.26],
                 { pass: 0, zone: 'landscape' });
+        }
+        if (plan.kit) {
+            plan.formSeed = G.LandmarkKits.seed(w.worldSeed, w.id);
+            build(a);
+            if (p.isWild && !plan.quay && !G.DataWonders.PRECINCT_BY_ID[p.protoId].deep && !plan.lost)
+                outerCompound(a);
+            return a.finish();
         }
         const drawCore = () => {
             build(a, index);
@@ -1838,7 +1947,9 @@
                 a.columns(x - a.w * 0.075, y, x + a.w * 0.075, y, 5, a.m * 0.010, { role: 'unfinished-piers' }));
         }
         if (!p.isCity) outerCompound(a);
-        return a.finish();
+        a.finish();
+        if (plan.lost) buryStructures(plan, sk);
+        return plan;
     }
 
     function resolvePlacements(sk, cityInput, renderer) {
@@ -1905,19 +2016,11 @@
     }
 
     // 地画的主槽、浅色砾土和内部刻线共用路径，以百格场地为坐标。
-    function geoglyph(c,size,variant) {
-        c.save();
-        c.scale(size/100,size/100);
-        c.lineJoin='round'; c.lineCap='round';
-        const outline=new Path2D(), detail=new Path2D();
-        const line=(target,pts,closed=false)=>{
-            target.moveTo(...pts[0]);
-            for(const p of pts.slice(1))target.lineTo(...p);
-            if(closed)target.closePath();
-        };
-        const ring=(x,y,r)=>{
-            detail.moveTo(x+r,y); detail.arc(x,y,r,0,TAU);
-        };
+    function geoglyphLines(variant) {
+        const lines=[];
+        const outline=2.1, detail=1.22;
+        const line=(width,points,closed=false)=>lines.push({width,points:closed?[...points,points[0]]:points});
+        const ring=(x,y,r)=>line(detail,Array.from({length:20},(_,i)=>[x+r*M.cos(TAU*i/20),y+r*M.sin(TAU*i/20)]),true);
         if(variant===0) {
             // 双翼神鸟
             line(outline,[[-6,-17],[-6,-29],[-11,-34],[-4,-40],[5,-40],[12,-35],[6,-34],[5,-20],
@@ -1968,7 +2071,20 @@
             line(detail,[[s*21,40],[s*33,40],[s*43,31]]);
             for(let i=0;i<3;i++)ring(s*(25+5*i),44,1.1);
         }
-        for(const [target,width] of [[outline,2.1],[detail,1.22]]){
+        return lines;
+    }
+    function geoglyph(c,size,variant) {
+        c.save();
+        c.scale(size/100,size/100);
+        c.lineJoin='round'; c.lineCap='round';
+        const paths=new Map();
+        for(const {width,points} of geoglyphLines(variant)){
+            if(!paths.has(width))paths.set(width,new Path2D());
+            const path=paths.get(width);
+            path.moveTo(...points[0]);
+            for(const p of points.slice(1))path.lineTo(...p);
+        }
+        for(const [width,target] of paths){
             c.strokeStyle='rgba(91,60,36,.81)'; c.lineWidth=width; c.stroke(target);
             c.strokeStyle='rgba(232,201,143,.90)'; c.lineWidth=width*.49; c.stroke(target);
         }
@@ -2051,6 +2167,9 @@
     }
 
     const CUSTOM_DRAW = {
+        districtBuilding(c,plan,x,y,w,d,lot) {
+            G.LandmarkKits.drawLot(c,lot,LandmarkBuildings.condition(plan.state,plan.lost));
+        },
         menagerie,
         grandGate,
         dolmenChamber(c, plan, x, y, w, d, height) {
@@ -2068,7 +2187,15 @@
             c.beginPath(); c.moveTo(x+w*.20,y+d*.29); c.lineTo(x+w*.46,y+d*.40);
             c.lineTo(x+w*.53,y+d*.68); c.strokeStyle='#938a78'; c.stroke();
         },
-        geoglyph: (c, plan, size, variant) => geoglyph(c, size, variant),
+        geoglyph(c, plan, size, variant) {
+            c.save();
+            if (plan.lost) {
+                c.globalAlpha *= .41;
+                c.setLineDash([6.5, 1.6, 2.5, 1.8]);
+            }
+            geoglyph(c, size, variant);
+            c.restore();
+        },
         aura(c, plan, w, d, rgb) {
             c.save();
             c.scale(1, d / w);
@@ -2095,8 +2222,363 @@
         }
     };
 
-    function drawPlan(c, plan, px, env) {
+    // In 3D the same layout feeds the solid architecture and its single shadow pass.
+    const floorOps = new Set(['softTerrainBlend', 'gardenPool', 'streetMouth', 'sacredRoadNet',
+        'geoglyph', 'roundHarbor', 'menagerie', 'terrace', 'stair']);
+    // Fit the stone court to the surveyed axis, including the gap between
+    // the mortuary stairs and the first segment of the processional road.
+    function pyramidCourt(c, plan) {
+        const main = plan.ops.find(o => o.type === 'pyramid' && o.role === 'principal');
+        if (!main) return;
+        const { frame, plot } = plan, [x,y,w] = main.args;
+        const road = plan.ops.find(o => o.type === 'sacredRoadNet');
+        const end = (road ? road.args[3] : .49*plot.bd) - (main.turn?.y || 0);
+        c.save();
+        c.translate(frame.x,frame.y);
+        c.rotate(frame.angle);
+        c.save();
+        if (main.turn) { c.translate(main.turn.x, main.turn.y); c.rotate(main.turn.angle); }
+        c.translate(x, y);
+        const r = M.max(plot.bw,plot.bd)*.67;
+        const sand = c.createRadialGradient(0,0,.34*r,0,0,r);
+        sand.addColorStop(0, 'rgba(203,169,112,.91)');
+        sand.addColorStop(.62, 'rgba(223,191,137,.58)');
+        sand.addColorStop(1,'rgba(216,193,140,0)');
+        c.fillStyle=sand;
+        c.fillRect(-r,-r,r*2,r*2);
+        c.restore();
+        const first=.49*w, length=end-y-first;
+        if (plan.variantId !== 'burial-ring' || road && M.abs(road.args[2]) > 1 || length<=0) {
+            c.restore();
+            return false;
+        }
+        // The outer courts open onto the boundary used by the layout planner.
+        // Stroke the ring and all branches together, before the axial paving.
+        const ring=plan.courtRing;
+        if (ring) {
+            c.beginPath();
+            c.rect(ring.x,ring.y,ring.w,ring.d);
+            for (const {role,turn,args} of plan.ops) {
+                if (role!=='court-walk' || !turn) continue;
+                const dx=-M.sin(turn.angle)*args[3]/2, dy=M.cos(turn.angle)*args[3]/2;
+                c.moveTo(turn.x-dx,turn.y-dy);
+                c.lineTo(turn.x+dx,turn.y+dy);
+            }
+            c.lineCap='square';
+            c.lineJoin='miter';
+            c.strokeStyle='#b99568';
+            c.lineWidth=ring.width+.64;
+            c.stroke();
+            c.strokeStyle='#e1c69a';
+            c.lineWidth=ring.width;
+            c.stroke();
+        }
+        if (main.turn) { c.translate(main.turn.x, main.turn.y); c.rotate(main.turn.angle); }
+        c.translate(x,y);
+        const b=road?.args[4]?.width || M.min(.18*w,17);
+        c.fillStyle='#af875a';
+        c.fillRect(-b*.58,first,b*1.16,length+.4);
+        c.fillStyle='#ead4aa';
+        c.fillRect(-b*.53,first,b*1.06,length+.4);
+        const rows=M.ceil(length/3);
+        const rand=mkRng(plan.seed);
+        for(let j=0;j<rows;j++) for(let i=0;i<4;i++){
+            c.fillStyle=rand()<.5?'#d1af80':'#dbbd90';
+            c.fillRect((i-2)*b/4, first+j*length/rows, b/4-.12,length/rows-.11);
+        }
+        c.restore();
+        return true;
+    }
+    // Follow the surveyed building footprints, including rotated annexes. A
+    // separate seed keeps the scars still across scales and camera changes.
+    function drawWeathering(c, plan) {
+        const ruined = plan.state === 'ruin';
+        if (!ruined && plan.state !== 'hurt' && plan.state !== 'breach') return;
+        const rand = mkRng(plan.seed ^ 0x3285ac);
+        for (const shape of plan.occupancy) {
+            if (shape.layer !== 'building') continue;
+            const op = plan.ops[shape.opId - 1];
+            if (!ruined && op?.role !== 'principal' && (plan.seed + shape.opId*41) % 101 >= 32) continue;
+            const w = shape.r ?? shape.hx, d = shape.r ?? shape.hy;
+            if (!(w > 2 && d > 2)) continue;
+            c.save();
+            c.translate(shape.cx, shape.cy);
+            if (shape.kind !== 'circle') c.rotate(M.atan2(shape.sin,shape.cos));
+            const groups = plan.lost ? 11 : ruined ? 6 : 2;
+            for (let i=0; i<groups; i++) {
+                const a = rand()*TAU, x = w*M.cos(a), y = d*M.sin(a);
+                const r = M.min(w,d,8)*(.25+.48*rand());
+                c.fillStyle = i%2 ? 'rgba(107,98,68,.28)' : 'rgba(145,144,87,.38)';
+                c.beginPath(); c.ellipse(x,y,r*1.6,r,a,0,TAU); c.fill();
+                for (let j=0;j<5;j++) {
+                    const u=x+(rand()-.5)*r*3, v=y+(rand()-.5)*r*2;
+                    const edge=.47+rand()*1.38;
+                    c.fillStyle='#6e604d'; c.fillRect(u+.34,v+.41,edge*1.5,edge);
+                    c.fillStyle=j%2?'#b7a485':'#d3bea0'; c.fillRect(u,v,edge*1.5,edge);
+                }
+            }
+            c.restore();
+        }
+    }
+
+    // Only short stretches of the original foundation survive along a ruined court.
+    function brokenPaving(c, kit, plan, op) {
+        const [x, y, w, d] = op.args;
+        const rng = mkRng(plan.seed ^ (op.id * 751));
+        kit.softTerrainBlend(w * .76, d * .73, '110,100,88', plan.lost ? .22 : .46, x + w/2, y + d/2);
+        for (const side of [-1, 1]) {
+            for (const horizontal of [true, false]) {
+                const length = horizontal ? w : d, n = M.ceil(length / 2.2), step = length / n;
+                const phase = rng() * TAU;
+                for (let i = 0; i < n; i++) {
+                    if (rng() + .48 * M.cos(i * .71 + phase) < (plan.lost ? .96 : .61)) continue;
+                    const u = (i + .5) * step, v = .55 + rng() * .43;
+                    const a = x + (horizontal ? u : side < 0 ? v : w - v);
+                    const b = y + (horizontal ? side < 0 ? v : d - v : u);
+                    const dx = horizontal ? step * .91 : v, dy = horizontal ? v : step * .91;
+                    c.fillStyle = 'rgba(79,68,59,.48)';
+                    c.fillRect(a - dx/2 + .27, b - dy/2 + .35, dx, dy);
+                    c.fillStyle = rng() < .32 ? '#948c7d' : '#bab1a0';
+                    c.fillRect(a - dx/2, b - dy/2, dx, dy);
+                }
+            }
+        }
+    }
+
+    // A vacant plot collects soil irregularly, preserving the direction of
+    // vanished streets. This is drawn under both the flat and raised ruins.
+    function reclaimedGround(c, plan, env) {
+        const {x,y,bw,bd,angle}=plan.plot;
+        const {sample, jitter}=LandmarkPlan.variation((plan.formSeed ?? plan.seed) ^ 0x164bb);
+        const dry=env.zone==='desert', cold=env.zone==='ice'||env.zone==='tundra';
+        const hues=dry?['#af8d5b','#ceaf79','#9d8754']:cold?['#b7bebb','#d9dacf','#84948c']:['#7d884d','#aaac61','#5b783e'];
+        c.save();
+        c.translate(x,y); c.rotate(angle);
+        const mm=M.min(bw,bd), lost=plan.lost;
+        // Cluster plants on the same side of several neighbouring ruins.
+        for(let i=0;i<(lost?26:11);i++) {
+            const cx=bw*.394*jitter(i+214),cy=bd*.366*jitter(i+295);
+            const radius=mm*(.041+.099*sample(i+722));
+            for(let j=0;j<13;j++) {
+                const k=i*741+j;
+                const r=radius*(.157+.792*sample(k+25));
+                c.fillStyle=hues[(i+j)%3];
+                c.globalAlpha=(lost?.087:.054)+.056*sample(k+63);
+                c.beginPath();
+                c.ellipse(cx+radius*jitter(k+92),cy+radius*jitter(k+201),r,r*(.26+.371*sample(k+321)),.814*jitter(k+311),0,TAU);
+                c.fill();
+            }
+        }
+        c.restore();
+    }
+
+    // Shop doors, light pools and the side lanes follow the admitted buildings.
+    // This paint also becomes the ground texture for the orthographic 3D scene.
+    function lockTowpaths(c, plan) {
+        const {frame, plot, formSeed} = plan;
+        const {bw:w,bd:d} = plot;
+        const {middle,bays,half} = LandmarkPlan.flight(formSeed,w,d);
+        const {jitter,sample} = LandmarkPlan.variation(formSeed);
+        const flood = plan.lost || plan.state==='ruin';
+        c.save();
+        c.translate(frame.x,frame.y); c.rotate(frame.angle);
+        c.lineJoin='round'; c.lineCap='round';
+        const trace=(points,b)=>{
+            c.beginPath();
+            for (const [x,y] of points) c.lineTo(x,y);
+            c.lineWidth=b*1.43; c.strokeStyle=flood?'#64514139':'#7960447a'; c.stroke();
+            c.lineWidth=b; c.strokeStyle=flood?'#b09a7142':'#d0b783d8'; c.stroke();
+        };
+        for(const s of [-1,1]){
+            const way=s*.292*w;
+            for(let i=0;i<bays;i++) {
+                const y=middle(i);
+                if(!plan.lost || sample(i+74+s)>.57) trace([[way,y],[s*w*.477,y]],5.5);
+                if (i && (!flood||sample(901+i+s)>.36)) trace([[way,middle(i-1)],[way,y]],6.7);
+                c.fillStyle=flood?'#856e4931':'#ac92667b';
+                for(let j=0;j<113;j++){
+                    const key=i*121+j+2*s;
+                    c.beginPath();
+                    c.ellipse(s*w*(.266+.22*sample(key+51)),y+.453*d/bays*jitter(key),1.3+2.45*sample(key+141),.8+1.54*sample(key+55),j*.317,0,TAU);
+                    c.fill();
+                }
+            }
+            if(plan.lost)continue;
+            for (const dir of [-1,1]) {
+                const offset=jitter(41+s+dir*5);
+                const start=middle(dir===1?bays-1:0);
+                trace([[way,start],[way,dir*half],[s*.338*w,dir*(half+13)],
+                    [s*.397*w,dir*(half+17+offset*4)],[s*.461*w,dir*(half+14+offset*7)]],4.68);
+            }
+        }
+        c.restore();
+    }
+
+    // Shells collect in sheltered pockets on the reef apron. In the
+    // cave the same rock seams support patches of luminous lichen.
+    function foundationStones(c, { form, w, d }, submerged, shadow, sample, jitter) {
+        const phase = sample(form) * TAU;
+        const scale = M.min(3.5, M.min(w, d) * .07);
+        const tint = submerged ? ['#739a91', '#3e7274', '#aaa580'] : ['#655761', '#393748', '#a87548'];
+        for (let i = 0; i < 5; i++) {
+            const k = (form & 65535) + i * 83, a = phase + i * 2.4 + .37 * jitter(k);
+            const u = w * .51 * M.cos(a), v = d * .51 * M.sin(a);
+            for (let j = 0; j < 9; j++) {
+                const index = k + j * 6;
+                const x = u + scale * 3.6 * jitter(index + 1), y = v + scale * 2.4 * jitter(index + 2);
+                const r = scale * (.22 + .48 * sample(index + 3));
+                c.fillStyle = shadow + '97';
+                c.beginPath();
+                c.ellipse(x + .3 * r, y + .4 * r, r * 1.36, r, a, 0, TAU);
+                c.fill();
+                c.fillStyle = tint[j % 3];
+                c.beginPath();
+                c.ellipse(x, y, r, r * .68, a + jitter(index + 4), 0, TAU);
+                c.fill();
+                if (j % 3 === 2) {
+                    c.fillStyle = submerged ? '#f6ce9e' : '#ffc671';
+                    c.fillRect(x - .5 * r, y - .6 * r, r * .7, r * .7);
+                }
+            }
+        }
+    }
+
+    // Reuse the surveyed floor in both renderers. In an abandoned precinct
+    // silt and rock chips settle along its former foundations, even after the
+    // upper floors and their pools of light have disappeared.
+    function deepFoundations(c, plan, submerged) {
+        const dim = plan.lost || plan.state === 'ruin';
+        const { sample, jitter } = LandmarkPlan.variation(plan.formSeed);
+        c.save();
+        c.translate(plan.frame.x, plan.frame.y);
+        c.rotate(plan.frame.angle);
+        for (const op of plan.ops) {
+            if (op.type !== 'districtBuilding') continue;
+            const lot = op.args[4];
+            if (lot.role === 'foundation' || (!dim && lot.kind === 'tideStair')) continue;
+            const { kind, form, w, d } = lot;
+            const { x, y, angle } = op.turn;
+            c.save();
+            c.translate(x, y);
+            c.rotate(angle);
+            const lamp = kind === 'prismHall' || kind === 'lanternCap';
+            const warm = kind === 'mirrorStair' || kind === 'lampBooth' || (lamp && lot.variant % 3 === 0);
+            const light = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+            const ink = dim ? (submerged ? '#77a9a1' : '#938375') : warm ? '#ffc479' : submerged ? '#66c8bf' : '#72d4ca';
+            const shadow = submerged ? '#083744' : '#222031';
+            light.addColorStop(0, shadow + (dim ? '7c' : 'b0'));
+            if (dim) light.addColorStop(0.38, ink + '39');
+            else {
+                light.addColorStop(0.39, shadow + '9f');
+                light.addColorStop(0.56, ink + (lamp ? '68' : '41'));
+            }
+            light.addColorStop(1, ink + '00');
+            c.save();
+            c.scale(w * 0.96, d * 0.96);
+            c.fillStyle = light;
+            c.fillRect(-1, -1, 2, 2);
+            c.restore();
+            if (!dim && w > 8 && d > 8)
+                foundationStones(c, lot, submerged, shadow, sample, jitter);
+            for (let i = 0; i < 42; i++) {
+                const k = i * 7 + (form & 65535);
+                const a = sample(k) * TAU, r = 0.52 + 0.094 * jitter(k + 1);
+                const size = M.min(w, d) * (0.004 + 0.009 * sample(k + 2));
+                c.fillStyle = i % 3 ? shadow + '70' : ink + '8c';
+                const t = dim ? r / M.max(M.abs(M.cos(a)), M.abs(M.sin(a))) : r;
+                c.beginPath();
+                c.ellipse(w * t * M.cos(a), d * t * M.sin(a), size * (submerged ? 2.4 : 1),
+                    size * 0.62, submerged ? -angle + 0.21 * jitter(k + 3) : a, 0, TAU);
+                c.fill();
+            }
+            c.restore();
+        }
+        c.restore();
+    }
+    function lampMarket(c, plan) {
+        const {frame, plot}=plan;
+        const stalls=[], lamps=[], lane=[];
+        for(const op of plan.ops) {
+            if(op.type!=='districtBuilding')continue;
+            const lot=op.args[4];
+            if(lot.kind==='lampLane')lane.push(lot);
+            else if(lot.kind==='lampBooth')stalls.push(lot);
+            else lamps.push(lot);
+        }
+        const abandoned=plan.lost || plan.state==='ruin';
+        const {jitter,sample}=LandmarkPlan.variation(plan.formSeed);
+        const glow=(x,y,r,tint,falloff)=>{
+            const light=c.createRadialGradient(x,y,0,x,y,r);
+            light.addColorStop(0,tint);
+            light.addColorStop(.51,falloff);
+            light.addColorStop(1,falloff.slice(0,7)+'00');
+            c.fillStyle=light;
+            c.fillRect(x-r,y-r,2*r,2*r);
+        };
+        // Separate the pool of light from the surface it falls on. Cobble
+        // joints and the two service lanes should still be legible at night.
+        function path(p,q,width,seed){
+            const dx=q.x-p.x,dy=q.y-p.y,length=M.hypot(dx,dy);
+            if(length<1)return;
+            c.beginPath();c.moveTo(p.x,p.y);c.lineTo(q.x,q.y);
+            c.strokeStyle=abandoned?'#433e4843':'#392d39b8';c.lineWidth=width+2.1;c.stroke();
+            c.strokeStyle=abandoned?'#75635a32':'#a68368ad';c.lineWidth=width;c.stroke();
+            if(abandoned)return;
+            for(let i=0;i<length/2.52;i++){
+                const k=seed+29*i, t=2.52*(i+.38)/length;
+                const side=jitter(264+k)*.23*width/length;
+                c.fillStyle=i%4?'#edba81a0':'#976353a8';
+                c.beginPath();
+                c.ellipse(p.x+t*dx-side*dy,p.y+t*dy+side*dx,width*(.29+.115*sample(k)),.716+sample(198+k)*.45,M.atan2(dx,-dy)+.11*jitter(110+k),0,TAU);
+                c.fill();
+            }
+        }
+        c.save();
+        c.translate(frame.x,frame.y);
+        c.rotate(frame.angle);
+        c.lineCap='round';
+        c.lineJoin='round';
+        const size=M.min(plot.bw,plot.bd);
+        for(const [j,q] of [...lamps,...stalls].entries()){
+            glow(q.x,q.y,q.w*1.64,'#543d3e9c','#7159544e');
+            const target=lane.reduce((best,node)=>M.hypot(node.x-q.x,node.y-q.y)<M.hypot(best.x-q.x,best.y-q.y)?node:best);
+            path(q,target,M.min(q.w*.237,5.6),90+j*33);
+            for(let i=0;i<24;i++) {
+                const k=j*24+i+23;
+                const a=TAU*sample(k+154),r=q.w*(.346+.23*sample(k+912));
+                c.fillStyle=i%3?'#e5c08f5a':'#2d24285b';
+                c.beginPath();
+                c.ellipse(q.x+M.cos(a)*r,q.y+M.sin(a)*r,.602+sample(k),.291+.314*sample(351+k),a,0,TAU);
+                c.fill();
+            }
+        }
+        for(const lane of [-1,1]){
+            const row=stalls.filter(q=>q.x*lane>0).sort((p,q)=>p.y-q.y);
+            for(let j=1;j<row.length;j++)path(row[j-1],row[j],3.79,j*163);
+        }
+        if(!abandoned)for(const [j,lamp] of lamps.entries()){
+            const r=lamp.w*1.043;
+            const warm=lamp.variant%4===2;
+            glow(lamp.x,lamp.y,r*1.08,warm?'#ffb55e9a':'#66bfc469',warm?'#ff974630':'#33cbcb24');
+            for(let i=0;i<5;i++){
+                const a=TAU*(.2*i+.063*jitter(i+j));
+                const d=r*(.274+.052*jitter(184+i+j));
+                glow(lamp.x+M.cos(a)*d,lamp.y+M.sin(a)*d,r*(.175+.12*sample(99+i+j)),'#ffc67be5','#ffa04240');
+            }
+        }
+        const entry=lane[0];
+        if(!abandoned){
+            c.strokeStyle='#7e634eae';
+            c.lineWidth=size*.026;
+            c.beginPath();c.moveTo(entry.x,entry.y);c.lineTo(0,plot.bd*.523);c.stroke();
+        }
+        c.restore();
+    }
+
+    function drawPlan(c, plan, px, env, city3d) {
         const kit = PK.createKit(c, { culture: plan.culture, state: plan.state, mat: plan.material, px, env, seed: plan.seed });
+        const precinct = G.DataWonders.PRECINCT_BY_ID[plan.proto];
+        if (precinct?.deep) kit.pal.walk = precinct.tradition === 'dwarven' ? '#aa9381' : '#87afad';
         const { frame, plot } = plan;
         c.save();
         try {
@@ -2109,20 +2591,70 @@
                     else c.moveTo(plot.x + x, plot.y + y);
                 }
                 c.closePath();
+                if (plan.proto === 'harbor-salt') {
+                    // Keep the town clip, adding just the surveyed open reaches.
+                    c.save();
+                    c.translate(frame.x, frame.y);
+                    c.rotate(frame.angle);
+                    for (const op of plan.ops) {
+                        if (op.type !== 'districtBuilding' || op.role !== 'foundation') continue;
+                        const lot = op.args[4];
+                        if (lot.kind === 'saltpan' && lot.y < -plot.bd / 2)
+                            c.rect(lot.x - lot.w / 2, lot.y - lot.d / 2, lot.w, lot.d);
+                    }
+                    c.restore();
+                }
                 c.clip();
             }
+            if (precinct?.deep) {
+                deepFoundations(c, plan, precinct.tradition === 'astral');
+            } else if ((plan.kit || plan.lost) && !plan.quay && plan.state === 'ruin') {
+                reclaimedGround(c, plan, env);
+            }
+            const paved = city3d && !plan.lost && plan.proto === 'tomb-pyramid' && pyramidCourt(c, plan);
+            if(plan.proto==='cave-lamps')lampMarket(c,plan);
+            if(plan.proto==='magic-flightlocks')lockTowpaths(c,plan);
             const terrain = plan.ops.find(op => op.type === 'terrainPatch');
             if (terrain) kit.queue(terrain.pass, () => CUSTOM_DRAW.terrainPatch(c, plan, ...terrain.args));
             kit.pushFrame(frame.x, frame.y, frame.angle);
-            for (const op of plan.ops) {
-                if (op === terrain) continue;
+            for (const op of plan.lost ? plan.ops.flatMap(item => item.traces ?? item) : plan.ops) {
+                if (op === terrain || (city3d && !floorOps.has(op.type))) continue;
+                if (city3d && op.type==='sacredRoadNet' && (plan.proto==='fort-cliff'||plan.proto==='palace-peak')) continue;
+                if (city3d && op.zone==='core' && (op.type==='geoglyph' || (op.type==='roundHarbor' && plan.proto==='harbor-cothon') ||
+                    (op.type==='gardenPool' && ['tomb-island','palace-water','sanc-sea','garden-floating','garden-myriad'].includes(plan.proto)))) continue;
+                if (paved && (op.role === 'entry-walk' || op.role === 'court-walk' || op.role === 'site-approach' || op.type === 'stair')) continue;
+                if (city3d && op.type === 'sacredRoadNet' && op.args[4]?.style === 'processional') {
+                    const [x,y,u,v,{width}] = op.args;
+                    kit.pushFrame(x,y,M.atan2(v-y,u-x)-M.PI/2);
+                    kit.queue(op.pass, () => kit.streetMouth(-width*.5, 0, width, M.hypot(u-x,v-y)));
+                    kit.popFrame();
+                    continue;
+                }
                 if (op.turn) kit.pushFrame(op.turn.x, op.turn.y, op.turn.angle);
-                if (Object.hasOwn(CUSTOM_DRAW, op.type)) kit.queue(op.pass, () => CUSTOM_DRAW[op.type](c, plan, ...op.args));
+                if (plan.state === 'ruin' && ((op.type === 'terrace' && op.zone === 'annex' && op.supportedBy == null)
+                    || (plan.kit && op.type === 'streetMouth'))) {
+                    kit.queue(op.pass, () => brokenPaving(c, kit, plan, op));
+                } else if (precinct?.deep && op.type === 'streetMouth') {
+                    // Leave the ends open at crossings. The two verges are
+                    // inlaid with short courses of stone instead of solid lines.
+                    kit.queue(op.pass, () => {
+                        kit.streetMouth(...op.args);
+                        const [x, y, w, d] = op.args;
+                        const n = M.ceil(d / 4), step = d / n, edge = M.min(1.4, w * .13);
+                        c.fillStyle = precinct.tradition === 'astral' ? '#204956a6' : '#4837309c';
+                        for (let i = 0; i < n; i++) {
+                            const start = y + (i + .06) * step;
+                            c.fillRect(x, start, edge, step * .87);
+                            c.fillRect(x + w - edge, start, edge, step * .87);
+                        }
+                    });
+                } else if (Object.hasOwn(CUSTOM_DRAW, op.type)) kit.queue(op.pass, () => CUSTOM_DRAW[op.type](c, plan, ...op.args));
                 else kit.assemble([op]);
                 if (op.turn) kit.popFrame();
             }
             kit.popFrame();
             kit.flush();
+            if (!city3d && !plan.kit && !plan.lost) drawWeathering(c, plan);
         } finally {
             c.restore();
         }
@@ -2135,13 +2667,10 @@
         return plans.get(id);
     }
 
-    function drawWorldLayer(c, sk, cityInput, s, px, renderer = {}) {
-        if (!sk || !cityInput) return;
+    function scenePlans(renderer, sk, cityInput) {
+        if (!sk || !cityInput) return [];
         const list = ensurePlacements(renderer, sk, cityInput);
-        if (renderer.underground && cityInput.wonderCity?.kind === 'underground') {
-            renderer._undergroundPlan = drawUndergroundLayer(c, sk, cityInput, s, px);
-            return;
-        }
+        const plans = [];
         const cityProto = {
             canal: 'city-canal', 'lake-island': 'city-lake', cliff: 'city-cliff', underground: 'city-under', round: 'city-round',
             planned: 'city-planned', temples: 'city-temples', mudtower: 'city-mudtower', gleam: 'city-gleam'
@@ -2149,14 +2678,29 @@
         const wc = cityInput.wonderCity;
         const cityWonder = cityInput.wonders?.find(w => w?.base === 'city' && (!wc?.id || w.id === wc.id)) ||
             (wc && Object.hasOwn(cityProto, wc.kind) ? { ...wc, proto: wc.proto || cityProto[wc.kind], base: 'city' } : null);
-        drawMicroWorks(c, sk, cityInput, px, envColors(renderer, sk, renderer.culture));
         if (cityWonder && !list.some(p => p.w.id === cityWonder.id)) {
             const plan = getRenderedPlan(renderer, cityWonder, sk, { culture: renderer.culture });
-            if (plan) drawPlan(c, plan, px, envColors(renderer, sk, plan.culture));
+            if (plan) plans.push(plan);
         }
         for (const p of list) {
             const plan = getRenderedPlan(renderer, p.w, sk, { culture: renderer.culture, isWild: p.isWild, wonderSite: cityInput.wonderSite, precinct: p.precinct });
-            if (plan) drawPlan(c, plan, px, envColors(renderer, sk, plan.culture));
+            if (plan) plans.push(plan);
+        }
+        return plans;
+    }
+
+    function drawWorldLayer(c, sk, cityInput, s, px, renderer = {}, city3d = false) {
+        if (!sk || !cityInput) return;
+        if (renderer.underground && cityInput.wonderCity?.kind === 'underground') {
+            ensurePlacements(renderer, sk, cityInput);
+            renderer._undergroundPlan = drawUndergroundLayer(c, sk, cityInput, s, px);
+            return;
+        }
+        if (!city3d && cityInput.deep && cityInput.wonderSite && sk.siteGeo?.topography)
+            G.LandmarkKits.drawOutcrops(c, sk.siteGeo.topography);
+        drawMicroWorks(c, sk, cityInput, px, envColors(renderer, sk, renderer.culture));
+        for (const plan of scenePlans(renderer, sk, cityInput)) {
+            drawPlan(c, plan, px, envColors(renderer, sk, plan.culture), city3d);
         }
     }
 
@@ -2417,7 +2961,7 @@
     }
 
     G.TownWonderGrounds = {
-        planWonderLayout, resolvePlacements, ensurePlacements, drawWorldLayer, drawScreenLayer,
-        placementOf, anchorOf, isInsideWonder, microSpan
+        planWonderLayout, resolvePlacements, ensurePlacements, scenePlans, drawWorldLayer, drawScreenLayer,
+        placementOf, anchorOf, isInsideWonder, microSpan, geoglyphLines
     };
 })(typeof window !== 'undefined' ? window : globalThis);

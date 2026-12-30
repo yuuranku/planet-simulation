@@ -1,0 +1,47 @@
+/* Terrain is behind the original canvas. The original canvas owns input and upright labels. */
+#terrainSurface {
+    position:absolute; inset:0; width:100%; height:100%; pointer-events:none;
+    background:radial-gradient(ellipse at 50% 42%,#faf9f4,#e7e4dc 72%,#d6d2c8);
+}
+#terrainSurface.dark { background:radial-gradient(ellipse at 50% 42%,#24323a,#101821); }
+.terrain-on #map { background:transparent!important; }
+#terrainControl.city-mode { width:49px; }
+#terrainControl.city-mode #terrainPanel label:has([type=checkbox]) { display:none; }
+#terrainControl { position:relative; color:var(--type,#18191a); font-size:13px; }
+#terrainControl button { background:none; color:inherit; border:0; padding:0; font:inherit; cursor:pointer; }
+#terrainControl :is(#terrainToggle,#terrainAngles,#terrainPanel) {
+    background:var(--console,#f3f0e7); border:1px solid var(--soft-rule,#b5afa1);
+    box-shadow:0 4px 16px #0002;
+}
+#terrainControl #terrainToggle { width:49px; height:38px; border-bottom:2px solid var(--signal,#f55000); font:bold 15px ui-monospace,monospace; }
+#terrainControl #terrainToggle:is(:hover,[aria-pressed=true]) { background:var(--signal,#f55000); color:#141312; }
+#terrainAngles { position:absolute; right:0; bottom:calc(100% + 8px); width:49px; text-align:center; }
+#terrainControl #terrainNorth { width:39px; height:39px; display:block; margin:4px auto; }
+#terrainControl #terrainOptions { border-top:1px solid var(--soft-rule,#b5afa1); line-height:27px; width:100%; font-weight:700; }
+#terrainControl button:hover, #terrainControl #terrainOptions[aria-expanded=true] { color:var(--signal,#f55000); }
+#terrainControl #terrainPanel { position:absolute; bottom:0; right:calc(100% + 8px); padding:10px 15px; width:min(240px,65vw); }
+#terrainPanel header, #terrainPanel label { display:flex; align-items:center; justify-content:space-between; gap:10px; line-height:32px; }
+#terrainPanel header { font-size:15px; font-weight:700; border-bottom:1px solid var(--soft-rule,#b5afa1); margin-bottom:6px; }
+#terrainControl #terrainClose { font-size:20px; width:24px; }
+#terrainPanel input { min-width:0; flex:1; accent-color:var(--signal,#f55000); }
+#terrainPanel label:has(input[type=checkbox]) { justify-content:flex-start; }
+#terrainPanel label[hidden] { display:none; }
+#terrainPanel input[type=checkbox] { flex:0 0 auto; margin:0; }
+#terrainPanel output { font:12px ui-monospace,monospace; width:38px; text-align:right; }
+#terrainPanel p { border-top:1px solid var(--soft-rule,#b5afa1); margin:5px 0 0; padding-top:8px; line-height:1.65; font-size:12px; }
+#terrainReadout {
+    position:absolute; pointer-events:none; user-select:none; color:#241f1b;
+    font:11px/1.5 Consolas,monospace; font-variant-numeric:tabular-nums;
+    left:18px; top:18px; padding:10px 13px 8px; min-width:166px;
+    background:#f8f6eff0; border:1px solid #25201950; box-shadow:0 2px 6px #1d191011;
+}
+#terrainReadout b { font:700 11px system-ui; letter-spacing:1px; }
+#terrainReadout b::before { content:""; display:inline-block; width:5px; height:5px; margin:0 6px 2px 0; background:#ea510c; }
+#terrainReadout output { float:right; margin-left:14px; }
+#terrainReadout div { border-top:1px solid #18100f40; margin-top:6px; padding-top:5px; white-space:pre; letter-spacing:.65px; }
+html.ui-hidden #terrainReadout { display:none; }
+@media(max-height:550px) {
+    #terrainAngles { bottom:0; right:calc(100% + 6px); }
+    #terrainControl #terrainPanel { right:calc(100% + 62px); bottom:-90px; }
+    #terrainReadout { top:8px; left:8px; padding:5px 8px; }
+}

@@ -82,16 +82,16 @@
       for (let j = 0; j <= pieces; j++) if (!clear(mix(a, b2, j / pieces))) return false;
       return true;
     };
-    const xy = (k: number) => [l + k % n * step, t + Math.floor(k / n) * step];
+    const xy = (k: number): [number, number] => [l + k % n * step, t + Math.floor(k / n) * step];
     const cost = new Float32Array(n * n).fill(Infinity);
     for (let k = 0; k < cost.length; k++) {
       const p = xy(k);
       if (clear(p)) {
-        const bank = site.fbil(site.fine.wd, ...p);
+        const bank = site.fine ? site.fbil(site.fine.wd, ...p) : site.riverDist(p[0], p[1], 100);
         cost[k] = 1 + Math.min(1.6, Math.abs(bank - 10) * 0.012);
       }
     }
-    const snap = (p: any) => {
+    const snap = (p: readonly number[]): number => {
       const i = Math.round((p[0] - l) / step), j = Math.round((p[1] - t) / step);
       let best = -1, closest = Infinity;
       for (let y = Math.max(0, j - 3); y <= Math.min(n - 1, j + 3); y++) for (let x = Math.max(0, i - 3); x <= Math.min(n - 1, i + 3); x++) {

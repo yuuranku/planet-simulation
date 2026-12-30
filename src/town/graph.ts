@@ -3,7 +3,6 @@
     x: number[] = [];
     y: number[] = [];
     adj: number[][] = [];
-    keep: any = null;
     nodeKeep: number[] = [];
     ea: number[] = [];
     eb: number[] = [];
@@ -167,7 +166,11 @@
       if (endN < 0) {
         endN = this.nearestNode(bx, by, 0.05, cur);
         if (endN < 0) {
-          const near = this.edgesNear(bx - 0.05, by - 0.05, bx + 0.05, by + 0.05).find((e) => this.ea[e] !== cur && this.eb[e] !== cur && distPtSeg(bx, by, this.x[this.ea[e]], this.y[this.ea[e]], this.x[this.eb[e]], this.y[this.eb[e]]) < 0.02);
+          // 拐入已有道路并沿线走到半途时，终点应拆开这条边；不能从同一路口再铺一条重合的路。
+          const near = this.edgesNear(bx - 0.05, by - 0.05, bx + 0.05, by + 0.05).find((e) => {
+            const a = this.ea[e], b = this.eb[e];
+            return distPtSeg(bx, by, this.x[a], this.y[a], this.x[b], this.y[b]) < (this.onEdge(cur, e) ? 1e-6 : 0.02);
+          });
           endN = near !== void 0 ? this.splitEdge(near, bx, by) : this.addNode(bx, by);
         }
       }

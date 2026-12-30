@@ -101,7 +101,9 @@
     }
     return accepted.length;
   }
-  function dressCoast(_input: unknown, fine: any, channels: any[], seed: any, builtR: number, rough: number) {
+  function dressCoast(_input: unknown, fine: {
+    nf: number; cf: number; dem: Float32Array; kind: Uint8Array; level: Float32Array;
+  }, channels: { line: InstanceType<typeof LfLine>; w: number }[], seed: number, builtR: number, rough: number) {
     const { nf, cf, dem, kind, level } = fine, NF = nf * nf, half = (nf - 1) * cf / 2;
     const XF = (i: number) => -half + i * cf;
     const water = (k: number) => level[k] > -1e8 && dem[k] < level[k];
@@ -162,10 +164,10 @@
       const along = x * ax + y * ay, cross = Math.abs(x * ay - y * ax);
       return !(along > 0 && cross < builtR * 0.9 + 700 && r < builtR + al + 2200);
     };
-    const mouthClear = (x: number, y: number, r: number) => !channels.some((ch: any) => ch.line.near(x, y, r + ch.w * 2));
-    const placed: any[] = [], rocks: number[] = [], reefs: number[] = [];
-    const free = (x: number, y: number, r: number) => placed.every((p: any) => Math.hypot(p.x - x, p.y - y) > p.r + r + 60);
-    const stamp = (cx: number, cy: number, r: number, fn: any) => {
+    const mouthClear = (x: number, y: number, r: number) => !channels.some(ch => ch.line.near(x, y, r + ch.w * 2));
+    const placed: { x: number; y: number; r: number }[] = [], rocks: number[] = [], reefs: number[] = [];
+    const free = (x: number, y: number, r: number) => placed.every(p => Math.hypot(p.x - x, p.y - y) > p.r + r + 60);
+    const stamp = (cx: number, cy: number, r: number, fn: (k: number, x: number, y: number) => void) => {
       const i0 = Math.max(1, Math.floor((cx - r + half) / cf)), i1 = Math.min(nf - 2, Math.ceil((cx + r + half) / cf));
       const j0 = Math.max(1, Math.floor((cy - r + half) / cf)), j1 = Math.min(nf - 2, Math.ceil((cy + r + half) / cf));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) fn(j * nf + i, XF(i), XF(j));
@@ -173,7 +175,7 @@
     const rocky = Math.max(0, Math.min(1, rough * 1.6 + 0.15)), ms = Math.max(1, Math.min(1.8, Math.sqrt(half / 2400)));
     // —— 小岛 ——
     const wantIslets = isSea ? Math.min(4, Math.floor(0.7 + R() * 1.4 + 2.4 * rocky)) : Math.min(2, Math.floor(R() * 2.2));
-    const cand: any[] = [];
+    const cand: { x: number; y: number; off: number; score: number }[] = [];
     for (let t = 0; t < 900; t++) {
       const x = (R() * 2 - 1) * (half - 160), y = (R() * 2 - 1) * (half - 160), k = at(x, y);
       if (!open[k]) continue;
@@ -191,15 +193,19 @@
       if (r < 12 || !free(c.x, c.y, r * 1.7)) continue;
       const top = 0.9 + R() * (1.4 + 7 * rocky), phase = R() * 40, squash = 0.62 + R() * 0.38, ang = R() * Math.PI;
       const ca = Math.cos(ang), sa = Math.sin(ang);
+      // A lake bed may sit above sea level. Only the island profile can break this water surface.
+      const datum = level[at(c.x, c.y)];
       let landCells = 0;
-      stamp(c.x, c.y, r * 1.9, (k: number, x: number, y: number) => {
-        if (!open[k]) return;
+      stamp(c.x, c.y, r * 2.65, (k, x, y) => {
+        if (!open[k] || level[k] !== datum) return;
         const dx = x - c.x, dy = y - c.y, u = (dx * ca + dy * sa) / r, v = (-dx * sa + dy * ca) / (r * squash);
         const wob = 1 + 0.3 * nz(x / (r * 0.9) + phase, y / (r * 0.9) - phase) + 0.12 * nz(x / (r * 0.3) - phase, y / (r * 0.3) + 3.3);
         const rr = Math.hypot(u, v) / Math.max(0.35, wob);
-        const profile = top * (1 - lfStep(0.12, 1, rr)) - 2.4 * lfStep(1, 1.85, rr);
+        if (rr >= 1.85) return;
+        const profile = datum + top * (1 - lfStep(0.12, 1, rr)) - 2.4 * lfStep(1, 1.85, rr);
         dem[k] += Math.max(0, profile - dem[k]) * (1 - lfStep(1, 1.85, rr));
-        if (dem[k] >= 0) {
+        if (rr <= 1 && dem[k] >= datum) {
+          open[k] = 0;
           kind[k] = 0;
           level[k] = -1e9;
           landCells++;
@@ -211,7 +217,7 @@
       const nRocks = Math.round(rocky * (2 + R() * 4) + R() * 1.5);
       for (let q = 0; q < nRocks; q++) {
         const a = R() * Math.PI * 2, d = r * (1.15 + R() * 0.8), x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
-        if (open[at(x, y)] && dem[at(x, y)] < 0) rocks.push(x, y, 1.8 + R() * 3.6 * (0.6 + rocky));
+        if (open[at(x, y)] && dem[at(x, y)] < datum) rocks.push(x, y, 1.8 + R() * 3.6 * (0.6 + rocky));
       }
     }
     // —— 暗礁浅滩 ——

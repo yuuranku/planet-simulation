@@ -10,9 +10,9 @@ function randomFor(identity){
     value^=value+Math.imul(value^value>>>7,value|61);return((value^value>>>14)>>>0)/4294967296;};
 }
 
-export function createGlobeEnvironment({scene,axis,spin,camera,mount,identity,naturalSurface,gridDigest,anisotropy,maxTextureSize,solar,ring,dayNight,draw}){
+export function createGlobeEnvironment({scene,axis,spin,camera,mount,identity,anisotropy,maxTextureSize,solar,ring,dayNight,draw}){
   let disposed=false,hours=0;
-  const cover=createCloudCover({naturalSurface,gridDigest,anisotropy,maxTextureSize}),cloudPhase=0;
+  const cover=createCloudCover({gridDigest:identity,anisotropy,maxTextureSize}),cloudPhase=0;
   const cloudUniforms={atlasCloudCover:{value:cover.texture},atlasCloudPhase:{value:cloudPhase},
     atlasCloudOpacity:{value:1},atlasCloudReady:{value:0}};
   const cloudLighting={...solar,...ring,...cloudUniforms,atlasDayNight:dayNight};
@@ -112,7 +112,7 @@ export function createGlobeEnvironment({scene,axis,spin,camera,mount,identity,na
     ready,cloudTexture:cover.texture,cloudUniforms,
     setTheme(key){
       // Keep administrative colours and boundaries legible through quieter clouds.
-      cloudUniforms.atlasCloudOpacity.value=key==='terrain'?Number(document.getElementById('globe-clouds').value):['political','control','provinces'].includes(key)?.28:0;
+      cloudUniforms.atlasCloudOpacity.value=key==='terrain'?Number(document.getElementById('globe-clouds').value):['country','govern','province','system','dejure','political','control','provinces'].includes(key)?.28:0;
       refresh();
     },
     refresh,

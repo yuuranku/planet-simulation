@@ -1,7 +1,6 @@
     function deepLayer(kind: string) {
         if (!['cave','seabed'].includes(kind) || !world?.cfg.magic?.enabled || !world.cfg.magic[kind])
             throw Error('这个世界未开启该层文明');
-        if (!GWor.DeepAtlas) importScripts('deep-atlas.js?build='+RESOURCE_BUILD);
         if (!deepLayers.has(kind)) deepLayers.set(kind,GWor.DeepAtlas.build(world,kind));
         return deepLayers.get(kind);
     }
@@ -12,7 +11,8 @@
         w.M = GWor.MagicField.build(w, magic, magicSeed(w.cfg));
     }
     // 先用自然水系选址。程序地形只塑形一次，手绘河流在最终地形上汇流。
-    function naturalWorld(P: any, cfg: any, progress: any, earthReference: any, procedural: any) {
+    function naturalWorld(P: GeoInput['P'], cfg: StageConfigWor, progress: (stage: string, fraction: number) => void,
+        earthReference: { geo: Parameters<typeof applyEarthRivers>[2] } | null, procedural: boolean) {
         const climate = stageConfig(cfg,'c'), hydro = stageConfig(cfg,'t');
         const sculpt = procedural && cfg.magic?.enabled && cfg.magic.terrain;
         const K = GWor.Climate.simulate(P, climate, progress);
@@ -47,14 +47,48 @@
         if (copy.shaped) GWor.MagicRelief.vegetation(copy,fields.Cl);
     }
     // 没有选到地表居民时仍生成真实地形、河网和自然胜景。深层各自在首次查看时建城。
-    function emptySurface(P: any, Hy: any, cfg: any) {
+    function emptySurface(P: GeoInput['P'], Hy: { lake: ArrayLike<number> }, cfg: { worldName?: string }) {
         const {W,H}=P, absent=new Int16Array(W*H).fill(-1);
         const land = Uint8Array.from(P.elev, (z: number, i: number): number => +(z > 0 && !Hy.lake[i]));
         const layers=Object.fromEntries(['country','province','language','religion','culture'].map(k=>[k,absent]));
         return {name:cfg.worldName||'无居民地表',human:{W,H,land,layers},countries:[],provinces:[],cultures:[],
             languages:[],religions:[],cities:[],roads:[],waterways:[]};
     }
+    // 程序世界的 P 包含最终地貌，魔法塑形还必须带齐编辑所需的原始高程和对应的魔法场。
+    function snapshotPlanet(cached: GenerateCheckpointBase, cfg: StageConfigWor & { W: number; H: number }): Record<string, unknown> | undefined {
+        const value = cached['P'];
+        if (!value || typeof value !== 'object') return;
+        const p = value as Record<string, unknown>;
+        const { W, H, cW, cH, elev, coreOf, plate, F, C } = p;
+        if (p['terrainImport'] || W !== cfg.W || H !== cfg.H || typeof cW !== 'number' || typeof cH !== 'number' ||
+            !(elev instanceof Float32Array) || elev.length !== W * H ||
+            !(plate instanceof Uint8Array) || plate.length !== cW * cH ||
+            !(coreOf instanceof Uint8Array) || coreOf.length !== cW * cH) return;
+        if (cfg.magic?.enabled && cfg.magic.terrain) {
+            const magic = cached.M;
+            const base = p['magicBase'] as { elev?: unknown } | undefined;
+            if (!(base?.elev instanceof Float32Array) || base.elev.length !== W * H || base.elev === elev ||
+                !magic?.shaped || magic.seed !== magicSeed(cfg) || magic.W !== W || magic.H !== H ||
+                magic.cW !== cW || magic.cH !== cH || !Array.isArray(magic.sites) ||
+                !(magic.regions instanceof Uint8Array) || magic.regions.length !== cW * cH ||
+                !(magic.surface?.zone instanceof Uint8Array) || magic.surface.zone.length !== W * H ||
+                !(magic.surface.strength instanceof Uint8Array) || magic.surface.strength.length !== W * H) return;
+        }
+        const grid = (v: unknown, w: number, h: number) => {
+            if (!v || typeof v !== 'object') return false;
+            const g = v as Record<string, unknown>;
+            return g['W'] === w && g['H'] === h && g['N'] === w * h &&
+                ['lat', 'cosLat', 'sinLat'].every(k => g[k] instanceof Float32Array && g[k].length === h) &&
+                ['sinLon', 'cosLon'].every(k => g[k] instanceof Float32Array && g[k].length === w);
+        };
+        if (grid(F, W, H) && grid(C, cW, cH)) return p;
+        return;
+    }
     interface GenerateCheckpointBase {
+        M?: {
+            W: number; H: number; cW: number; cH: number; seed: number; shaped?: boolean;
+            sites: unknown[]; regions: Uint8Array; surface?: { zone: Uint8Array; strength: Uint8Array };
+        };
         Cv: {
             hist: { W: number; gdist?: unknown; civLib?: unknown };
             wonders?: unknown;
@@ -64,6 +98,7 @@
         };
         historyCv?: { hist?: { W: number; gdist?: unknown }; [key: string]: unknown };
         Hc: {
+            Pol?: unknown;
             R: { Heap?: unknown; [key: string]: unknown };
             D: { titlesOf?: unknown; stageNamesOf?: unknown; civType?: unknown; [key: string]: unknown };
             [key: string]: unknown;
@@ -83,8 +118,10 @@
         epoch?: number;
         snapshot?: boolean;
     }
-    function generateWor(cfg: any, post: any, terrainRaster: any, creation: any, current: any, creationFull: any, earthReference: any, checkpoint?: GenerateCheckpoint | null) {
+    function generateWor(cfg: any, post: PostWor, terrainRaster: GenerationFieldsWor['terrainRaster'], creation: any, current: unknown, creationFull: any, earthReference: any, checkpoint?: GenerateCheckpoint | null) {
         const t0 = Date.now();
+        const geoEdits = editorGeoWor(creation, cfg);
+        if (geoEdits) cfg = { ...cfg, geoEditRev: geoEdits.geoEditMeta.rev };
         const prevCoastV = GWor.Noise.coastVersionOf ? GWor.Noise.coastVersionOf() : undefined;
         const targetCoastV = earthReference || cfg.terrainInput ? 1 : cfg.terrainV;
         let published = false;
@@ -95,25 +132,34 @@
         abortStripJobs(); // 新世界作废所有在途条带
         // Stage codes also serve single-stage editor tools. Weight them for a complete world here.
         const milestones = [[0, 0], [0.865, 0.15], [0.955, 0.26], [0.968, 0.36], [0.971, 0.85], [0.972, 0.88], [0.976, 0.96], [1, 1]];
+        const saveStart = .78;
         const progress = (stage: string, f: number) => {
             let i = 1;
             while (i < milestones.length - 1 && f > milestones[i][0])
                 i++;
             const [begin, a] = milestones[i - 1], [end, b] = milestones[i];
-            post({ type: 'progress', stage, f: a + (b - a) * (f - begin) / (end - begin) });
+            const fraction = a + (b - a) * (f - begin) / (end - begin);
+            // 读到的快照若未通过地理校验，也会走完整推演和写盘流程。
+            const saving = checkpoint && f <= .985;
+            post({ type: 'progress', stage, f: saving ? Math.min(saveStart, fraction * .8) : fraction });
         };
         // 专题图单独重摇：各推演阶段可用独立的种子偏移（rolls），上游阶段不变，下游随之重算
         const cfgAt = (k: string) => stageConfig(cfg, k);
         const authored = !earthReference && creation?.buildMode === 'authored';
         const vacant=!authored&&!GWor.HumanRules.species(cfg).length;
-        if(vacant)checkpoint=null;
-        if (authored || vacant)
+        if (authored || vacant) {
+            checkpoint = null;
             cfg = { ...cfg, authoredPresent: true };
-        let P = earthReference ? GWor.TerrainImport.build(cfgAt('t'), { ...earthReference, surveyed: true }, progress)
-            : GWor.Planet.build(cfgAt('t'), progress, terrainRaster);
-        const fixedPlates = earthReference && applyEarthPlates(P, earthReference.plate);
+        }
         const cached = checkpoint?.base;
-        if (cached) {
+        const storedPlanet = checkpoint?.snapshot && !terrainRaster && cached && snapshotPlanet(cached, cfg);
+        let P = storedPlanet || (earthReference ? GWor.TerrainImport.build(cfgAt('t'), { ...earthReference, surveyed: true }, progress)
+            : GWor.Planet.build(cfgAt('t'), progress, terrainRaster));
+        const fixedPlates = earthReference && applyEarthPlates(P, earthReference.plate);
+        // 魔法历史对应塑形后的 P，不能把未塑形的随机地形拼给它。
+        const missingRelief = checkpoint?.snapshot && cfg.magic?.enabled && cfg.magic.terrain && !storedPlanet;
+        if (!missingRelief && cached?.Cv?.hist && cached.Hc?.R && cached.Hc.D && cached.Hc.Pol && GWor.GeoSubstrate.validateSnapshotGeo({ ...cached, P, cfg })) {
+            if (storedPlanet) rebindPlanetObject(storedPlanet);
             const h = cached.Cv.hist;
             h.gdist = GWor.Society.gridDistance(h.W);
             if (cached.historyCv?.hist) cached.historyCv.hist.gdist = h.gdist;
@@ -124,18 +170,17 @@
                 if (field) GWor.Noise.bindTerrain(field, P.terrainImport);
             if (cached.Hy.lakeRel) GWor.Hydro.bindLakeGeometry(cached.Hy.lakeRel);
             const merged = { ...cached, P, cfg: { ...cfg, soloRolls: {} }, fromEarthCache: !checkpoint?.snapshot, fromSnapshot: !!checkpoint?.snapshot };
-            // 地球缓存命中后补算自然胜景、重大工程或按当前奇观参数重算奇观
-            if (GWor.HistoryApply && merged.Hc && (!merged.Cv.wonders || !merged.Cv.naturals || !merged.Cv.works)) {
+            // 完整快照已保存奇观、工程和编年。仅在 finish 中按实际重摇次数更新奇观。
+            if (!creation && GWor.HistoryApply && (!merged.Cv.wonders || !merged.Cv.naturals || !merged.Cv.works))
                 GWor.HistoryApply.buildPoiLayers(merged, merged.Hc, 0);
-            } else if (GWor.HistoryApply && merged.Hc) {
-                GWor.HistoryApply.rebuildWondersOnly(merged, merged.Hc, 0);
-            }
             merged.cfg = cfg;
             finish(merged);
             published = true;
             return;
         }
-        let terrainBase: any = null;
+        // 地理或历史不完整时，整次重算须从干净的程序地形出发。
+        if (storedPlanet) P = GWor.Planet.build(cfgAt('t'), progress, terrainRaster);
+        let terrainBase: Pick<GeoInput, 'P' | 'K' | 'Hy' | 'M'> | null = null;
         if (authored) {
             const mask = creationFull?.human?.land, lakes = P.terrainImport?.lakes;
             if (!lakes || mask?.length !== P.elev.length)
@@ -187,23 +232,59 @@
         if (!earthReference && !authored && creation?.overlayTerrain && creationFull?.currentElevation) {
             progress('地形 · 载入编辑后的地势', 0.9);
             terrainBase = { P, K: nextWorld.K, Hy: nextWorld.Hy, M: nextWorld.M };
-            nextWorld = editorNatureFields({ cfg, physicalElev: creationFull.currentElevation, outlineLakes: creationFull.outlineLakes,
+            nextWorld = editorNatureFields({ cfg, geoEdits, physicalElev: creationFull.currentElevation, outlineLakes: creationFull.outlineLakes,
                 baseWorld: terrainBase }, progress);
             P = nextWorld.P;
         }
         let { Cl, Hy } = nextWorld, provincePlan: any;
         // 工程选址与导航必须使用和地图完全相同的河段编号、顶点序列。
         Hy.riversView = earthReference ? Hy.rivers : riversForView(P, Hy);
+        progress('地理 · 岩层、海洋、水文节律与自然风险', .868);
+        if (geoEdits) nextWorld.geoEdits = geoEdits;
+        nextWorld.Geo ??= GWor.GeoSubstrate.buildWorldGeo(nextWorld, cfg);
         if (terrainBase)
             nextWorld.terrainBase = terrainBase;
         if (authored || vacant) {
             progress(vacant?'地图 · 记录无人地表':'地图 · 载入当前编辑', 0.976);
-            const geography = GWor.Society.run(P, Cl, Hy, cfgAt('s'), progress, { M: nextWorld.M, geographyOnly: true, authored: true });
+            const geography = GWor.Society.run(P, Cl, Hy, cfgAt('s'), progress, { M: nextWorld.M, K: nextWorld.K, Geo: nextWorld.Geo, geographyOnly: true, authored: true });
             if (authored && P.magicBase) {
-                const {land,layers}=creationFull.human;
-                for(let i=0;i<land.length;i++) {
-                    land[i]=+(P.elev[i]>0 && !Hy.lake[i]);
-                    if(!land[i]) for(const key of GWor.Creation.LABELS) layers[key][i]=-1;
+                const { land, layers } = creationFull.human;
+                for (let i = 0; i < land.length; i++) {
+                    land[i] = +(P.elev[i] > 0 && !Hy.lake[i]);
+                    if (!land[i]) for (const key of GWor.Creation.LABELS) layers[key][i] = -1;
+                }
+                // 魔法地貌可能下沉成海/成湖，自动将淹没城市迁至最近岸线或无陆地时清理，避免 authored 崩溃。
+                if (Array.isArray(creationFull.cities) && creationFull.cities.length) {
+                    const hasAnyLand = land.some(Boolean);
+                    const nearest = hasAnyLand ? GWor.Creation.nearestCellFinder(P.W, P.H, land) : null;
+                    const removedCities = new Set<number>();
+                    for (const city of creationFull.cities) {
+                        const fx = ((Math.floor(city.x * 2) % P.W) + P.W) % P.W;
+                        const fy = Math.max(0, Math.min(P.H - 1, Math.floor(city.y * 2)));
+                        if (land[fy * P.W + fx]) continue;
+                        if (nearest) {
+                            const best = nearest(city.x * 2 - 0.5, city.y * 2 - 0.5);
+                            if (best >= 0) {
+                                city.x = (best % P.W + 0.5) / 2;
+                                city.y = (Math.floor(best / P.W) + 0.5) / 2;
+                                continue;
+                            }
+                        }
+                        removedCities.add(city.id);
+                    }
+                    if (removedCities.size) {
+                        creationFull.cities = creationFull.cities.filter((c: { id: number }) => !removedCities.has(c.id));
+                        for (const p of creationFull.provinces || []) {
+                            if (removedCities.has(p.seat)) p.seat = null;
+                            if (removedCities.has(p.autoSeat)) p.autoSeat = null;
+                        }
+                        for (const key of ['roads', 'waterways']) {
+                            for (const r of creationFull[key] || []) {
+                                if (removedCities.has(r.a)) r.a = null;
+                                if (removedCities.has(r.b)) r.b = null;
+                            }
+                        }
+                    }
                 }
             }
             nextWorld = GWor.CreationCurrent.fromDraft(nextWorld, vacant?emptySurface(P,Hy,cfg):creationFull, geography);
@@ -211,9 +292,9 @@
             refreshAuthored(nextWorld);
         }
         else {
-            const { Cv, Hc, generatedProvinces } = simulateHumanHistory(P, Cl, Hy, cfg, progress, creation, nextWorld.M);
+            const { Cv, Hc, generatedProvinces } = simulateHumanHistory(P, Cl, Hy, cfg, progress, creation, nextWorld.M, nextWorld);
             if (!creation || (!Object.keys(creation.layers || {}).length && !creation.cities && !creation.cityAnchors && !creation.roads && !creation.waterways)) {
-                generatedSocieties.set(P, { Cl, Hy, key: humanConfigKey(cfg), Cv });
+                generatedSocieties.set(P, { Cl, Hy, rev: nextWorld.Geo.rev, key: humanConfigKey(cfg), Cv });
             }
             if (earthReference) {
                 Cv.plates = fixedPlates;
@@ -231,9 +312,21 @@
             nextWorld = GWor.CreationFinalize.apply(nextWorld, creation, creationFull, !!creation.recomputeAutoHuman, provincePlan);
         if (checkpoint) {
             const myEpoch = checkpoint.epoch;
-            progress(checkpoint.snapshot ? '世界 · 保存本机快照' : '地球 · 保存本机推演结果', 0.985);
-            published = true; // 异步收尾自行恢复/提交 coastVersion
-            const saving = checkpoint.snapshot ? GWor.WorldSnapshot.save(checkpoint.key, nextWorld) : GWor.EarthCache.save(checkpoint.key, nextWorld);
+            const stage = checkpoint.snapshot ? '世界 · 保存本机快照' : '地球 · 保存本机推演结果';
+            progress(stage, 0.985);
+            const onProgress = (done: number, total: number) => {
+                if (myEpoch !== undefined && myEpoch !== genEpoch) return;
+                post({ type: 'progress', stage: done === total ? '正在确认本机存档' : stage + '（' + done + ' / ' + total + '）',
+                    f: saveStart + (.98 - saveStart) * done / total });
+            };
+            // 异步写快照期间先恢复旧世界的 coastVersion，避免覆盖旧世界正在响应的 render/probe/覆盖层；真正切入 finish 前再切换。
+            if (prevCoastV !== undefined)
+                GWor.Noise.setCoastVersion(prevCoastV);
+            published = true;
+            // 单独导入的高度图按原始像素重建 P。创作底稿仍需保存地理编辑等附加字段。
+            const saving = checkpoint.snapshot
+                ? GWor.WorldSnapshot.save(checkpoint.key, nextWorld, onProgress, { creating: true, includeTerrain: !terrainRaster || !!creation })
+                : GWor.EarthCache.save(checkpoint.key, nextWorld, onProgress);
             return saving.then(() => undefined, (error: unknown) => {
                 nextWorld.cacheWarning = error instanceof Error ? error.message : String(error);
             }).then(() => {
@@ -257,7 +350,9 @@
             else if (!authored && !vacant && creation && creationFull)
                 refreshCurrentTopics(nextWorld);
             applySoloRolls(nextWorld, progress);
-            progress('地图 · 准备图层与渲染', 0.99);
+            if (nextWorld.fromSnapshot || nextWorld.fromEarthCache)
+                post({ type: 'progress', stage: '地图 · 准备地形与水系', f: .46 });
+            else progress('地图 · 准备图层与渲染', 0.99);
             publishWorld(nextWorld, post, 'ready');
         }
         } finally {
@@ -268,7 +363,7 @@
     // ---------- 仅重摇本图：只换这一张图自己的随机，其余专题图、国家、城市与标注原样保留；可回到上一版 ----------
     // 只开放给能单独成立的图：板块、气候类各图、人口/种族/文明/语言/宗教分布、省份划分。
     // 地形与水系是整颗星球的底座；国家疆域、实际治理、行政制度、法理疆域与遗迹是同一部列国历史的结果——它们只能连同相关图一起重摇。
-    const SOLO_ORDER = ['plates', 'koppen', 'biome', 'veg', 'soil', 'agri', 'habit', 'sprecip', 'stemp', 'smonsoon', 'scurrent', 'pop', 'species', 'culture', 'language', 'religion', 'province', 'poi'];
+    const SOLO_ORDER = ['plates', 'geology', 'hazard', 'koppen', 'biome', 'veg', 'soil', 'agri', 'habit', 'sprecip', 'stemp', 'smonsoon', 'scurrent', 'pop', 'species', 'culture', 'language', 'religion', 'province', 'poi'];
     function soloSeedFor(seed: number, topic: string, count: number) {
         let h = ((seed | 0) ^ Math.imul(count | 0, 0x9e3779b1) ^ 0x517cc1b7) | 0;
         for (let i = 0; i < topic.length; i++)
@@ -276,9 +371,9 @@
         return (h ^ (h >>> 15)) | 0;
     }
     function soloFields(w: any, topic: string) {
-        const { P, K, Cl, Cv } = w;
+        const { K, Cl, Cv } = w;
         switch (topic) {
-            case 'plates': return [[P, ['plate', 'crust', 'plates', 'bSegs', 'bMarks']], [Cv, ['plates']]];
+
             case 'koppen': return [[Cl, ['koppen']]];
             case 'biome': return [[Cl, ['biome']]];
             case 'veg': return [[Cl, ['veg']]];
@@ -311,8 +406,41 @@
         if (b)
             soloFields(w, topic).forEach(([o, keys]: any, i: number) => keys.forEach((k: any, j: number) => { o[k] = b[i][j]; }));
     }
-    function applySoloTopic(w: any, topic: string, count: number, progress: any) {
+    function applySoloTopic(w: any, topic: string, count: number, progress: (stage: string, f: number) => void) {
         if (w.cfg.earthReference && topic === 'plates') throw Error('地球板块来自固定的实测底图');
+        if (topic === 'plates' || topic === 'geology' || topic === 'hazard') {
+            const { cfg, P } = w;
+            const rolls = { ...cfg.soloRolls, [topic]: count };
+            if (!rolls.plates && !rolls.geology && !rolls.hazard) {
+                delete w._soloGeoOverlay;
+                return;
+            }
+            let plateNames, visualP = P;
+            if (rolls.plates) {
+                const count = rolls.plates;
+                const sSeed = soloSeedFor(cfg.seed, 'plates', count);
+                const rnd = GWor.Noise.mulberry32(sSeed);
+                const tec = GWor.Planet.hypotheticalTectonics({ ...cfg, seed: sSeed }, P.elev,
+                    (stage: string | number, f: number) => progress?.('板块 · 重摇本图', typeof stage === 'number' ? stage : f));
+                visualP = { ...P, ...tec, cores: [] };
+                const libs = GWor.NameGen ? GWor.NameGen.libraries(cfg) : (GWor.CULTURE_LIBRARIES || []);
+                const used = new Set();
+                const drawName = GWor.NameGen?.drawer ? GWor.NameGen.drawer(used, rnd) : null;
+                plateNames = tec.plates.map((p: { id: number; lon: number; lat: number; ve: number; vn: number; speed: number; continental: boolean; area: number }) => {
+                    const x = (p.lon + 180) / 360 * P.W, y = (90 - p.lat) / 180 * P.H;
+                    const lib = libs.length ? libs[Math.abs((p.id + count * 7) % libs.length)] : null;
+                    const base = drawName && lib ? drawName(lib, 'regions') : `第${p.id + 1}`;
+                    const desc = !p.continental ? (p.area > 0.06 * 4 * Math.PI ? '大洋' : '海') : '陆';
+                    return { name: String(base).replace(/(地区|平原|高原)$/, '') + desc + '板块', x, y, ve: p.ve, vn: p.vn, speed: p.speed, continental: p.continental, area: p.area };
+                });
+            }
+            // 覆盖只在完整构造成功后替换，不让重摇或取消改写模拟真源。
+            const seed = rolls.geology ? soloSeedFor(cfg.seed, 'geology', rolls.geology) : cfg.seed;
+            const hazardSeed = rolls.hazard ? soloSeedFor(cfg.seed, 'hazard', rolls.hazard) : cfg.seed;
+            const overlay = GWor.GeoSubstrate.overlay({ ...w, P: visualP }, seed, hazardSeed, !!(rolls.geology || rolls.plates), !!rolls.plates);
+            w._soloGeoOverlay = { ...overlay, P: visualP, plateNames };
+            return;
+        }
         saveSoloBackup(w, topic);
         restoreSoloBackup(w, topic);
         // 回到初始版本同样换了一批事件。下次打开时与当前地图一起重新整理编年。
@@ -328,25 +456,6 @@
         const landMask = () => Uint8Array.from(P.elev, (z: number, i: number) => +(z > 0 && !Hy.lake[i]));
         const report = (s: string, f: number) => progress && progress(s, f);
         const phase = (title: string) => (stage: string | number, fraction: number) => report(title, typeof stage === 'number' ? stage : fraction);
-        if (topic === 'plates') {
-            const tec = GWor.Planet.hypotheticalTectonics({ ...cfg, seed: sSeed }, P.elev, phase('板块 · 重摇本图'));
-            P.plate = tec.plate;
-            P.crust = tec.crust;
-            P.plates = tec.plates;
-            P.bSegs = tec.bSegs;
-            P.bMarks = tec.bMarks;
-            const libs = GWor.NameGen ? GWor.NameGen.libraries(cfg) : (GWor.CULTURE_LIBRARIES || []);
-            const used = new Set();
-            const drawName = GWor.NameGen?.drawer ? GWor.NameGen.drawer(used, rnd) : null;
-            Cv.plates = tec.plates.map((p: any) => {
-                const x = (p.lon + 180) / 360 * P.W, y = (90 - p.lat) / 180 * P.H;
-                const lib = libs.length ? libs[Math.abs((p.id + count * 7) % libs.length)] : null;
-                const base = drawName && lib ? drawName(lib, 'regions') : `第${p.id + 1}`;
-                const desc = !p.continental ? (p.area > 0.06 * 4 * Math.PI ? '大洋' : '海') : '陆';
-                return { name: String(base).replace(/(地区|平原|高原)$/, '') + desc + '板块', x, y, ve: p.ve, vn: p.vn, speed: p.speed, continental: p.continental, area: p.area };
-            });
-            return;
-        }
         if (['koppen', 'biome', 'veg', 'soil', 'agri', 'habit', 'sprecip', 'stemp', 'smonsoon', 'scurrent'].includes(topic)) {
             const r = GWor.Noise.mulberry32(sSeed ^ 0x7f4a7c15);
             const cCfg = { ...cfg, seed: sSeed, tempBias: cfg.tempBias + (r() * 2 - 1) * 1.6, moisture: cfg.moisture * (0.86 + 0.28 * r()) }; // 与「气候」整组重摇同样的幅度
@@ -361,13 +470,13 @@
             else if (topic === 'veg')
                 Cl.veg = Cl2.veg;
             else if (topic === 'soil')
-                w.soloSoil = GWor.Soil.of({ P, Cl: Cl2, Hy, cfg: cCfg });
+                w.soloSoil = GWor.Soil.of({ P, Cl: Cl2, Hy, cfg: cCfg, Geo: w.Geo });
             else if (topic === 'agri') {
-                const g2 = GWor.Society.run(P, Cl2, Hy, cCfg, phase('农业 · 重摇本图'), { M: w.M, geographyOnly: true });
+                const g2 = GWor.Society.run(P, Cl2, Hy, cCfg, phase('农业 · 重摇本图'), { M: w.M, K: K2, Geo: w.Geo, geographyOnly: true });
                 Cv.agri = g2.agri;
             }
             else if (topic === 'habit') {
-                const g2 = GWor.Society.run(P, Cl2, Hy, cCfg, phase('宜居度 · 重摇本图'), { M: w.M, geographyOnly: true });
+                const g2 = GWor.Society.run(P, Cl2, Hy, cCfg, phase('宜居度 · 重摇本图'), { M: w.M, K: K2, Geo: w.Geo, geographyOnly: true });
                 Cv.hab = g2.hab;
             }
             else if (topic === 'sprecip')
@@ -388,7 +497,7 @@
             return;
         }
         if (topic === 'culture' || topic === 'language' || topic === 'religion') {
-            const res = GWor.Society.run(P, Cl, Hy, { ...cfg, seed: sSeed }, phase('人文 · 重摇本图'), { M:w.M, theme: topic });
+            const res = GWor.Society.run(P, Cl, Hy, { ...cfg, seed: sSeed }, phase('人文 · 重摇本图'), { M: w.M, K, Geo: w.Geo, theme: topic });
             const proj = GWor.Borders.projectLayers(res, landMask(), P.W, [topic]);
             // 单图假设只供地图消费。城市、国家及历史记录继续引用本世界的字典。
             const theme = w[topic + 'Theme'] = { [topic]: res[topic], [topic + 'F']: proj[topic], [topic + 's']: res[topic + 's'] };
@@ -517,7 +626,7 @@
                     roads: [],
                     usedNames: []
                 };
-                const plan = GWor.Society.run(P, Cl, Hy, { ...cfg, seed: sSeed }, phase('省份 · 仅重划本图'), { provinceDraft: draft });
+                const plan = GWor.Society.run(P, Cl, Hy, { ...cfg, seed: sSeed }, phase('省份 · 仅重划本图'), { provinceDraft: draft, K, Geo: w.Geo });
                 Cv.province = plan.province;
                 Cv.provinceF = plan.human.layers.province;
                 Cv.provinces = plan.provinces;
@@ -577,11 +686,12 @@
         }
         throw Error('「' + topic + '」不能单独重摇');
     }
-    function applySoloRolls(w: any, progress: any) {
+    function applySoloRolls(w: { cfg?: { soloRolls?: Record<string, number> }; Cv?: object }, progress: (stage: string, f: number) => void) {
         const sr = w.cfg && w.cfg.soloRolls;
         if (!sr || !w.Cv)
             return;
         for (const topic of SOLO_ORDER) {
+            if (topic === 'geology' && sr['plates'] || topic === 'hazard' && (sr['plates'] || sr['geology'])) continue;
             const count = sr[topic];
             if (count > 0)
                 applySoloTopic(w, topic, count, progress);
@@ -631,15 +741,16 @@
         return anchors;
     }
     function publishWorld(nextWorld: any, post: any, type: string, id?: any, renderer?: any, reuseGeography: boolean = false) {
-        const { P, K, Cl, Hy, cfg } = nextWorld, Cv = mapSociety(nextWorld);
+        const { K, Cl, Hy, cfg } = nextWorld, Cv = mapSociety(nextWorld);
+        const overlay = nextWorld._soloGeoOverlay, P = overlay?.P || nextWorld.P;
         const nextRenderer = renderer || GWor.Render.create({ ...nextWorld, Cv });
         // 35 层等高线（档界按平方递增，低地加密；每 6 层一条计曲线，与原 23 层的计曲线同位）+ 海深线的档位
         const landLevels = GWor.Render.contourLevels(P.maxE || 6000);
-        const pal: any = {};
+        const pal: Record<string, number[]> = {};
         for (const k in nextRenderer.pal)
             pal[k] = Array.from(nextRenderer.pal[k]);
         // 板块边界：格边连成折线并平滑（buildPaths 无守卫，随 ready 一起发）
-        const plateLines = reuseGeography ? null : P.bSegs.map((a: any) => {
+        const plateLines = reuseGeography ? null : P.bSegs.map((a: Float32Array) => {
             const key = (x: number, y: number) => Math.round((x % P.W) * 4) * 100000 + Math.round(y * 4);
             const adj: Map<any, any> = new Map(), segs: any[] = [];
             for (let k = 0; k < a.length; k += 4) {
@@ -708,18 +819,21 @@
             hasHistory: !!nextWorld.Hc, terrainEdited: !!(nextWorld.historySource || nextWorld.terrainBase),
             ancientSelection:P.ancientSelection, ancientTarget:P.ancientTarget, geologyStatus: P.terrainImport?.geology || 'generated', lakeLandShare: Hy.lakeLandShare
         };
+        const restoring = type === 'ready' && (info.fromSnapshot || info.fromEarthCache || info.fromWorldPack);
+        if (restoring) post({ type: 'progress', stage: '地图 · 定位城镇与港口', f: info.fromWorldPack ? .94 : .56 });
         const display = reuseGeography ? GWor.CityInput.projectSites(nextWorld, world, atlas)
             : GWor.CityInput.projectSites(nextWorld);
+        if (restoring) post({ type: 'progress', stage: '地图 · 整理道路与航线', f: info.fromWorldPack ? .96 : .70 });
         const view = display.Cv;
         nextRenderer.setLakePorts(view.cities);
         const laneViews = riverLaneViews(Hy, view.roads.river);
-        const showLane = (line: any) => laneViews.get(line) || line;
+        const showLane = (line: Parameters<typeof laneViews.get>[0]) => laneViews.get(line) || line;
         const roads = laneViews.size ? { ...view.roads, river: view.roads.river.map(showLane), riverTrunk: view.roads.riverTrunk.map(showLane) } : view.roads;
         // 海运航线的季风与洋流属性：只覆盖当前地图实际保留下来的航段，并生成沿线航向标记
         const seaFlow = (() => {
             const active: Map<any, any> = new Map((Cv.roads.sea || []).map((line: any, i: number)=>[line,roads.sea[i]]));
             const monsoon: any[] = [], gyre: any[] = [], arrows: number[] = [];
-            const seen = new Set<any>();
+            const seen = new Set<object>();
             for (const ln of Cv.hist?.seaLanes || []) {
                 const flow = ln.flow || 'coastal';
                 const imp = ln.imp === 'trunk' ? 0 : 1;
@@ -763,11 +877,14 @@
             }
             return { monsoon, gyre, arrows: Float32Array.from(arrows) };
         })();
+        const roadLayers = nextWorld.authoredGeography || Cv.creation?.layers.includes('roads') ? [] : GWor.roadDisplay(display);
+        if (restoring) post({ type: 'progress', stage: '地图 · 绘制专题底图', f: info.fromWorldPack ? .98 : .89 });
         const myWorldGen = ++worldGen;
         // 地图先就绪：栅格瓦片不依赖覆盖层，越早发 ready 越早开始渲染
         post({
             type, id, worldGen: myWorldGen, W: P.W, H: P.H, info, modVisuals: cfg.modVisuals, stats: Cv.stats, pal, topicAnchors: topicAnchors(Cv),
-            magic: nextWorld.M ? magicView(nextWorld.M) : null,
+            geo: GWor.GeoSubstrate.display(nextWorld),
+            magic: nextWorld.M ? magicView(nextWorld, view.naturals) : null,
             species: Cv.speciesLibraries.map((s: any) => ({ ...s, name: s.label })), forts: Cv.forts,
             ...(reuseGeography ? { reuseGeography: true } : {
                 rivers: Hy.riversView || Hy.rivers, plateSegs: plateLines, plateMarks: P.bMarks,
@@ -775,12 +892,12 @@
                 deltas: Hy.deltas.map((dl: any) => ({ x: dl.x, y: dl.y, size: dl.size, q: dl.q })),
                 ...weatherVectors(K, P, Hy), ...climateLegend(P, Cl, Hy)
             }),
-            qth: Hy.qth, basinCount: Hy.basinCount, contourLevels: landLevels, plates: Cv.plates,
+            qth: Hy.qth, basinCount: Hy.basinCount, contourLevels: landLevels, plates: overlay?.plateNames || Cv.plates,
             cities: view.cities, countries: Cv.countries, provinces: Cv.provinces, cultures: nextWorld.Cv.cultures, languages: nextWorld.Cv.languages, religions: nextWorld.Cv.religions,
             mapTables: { cultures: Cv.cultures, languages: Cv.languages, religions: Cv.religions }, heritage: Cv.heritage || [], naturals: view.naturals, works: Cv.works || [], wonders: Cv.wonders || [], wonderLists: Cv.wonderLists || [], dejure: Cv.dejureTitles || [], dejureKings: Cv.dejureKing ? Cv.dejureKing.names : [],
             tribes: Cv.tribes, jimis: Cv.jimis, riverNames: Cv.riverNames, bridges: view.bridges,
             labels: Cv.labels, symbols: Cv.symbols, roads, seaFlow,
-            roadLayers: nextWorld.authoredGeography || Cv.creation?.layers.includes('roads') ? [] : GWor.roadDisplay(display),
+            roadLayers,
             travel: GWor.Navigation.travelProfile(Cv.era, cfg, Cv),
             koppenTypes: GWor.Climate.KOPPEN, biomeTypes: GWor.Climate.BIOMES,
             soilShare: Array.from(GWor.Soil.of(nextWorld).used), soilV: cfg.soilV || 0, climateV: cfg.climateV || 1,
@@ -809,7 +926,7 @@
         terrainPreviews.clear();
         abortStripJobs();
         if (packSnapshotTimer !== null) {
-            clearTimeout(packSnapshotTimer);
+            clearTimeout(packSnapshotTimer.id);
             packSnapshotTimer = null;
         }
         OVERLAY_TASKS.length = 0;
@@ -860,24 +977,89 @@
         D.borders = {};
         // 国界、边疆线、省界：取自政区填色同一组界线曲线（edges.js，与历史时间线同一套算法），线与填色严丝合缝
         OVERLAY_TASKS.push(() => {
-            const POL = RWor.political && RWor.political();
+            const POL = RWor?.political && RWor.political();
+            const countries: readonly {
+                liege?: number; confederation?: boolean; vassalKind?: string | null; protectorate?: unknown;
+            }[] = Cv.countries;
+            // 宗主关系决定属国虚线，邦联资格另算。两种边界共用同一份逐国判定。
+            const realms = Int32Array.from({ length: countries.length }, (_, k) => {
+                let x = k;
+                for (let step = 0; step < 8; step++) {
+                    const L = countries[x]?.liege;
+                    if (L === undefined || L < 0 || !countries[L] || L === x) break;
+                    x = L;
+                }
+                return x;
+            });
+            const sameRealm = (a: number, b: number) => a >= 0 && b >= 0 && a !== b && realms[a] === realms[b];
+            // 共主及至少四个合资格的诸侯才绘制邦联外框和内部实线。
+            const confedMemberCounts = new Int32Array(countries.length);
+            const confedRoots = new Int32Array(countries.length).fill(-1);
+            for (let ci = 0; ci < countries.length; ci++) {
+                const c = countries[ci], r = realms[ci];
+                if (!c || !countries[r]?.confederation || !GWor.AdminSys.canJoinConfederation(c)) continue;
+                confedRoots[ci] = r;
+                confedMemberCounts[r]++;
+            }
+            const confedRootOf = (ci: number): number => {
+                const r = confedRoots[ci];
+                return r >= 0 && confedMemberCounts[r] >= 5 ? r : -1;
+            };
+            const sameConfedInternal = (a: number, b: number) => {
+                const ra = confedRootOf(a), rb = confedRootOf(b);
+                return ra >= 0 && ra === rb;
+            };
             if (!POL) {
-                D.borders.country = boundaryLines(cF, P.W, P.H, (a: number, b: number) => a !== b && a >= 0 && b >= 0, 1, true);
+                D.borders.country = boundaryLines(cF, P.W, P.H, (a: number, b: number) => a !== b && a >= 0 && b >= 0 && (!sameRealm(a, b) || sameConfedInternal(a, b)), 1, true);
+                D.borders.vassal = boundaryLines(cF, P.W, P.H, (a: number, b: number) => sameRealm(a, b) && !sameConfedInternal(a, b), 1, true);
+                // 仅在纯陆地国界（a>=0 && b>=0）描绘共主邦联外框，绝不沿海岸线/湖岸乱描邦联外框
+                D.borders.confederation = boundaryLines(cF, P.W, P.H, (a: number, b: number) => {
+                    if (a < 0 || b < 0) return false;
+                    const ra = confedRootOf(a), rb = confedRootOf(b);
+                    return (ra >= 0 || rb >= 0) && ra !== rb;
+                }, 1, true);
                 D.borders.frontier = boundaryLines(cF, P.W, P.H, (a: number, b: number, i: number, j: number) => a !== b && (a >= 0) !== (b >= 0) && a > -2 && b > -2 && !iceAt(i) && !iceAt(j), 1, true);
                 D.borders.province = boundaryLines(pF, P.W, P.H, (a: number, b: number, i: number, j: number) => a !== b && a >= 0 && b >= 0 && cF[i] === cF[j], 1, true);
+                D.borders.provinceFief = [];
+                D.borders.provinceSpecial = [];
                 return;
             }
-            const C = POL.C, cOf = (m: number) => m >= 0 ? POL.topicOf(m) : -1, country: any[] = [], frontier: any[] = [], province: any[] = [];
+            const C = POL.C, cOf = (m: number) => m >= 0 ? POL.topicOf(m) : -1, country: Float32Array[] = [], vassal: Float32Array[] = [], confederation: Float32Array[] = [], frontier: Float32Array[] = [], province: Float32Array[] = [], provinceFief: Float32Array[] = [], provinceSpecial: Float32Array[] = [];
             const soft = (k: number) => k >= 0 && Cv.countries[k] && Cv.countries[k].gradKm > 0; // 疆界松散的国家：与历史时间线一样，彼此之间、与部族之地之间不画硬线
+            const isFiefProv = (m: number) => {
+                if (m < 1000000 || m >= 2000000) return false;
+                const pv = Cv.provinces[m - 1000000];
+                return pv?.tier === 'fief' || pv?.tier === 'march' || pv?.tier === 'minor' || pv?.visualGroup === 'fief';
+            };
+            const isSpecialProv = (m: number) => {
+                if (m < 1000000 || m >= 2000000) return false;
+                const pv = Cv.provinces[m - 1000000];
+                return pv?.tier === 'diocese' || pv?.tier === 'arcane' || pv?.tier === 'port' || pv?.visualGroup === 'diocese' || pv?.visualGroup === 'arcane';
+            };
             for (let k = 0; k < C.A.length; k++) {
                 const a = C.A[k], b = C.B[k], ca = cOf(a), cb = cOf(b), o0 = C.off[k], o1 = C.off[k + 1];
+                const ra = confedRootOf(ca), rb = confedRootOf(cb);
+                const confEdge = ca >= 0 && cb >= 0 && ra !== rb && (ra >= 0 || rb >= 0);
+                if (confEdge && a !== -2 && b !== -2 && a !== -4 && b !== -4) {
+                    confederation.push(C.pts.slice(o0, o1));
+                }
                 if (ca >= 0 && cb >= 0) {
                     if (ca !== cb) {
-                        if (!(soft(ca) && soft(cb)))
-                            country.push(C.pts.slice(o0, o1));
+                        if (!(soft(ca) && soft(cb))) {
+                            if (sameRealm(ca, cb) && !(ra >= 0 && ra === rb))
+                                vassal.push(C.pts.slice(o0, o1));
+                            else
+                                country.push(C.pts.slice(o0, o1));
+                        }
                     }
-                    else if (a < 2000000 && b < 2000000)
-                        province.push(C.pts.slice(o0, o1));
+                    else if (a < 2000000 && b < 2000000) {
+                        if (isFiefProv(a) || isFiefProv(b))
+                            provinceFief.push(C.pts.slice(o0, o1));
+                        else if (isSpecialProv(a) || isSpecialProv(b))
+                            provinceSpecial.push(C.pts.slice(o0, o1));
+                        else
+                            province.push(C.pts.slice(o0, o1));
+                    }
                     continue;
                 }
                 if ((ca >= 0) === (cb >= 0) || a === -4 || b === -4 || soft(ca) || soft(cb))
@@ -886,7 +1068,7 @@
                 if (!iceAt(y * FW2 + ((x % FW2) + FW2) % FW2))
                     frontier.push(C.pts.slice(o0, o1));
             }
-            Object.assign(D.borders, { country, frontier, province });
+            Object.assign(D.borders, { country, vassal, confederation, frontier, province, provinceFief, provinceSpecial });
         });
         if (Cv.dejureF)
             OVERLAY_TASKS.push(() => {
@@ -898,8 +1080,8 @@
             OVERLAY_TASKS.push(() => { D.borders.dejureRoot = boundaryLines(Cv.dejureRootF, P.W, P.H, (a: number, b: number) => a !== b && a >= 0 && b >= 0, 1, true); });
         OVERLAY_TASKS.push(() => { D.borders.claim = boundaryLines(nm, cw, chh, (a: number, b: number, i: number, j: number) => a !== b && Cv.land[i] && Cv.land[j] && (st[i] < 0 || st[j] < 0) && (a >= 0 || b >= 0), 2); });
         // 专题注记（逐类）
-        const Z: any = D.zones = {};
-        topicZones(P, Cl, Hy, Cv, Cv.riverNames, Z, (fn: any) => OVERLAY_TASKS.push(fn), false, nextWorld.cfg, nextWorld.soloSoil);
+        const Z: ZoneLabelsWor = D.zones = {};
+        topicZones(P, Cl, Hy, Cv, Cv.riverNames, Z, fn => OVERLAY_TASKS.push(fn), false, nextWorld.cfg, nextWorld.soloSoil, nextWorld.Geo);
     }
     interface WorldPackEstimate {
         W: number;
@@ -919,7 +1101,7 @@
             if (seen.has(val)) return;
             seen.add(val);
             if (ArrayBuffer.isView(val)) {
-                if (val.buffer.byteLength >= 32768) {
+                if (val.byteLength >= 32768) {
                     rawArrayBytes += val.byteLength;
                     arrayCount++;
                 }
@@ -938,19 +1120,16 @@
                 visit(obj[key]);
             }
         };
-        for (const rootKey of ['P', 'K', 'Cl', 'Hy', 'Cv', 'historyCv', 'Hc', 'M', 'soloSoil', 'cultureTheme', 'languageTheme', 'religionTheme', 'terrainBase'] as const) {
+        for (const rootKey of ['P', 'K', 'Cl', 'Hy', 'Geo', 'geoEdits', 'Cv', 'historyCv', 'Hc', 'M', 'authoredGeography', 'potential', 'soloSoil', 'cultureTheme', 'languageTheme', 'religionTheme', 'terrainBase', '_soloBackup', '_soloGeoOverlay'] as const) {
             visit(w[rootKey]);
         }
         const P = w['P'] as { W?: number; H?: number } | undefined;
-        const Hc = w['Hc'] as { Pol?: { military?: { campaigns?: unknown[]; effects?: unknown[]; armies?: unknown[] } } } | undefined;
+        const Hc = w['Hc'] as { Pol?: { military?: { summary?: { campaigns?: number }; campaigns?: unknown[]; effects?: unknown[]; armies?: unknown[] } } } | undefined;
         const mil = Hc?.Pol?.military;
         const lazyStats = typeof GWor.WorldSnapshot?.archiveStats === 'function' ? GWor.WorldSnapshot.archiveStats(mil) : null;
-        const campaignCount = Array.isArray(mil?.campaigns) && mil.campaigns.length > 0
-            ? mil.campaigns.length
-            : (lazyStats ? lazyStats.campaignChunks * 64 : 0);
-        const logCount = (Array.isArray(mil?.campaigns) ? mil.campaigns.length : 0)
-            + (Array.isArray(mil?.effects) ? mil.effects.length : 0)
-            + (Array.isArray(mil?.armies) ? mil.armies.length : 0);
+        // 压缩块长度因存储端而异，未展开时从推演汇总取实际场次。
+        const campaignCount = mil?.campaigns?.length || mil?.summary?.campaigns || 0;
+        const logCount = campaignCount + (mil?.effects?.length || 0) + (mil?.armies?.length || 0);
         // 实测大数组 gzip 后约 30%；懒加载态直接加上军事归档真实字节数
         const logBytes = lazyStats ? lazyStats.bytes : logCount * 680;
         const estimatedSnapshotBytes = Math.round(rawArrayBytes * 0.30 + logBytes + 600 * 1024);
@@ -973,7 +1152,7 @@
     }
     function hydrateWorldPack(
         packedWorld: Record<string, unknown>,
-        cfg: Record<string, unknown>,
+        cfg: StageConfigWor & Record<string, unknown>,
         earthReference?: Record<string, unknown>,
         terrainRaster?: Record<string, unknown>,
     ): Record<string, unknown> {
@@ -994,6 +1173,10 @@
         } else {
             P = GWor.Planet.build(stageConfig(cfg, 't'), () => {}, terrainRaster) as Record<string, unknown>;
         }
+        const overlay = packedWorld['_soloGeoOverlay'] as { P?: Record<string, unknown> } | undefined;
+        if (overlay?.P && overlay.P !== P) {
+            rebindPlanetObject(overlay.P);
+        }
         const terrainBase = packedWorld['terrainBase'] as { P?: Record<string, unknown> } | undefined;
         if (terrainBase?.P && typeof terrainBase.P === 'object') {
             rebindPlanetObject(terrainBase.P);
@@ -1011,7 +1194,8 @@
         if (Hc?.R) Hc.R.Heap = GWor.HistoryRegions.Heap;
         if (Hc?.D) {
             Hc.D.titlesOf = GWor.HistoryDawn.titlesOf;
-            if (h?.civLib) Hc.D.stageNamesOf = GWor.HistoryDawn.stageNamesFor(Hc.D.civType, h.civLib);
+            const civLib = h?.civLib ?? (historyCv?.hist as { civLib?: unknown } | undefined)?.civLib;
+            if (civLib) Hc.D.stageNamesOf = GWor.HistoryDawn.stageNamesFor(Hc.D.civType, civLib);
         }
         const Hy = packedWorld['Hy'] as { lakeSoft?: unknown; lakeView?: unknown; dispElev?: unknown; lakeRel?: unknown } | undefined;
         if (Hy) {
@@ -1020,12 +1204,11 @@
             }
             if (Hy.lakeRel) GWor.Hydro.bindLakeGeometry(Hy.lakeRel);
         }
-        return {
-            ...packedWorld,
-            P,
-            cfg,
-            fromWorldPack: true,
-        };
+        const nextWorld = { ...packedWorld, P, cfg, fromWorldPack: true };
+        // 与快照命中校验同一套地理身份和列宽。完整包不允许用重新推演覆盖作者的历史。
+        if (!GWor.GeoSubstrate.validateSnapshotGeo(nextWorld))
+            throw Error('完整数据包的地理数据与世界设定不匹配，无法直接载入');
+        return nextWorld;
     }
     // ---------- 球体自然地表：反照率 / 液态水遮罩 / 地形法线（供用户版球体着色器） ----------
     // 综合地图的符号场：每格高程、起伏（5×5 窗口内高差）、群系、植被覆盖、到水边的距离与标记位，主线程据此摆放山、林、草、沙符号

@@ -49,9 +49,12 @@
     }
     function splitAt(line,s) {
         const i=line.findIndex(p=>p.s>=s);
-        if (i<=0 || line[i].s===s) return i;
+        if (i<0) return line.length-1;
+        if (i===0 || line[i].s===s) return i;
         const a=line[i-1], b=line[i];
-        line.splice(i,0,{...lerp(a,b,(s-a.s)/(b.s-a.s)),s});
+        const span=b.s-a.s;
+        if (!(span>0)) return i;
+        line.splice(i,0,{...lerp(a,b,(s-a.s)/span),s});
         return i;
     }
     function tangent(a,b,length) {

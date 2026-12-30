@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "example.riverlands",
+  "name": "沃野水乡",
+  "version": "1.0.3",
+  "gameVersions": [
+    "1.8.0"
+  ],
+  "description": "增强地下水补给和近海生产力，降低泥沙和灾害风险。",
+  "rules": {
+    "geo.volcanicRock": 100,
+    "geo.minerals": 110,
+    "geo.recharge": 160,
+    "geo.sediment": 75,
+    "geo.upwelling": 120,
+    "geo.productivity": 135,
+    "geo.hazard": 80
+  }
+}

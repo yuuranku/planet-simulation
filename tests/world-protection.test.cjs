@@ -119,9 +119,11 @@ test('解码原请求号是唯一提交令牌，取消和迟到回调不会覆�
     const code = esbuild.transformSync(decl + read('06'), { loader: 'ts' }).code;
     const deferred = new Map();
     const box = {
+        world: {},
         GWor: {
             WorldSnapshot: {},
             WorldPackage: {
+                encodeFull: async () => new Blob(['test']),
                 decodeFull(file, codec, opts) {
                     return new Promise((resolve, reject) => deferred.set(file, { resolve, reject, opts }));
                 }
@@ -150,6 +152,29 @@ test('解码原请求号是唯一提交令牌，取消和迟到回调不会覆�
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(events.filter((e) => e.id === 47).length, 1);
     assert.match(events.find((e) => e.id === 47).message, /取消/);
+
+    // 编解码已完成，但过大的回执可能在 postMessage 的结构化克隆阶段失败。
+    const failReply = (msg) => {
+        if (msg.type !== 'error') throw new DOMException('回执无法复制', 'DataCloneError');
+        events.push(msg);
+    };
+    box.handle({ type: 'decodeWorldPack', id: 49, file: 49 }, failReply);
+    deferred.get(49).resolve({ state: {}, world: {} });
+    box.handle({ type: 'exportWorldPack', id: 50 }, failReply);
+    await new Promise((resolve) => setImmediate(resolve));
+    for (const [id, type] of [[49, 'decodeWorldPack'], [50, 'exportWorldPack']]) {
+        const failure = events.find((e) => e.id === id);
+        assert.equal(failure.type, 'error');
+        assert.equal(failure.requestType, type);
+        assert.match(failure.message, /回执无法复制/);
+    }
+    send('commitWorldPack', 51, 49);
+    assert.match(events.at(-1).message, /过期/);
+    send('decodeWorldPack', 52);
+    deferred.get(52).resolve({ state: {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(events.filter((e) => e.id === 49).length, 1);
+    assert.equal(events.at(-1).token, 52);
 });
 
 function uiFragment(from, until, env, file = 'main/03-body.ts') {
@@ -170,7 +195,7 @@ test('地球设置在代码窗口只复制问卷，原版和已建副本沿用�
         generate: (...args) => calls.push(args),
         G: {
             NativeMods: { binding: () => active,selection:()=>st=>{st.modSnapshot=[{id:'preset'}]} },
-            Home:{snapshot:()=>({})},RelLib:{snapshot:()=>({})},SpeciesLib:{snapshot:()=>({})},Config:{encode:()=> 'copy'},
+            Home:{snapshot:()=>({})},RelLib:{snapshot:()=>({})},SpeciesLib:{snapshot:()=>({})},ResourceLib:{snapshot:()=>({libraries:[{id:'milk'}]})},Config:{encode:()=> 'copy'},
             BuiltinEarth: { state: (seed) => ({ seed, earthReference: true }) }
         }
     });
@@ -186,6 +211,7 @@ test('地球设置在代码窗口只复制问卷，原版和已建副本沿用�
     const [copy] = calls[0];
     assert.equal(copy.codeMount, binding);
     assert.equal(copy.modSnapshot[0].id,'preset');
+    assert.equal(copy.resourceLib.libraries[0].id,'milk');
     assert.equal(copy.earthReference, true);
     assert.equal(copy.seed, 33);
     assert.deepEqual(copy.custom, source.custom);
@@ -201,8 +227,9 @@ test('地球设置在代码窗口只复制问卷，原版和已建副本沿用�
 });
 
 test('导入持锁到写入回调，错误后可重试，过期持久化回调不释放其他记录的锁', async () => {
-    const locks = [];
+    const locks = [], cache = [];
     const box = uiFragment('let pendingSave =', 'async function persistWorld(', {
+        genCfg: {}, snapshotSignatureFor: () => 'saved-key', earthSignatureFor: () => undefined, postMain: msg => cache.push(msg),
         pendingGeneration: null, setTimeout, clearTimeout, window:{dispatchEvent(){}},Event,
         appMain: { state: {} }, toastMain() {},
         G: {},
@@ -244,10 +271,29 @@ test('导入持锁到写入回调，错误后可重试，过期持久化回调�
     assert.equal(await box.saveWorld(), undefined);
     assert.equal(box.appMain.importReadOnly, true);
     assert.deepEqual(locks, []);
+    assert.equal(cache.length, 0);
+    box.appMain._worldGen = 17;
     box.persistWorld = async () => rec;
     const ok = work();
     await box.saveWorld(true, undefined, undefined, rec);
     await ok;
+    assert.equal(box.appMain.importReadOnly, false);
+    assert.deepEqual(cache.map(m => [m.type, m.worldGen, m.snapshotSignature]), [['cacheImportedWorld', 17, 'saved-key']]);
+    for (const state of [{ humanEdit: {} }, { creation: {} }]) {
+        box.appMain.state = state;
+        const imported = work();
+        await box.saveWorld(true, undefined, undefined, rec);
+        await imported;
+    }
+    assert.equal(cache.length, 1);
+    const warnings = [];
+    box.appMain.state = {};
+    box.postMain = () => { throw Error('worker stopped'); };
+    box.console = { warn: msg => warnings.push(msg) };
+    const noWorker = work();
+    await box.saveWorld(true, undefined, undefined, rec);
+    await noWorker;
+    assert.match(warnings[0], /世界已导入/);
     assert.equal(box.appMain.importReadOnly, false);
     delete box.navigator.locks;
     let busy=false, saves=0;
@@ -431,6 +477,285 @@ test('旧世界库无法打开时不确认首次迁移，已切换的原生库�
     assert.equal(store.list()[1].key, f.key);
 });
 
+test('原生接口可用但尚未切换时，浏览器迁移和镜像不覆盖原生账本', async () => {
+    const indexedDB = new IDBFactory();
+    const f = repository({ indexedDB, WorldStore: { isNative: () => false } });
+    const rec = { key: f.key, name: 'browser' };
+    const identity = f.api.legacyIdentity(rec);
+    f.rows.set('versions/' + identity, 'native');
+    const expected = new Map(f.rows);
+    await f.api.migrateLegacy([rec]);
+    await f.api.mirrorRecords([{ ...rec, name: 'updated' }]);
+    assert.deepEqual(f.rows, expected);
+    const db = await f.api.openDb();
+    const read = db.transaction('versions').objectStore('versions').get(identity);
+    assert.equal(await new Promise((resolve) => (read.onsuccess = () => resolve(read.result.record.name))), 'updated');
+});
+
+test('切换未完成时不得根据浏览器空清单续跑原生删除或清理原图', async () => {
+    const indexedDB = new IDBFactory();
+    const f = repository({ indexedDB, WorldStore: { isNative: () => false } });
+    const hash = '9'.repeat(64);
+    const rec = { key: f.key, state: { asset: hash } };
+    const plan = f.api.planDeletion([rec], rec);
+    f.rows.set('world-store/worlds', JSON.stringify([rec]));
+    f.rows.set('entities/' + plan.worldId, JSON.stringify({ worldId: plan.worldId }));
+    f.rows.set('deletions/' + plan.worldId, JSON.stringify({ plan }));
+    const deleted = [];
+    f.bridge.listBlobs = () => JSON.stringify([hash]);
+    f.bridge.deleteBlob = (key) => deleted.push(key);
+    const expected = new Map(f.rows);
+    const pending = await f.api.hasPendingDeletions();
+    await f.api.resumeDeletions([], {});
+    await f.api.purgeOrphans([], {});
+    assert.deepEqual(f.rows, expected);
+    assert.deepEqual(deleted, []);
+    assert.equal(pending, false);
+});
+
+test('首页首次切换完成时已核验实体和版本，换空浏览器库重开不重写原生账本', async (t) => {
+    const indexedDB = new IDBFactory();
+    const f = repository({ indexedDB });
+    const world = { key: f.key, name: 'original', state: { seed: 123 } };
+    const browser = bootStore(undefined, indexedDB);
+    await browser.init();
+    await browser.save([world]);
+    const writes = t.mock.method(f.bridge, 'putKV');
+    const identity = f.api.legacyIdentity(world);
+    const id = f.api.worldIdFor(world);
+    const noop = () => {};
+    for (const db of [indexedDB, new IDBFactory()]) {
+        const api = f.restart(db);
+        const store = bootStore(api, db, { record: { key: 'earth' } });
+        const migrate = t.mock.method(api, 'migrateLegacy');
+        const snapshot = t.mock.method(store, 'withWorldSnapshot');
+        const show = t.mock.fn();
+        const warnings = [];
+        const env = {
+            G: {
+                WorldStore: store,
+                WorldRepository: api,
+                Home: { loadBuiltin: noop, init: (hooks) => assert.equal(hooks.loadSaved()[1].key, f.key), show },
+                RelLib: { load: noop },
+                Config: { decode: () => null },
+                BuiltinEarth: { matches: () => false }
+            },
+            navigator: {},
+            location: { hash: '' },
+            console: { warn: (...args) => warnings.push(args) },
+            map: { resize: noop },
+            startWorker: noop,
+            restoreMapView: (hash) => hash,
+            loadSaved: store.list,
+            exportWorld: noop,
+            pickImport: noop,
+            fileInfo: noop,
+            currentRecord: noop,
+            checkWorld: noop,
+            rebuildEarth: noop,
+            cleanupOrphansMain: noop,
+            deleteWorldRecord: noop,
+            renameSavedWorld: noop,
+            scanOrphansQuietly: noop
+        };
+        uiFragment('async function withWorldLocks', 'async function recoverWorld', env);
+        uiFragment('async function boot(', 'boot().catch(', env);
+        await env.boot();
+        assert.equal(show.mock.callCount(), 1);
+        assert.deepEqual(warnings, []);
+        assert.equal(store.isNative(), true);
+        assert.equal(migrate.mock.callCount(), 0);
+        assert.equal(snapshot.mock.callCount(), 0);
+        assert.deepEqual(JSON.parse(f.rows.get('entities/' + id)).legacyIdentities, [identity]);
+        assert.deepEqual(JSON.parse(f.rows.get('versions/' + identity)).record, world);
+        const marker = JSON.parse(f.rows.get('meta/native-source-v1'));
+        assert.equal(marker.verified, true);
+        assert.equal(marker.counts.entities, 1);
+        assert.equal(marker.counts.versions, 1);
+        const ledger = writes.mock.calls.filter(({ arguments: [name] }) => ['entities', 'versions'].includes(name));
+        assert.equal(ledger.length, 2);
+    }
+});
+
+test('重开已切换的原生存档只读一次清单，不扫描旧浏览器世界和地球附件', async (t) => {
+    const indexedDB = new IDBFactory();
+    const f = repository({ indexedDB });
+    f.rows.set('meta/native-source-v1', '{"verified":true}');
+    f.rows.set('world-store/earth-seed', '7');
+    f.save('active');
+    const opens = t.mock.method(indexedDB, 'open');
+    const reads = t.mock.method(f.bridge, 'getKV');
+    const store = bootStore(f.api, indexedDB);
+    await store.init();
+    assert.equal(store.list()[1].importId, 'active');
+    assert.equal(reads.mock.calls.filter(({ arguments: [, key] }) => key === 'worlds').length, 1);
+    assert.ok(opens.mock.calls.every(({ arguments: [name] }) => name !== 'planet-worlds-1.4.3'));
+    // 原生清单仍需完整验证，读失败允许重试，不能缓存损坏或过期的清单。
+    f.rows.set('world-store/worlds', '[null]');
+    const next = bootStore(f.restart(), indexedDB);
+    await assert.rejects(next.init(), /清单已损坏/);
+    f.save('repaired');
+    await next.init();
+    assert.equal(next.list()[1].importId, 'repaired');
+});
+
+test('空白原生库启动、扫描和首次保存不请求不存在的键，目录不全或读值失败时拒绝写入', async () => {
+    const data = new Map();
+    const missing = [];
+    let incomplete = false,
+        lost = '';
+    const indexedDB = new IDBFactory();
+    const navigator = { locks: { request: (...args) => args.at(-1)() } };
+    async function fetch(url, init = {}) {
+        if (url.endsWith('/ping')) return new Response('ok');
+        if (url.endsWith('/location')) return Response.json({ currentDir: 'test' });
+        if (url.endsWith('/blob') || url.endsWith('?values=1')) return Response.json([]);
+        const part = url.slice('/__planet_data__/kv/'.length);
+        if (!part.includes('/')) {
+            const keys = [...data.keys()].filter((key) => key.startsWith(part + '/')).map((key) => key.split('/')[1]);
+            const headers = incomplete && part === 'world-store' ? { 'X-Planet-Incomplete': '1' } : {};
+            return Response.json(keys, { headers });
+        }
+        if (init.method === 'PUT') {
+            data.set(part, init.body);
+            return new Response(null, { status: 201 });
+        }
+        if (!data.has(part) || part === lost) {
+            missing.push(part);
+            return new Response(null, { status: 404 });
+        }
+        return new Response(data.get(part));
+    }
+    function open() {
+        const window = { fetch, indexedDB };
+        repositoryScript.runInNewContext({
+            window,
+            navigator,
+            crypto,
+            TextEncoder,
+            Blob,
+            setTimeout,
+            clearTimeout,
+            AbortController
+        });
+        const api = window.WorldRepository;
+        return { api, store: bootStore(api, indexedDB, { navigator }) };
+    }
+    const windows = [];
+    for (let i = 0; i < 2; i++) {
+        const { api, store } = open();
+        await store.init();
+        windows.push(store);
+        assert.equal(store.isNative(), true);
+        assert.equal(await api.hasPendingDeletions(), false);
+        assert.equal(await store.previousEarth(), null);
+        assert.equal(await store.earthArchive(), undefined);
+        assert.equal((await api.scanOrphans([])).totalCount, 0);
+    }
+    assert.deepEqual(missing, []);
+    const original = new Map(data);
+    incomplete = true;
+    await assert.rejects(open().store.init(), /原生存储目录/);
+    await assert.rejects(windows[0].save([{ key: 'unsafe' }]), /原生存储目录/);
+    assert.deepEqual(data, original);
+    incomplete = false;
+    await windows[0].withWorldSnapshot(async list => assert.equal(list.length, 0));
+    await windows[0].save([{ key: 'first' }]);
+    await windows[0].saveEarth({ name: '地球' });
+    assert.deepEqual(missing, []);
+    // 第二个窗口启动时也是空库，首次写入仍须复核第一个窗口刚刚提交的主记录。
+    lost = 'world-store/worlds';
+    await assert.rejects(windows[1].save([{ key: 'second' }]), /原生记录读取失败.*worlds/);
+    assert.deepEqual(JSON.parse(data.get(lost)), [{ key: 'first' }]);
+    lost = '';
+    await windows[1].save([{ key: 'second' }]);
+    assert.deepEqual(JSON.parse(data.get('world-store/worlds')).map(row => row.key).sort(), ['first', 'second']);
+    const saved = new Map(data);
+    lost = 'world-store/earth-seed';
+    await assert.rejects(open().store.init(), /原生记录读取失败.*earth-seed/);
+    assert.deepEqual(data, saved);
+});
+
+test('浏览器启动按需读取历史地球和附件，返回的世界列表与内部快照隔离', async (t) => {
+    const indexedDB = new IDBFactory();
+    const repo = { detectNative: async () => false, assertWritable: async () => {}, withStorageLease: (run) => run() };
+    const store = bootStore(repo, indexedDB);
+    const reads = t.mock.method(IDBObjectStore.prototype, 'get');
+    await store.init();
+    assert.deepEqual(reads.mock.calls.map(({ arguments: [key] }) => key).sort(), [
+        'earth-seed',
+        'earth-world',
+        'worlds'
+    ]);
+    const input = [{ key: 'before', state: { title: 'original' } }];
+    await store.save(input);
+    input[0].state.title = 'changed';
+    store.list()[1].state.title = 'external';
+    assert.equal(store.list()[1].state.title, 'original');
+    assert.equal(await store.previousEarth(), null);
+    assert.equal(await store.earthArchive(), undefined);
+    assert.deepEqual(
+        reads.mock.calls.slice(-2).map(({ arguments: [key] }) => key),
+        ['earth-previous', 'earth-reference']
+    );
+});
+
+test('浏览器世界清单损坏时拒绝启动与覆盖，修复后能重新初始化', async () => {
+    const indexedDB = new IDBFactory();
+    const repo = { detectNative: async () => false, assertWritable: async () => {}, withStorageLease: (run) => run() };
+    const store = bootStore(repo, indexedDB);
+    await store.init();
+    await store.save([{ key: 'healthy' }]);
+    const db = await store.openDb('planet-worlds-1.4.3', 1, 'state');
+    const write = (rows) => db.transaction('state', 'readwrite').objectStore('state').put(rows, 'worlds');
+    write({ damaged: 'do not overwrite' });
+    const next = bootStore(repo, indexedDB);
+    await assert.rejects(next.init(), /世界清单/);
+    await assert.rejects(next.save([]), /尚未初始化/);
+    await assert.rejects(store.save([{ key: 'new' }]), /世界清单/);
+    assert.equal(store.list()[1].key, 'healthy');
+    const read = db.transaction('state').objectStore('state').get('worlds');
+    assert.deepEqual(await new Promise((resolve) => (read.onsuccess = () => resolve(read.result))), {
+        damaged: 'do not overwrite'
+    });
+    write([{ key: 'restored' }]);
+    await next.init();
+    assert.equal(next.list()[1].key, 'restored');
+});
+
+test('快照持锁期间排入的保存不会与快照互等', { timeout: 2000 }, async () => {
+    let queue = Promise.resolve(),
+        submitSave = false,
+        save;
+    const navigator = {
+        locks: {
+            request(name, opts, run) {
+                if (name === 'planet-storage') return run();
+                assert.equal(name, 'planet-world-save');
+                const task = queue.then(opts);
+                queue = task.catch(() => {});
+                return task;
+            }
+        }
+    };
+    const repo = {
+        detectNative: async () => false,
+        async assertWritable() {
+            if (submitSave) {
+                submitSave = false;
+                save = store.save([{ key: 'second' }]);
+            }
+        }
+    };
+    const store = bootStore(repo, new IDBFactory(), { navigator });
+    await store.init();
+    await store.save([{ key: 'first' }]);
+    submitSave = true;
+    assert.equal(await store.withWorldSnapshot(async (rows) => rows[0].key), 'first');
+    await save;
+    assert.equal(await store.withWorldSnapshot(async (rows) => rows[0].key), 'second');
+});
+
 test('storage generation tolerates denied access at startup but stops writes on a change', async () => {
     let denied = true;
     const localStorage = { getItem() {
@@ -601,13 +926,13 @@ test('纯原生 Android 无浏览器库时仍可保存、恢复，按复合键�
     const store = bootStore(f.api, undefined);
     await store.init();
     assert.ok(store.isNative());
-    await f.api.withStorageLease(async () => {
+    await f.api.withStorageLease(() => store.withWorldLock(async () => {
         await assert.rejects(f.api.stagePackImport(f.key,false,[{cityId:'城'.repeat(1365),record:{}}]), /编号过长/);
         assert.equal(f.rows.has('world-store/worlds'), false);
         const importId = await f.api.stagePackImport(f.key,false,f.layouts);
-        await store.save([{key:f.key,importId}]);
+        await store.save([{key:f.key,importId}], { lockHeld: true });
         await f.api.resumePackImports(importId);
-    });
+    }));
     assert.equal(JSON.parse(f.rows.get(f.cityKey)).v,2);
 });
 
@@ -641,11 +966,70 @@ test('世界重新导入后废弃旧删除计划，不再清除城图',async()=>
     const f=repository({indexedDB:new IDBFactory()});
     const rec={key:f.key}, plan=f.api.planDeletion([rec],rec);
     const db=await f.api.openDb();
+    assert.equal(await f.api.hasPendingDeletions(), false);
     db.transaction('deletions','readwrite').objectStore('deletions').put({plan},plan.worldId);
     f.rows.set(f.cityKey,'{"v":3}');
+    assert.equal(await f.api.hasPendingDeletions(), true);
+    assert.equal(await f.api.resumeDeletions([rec],{}),0);
+    assert.equal(await f.api.hasPendingDeletions(), false);
+    f.rows.set('deletions/' + plan.worldId, JSON.stringify({ plan }));
+    assert.equal(await f.api.hasPendingDeletions(), true);
     assert.equal(await f.api.resumeDeletions([rec],{}),0);
     assert.equal(await f.api.resumeDeletions([],{}),0);
     assert.ok(f.rows.has(f.cityKey));
+    f.bridge.listKV = () => null;
+    assert.equal(await f.api.hasPendingDeletions(), true, '目录不可读时继续做锁内复核');
+});
+
+test('版本账本引用的草稿与原件不会在清理时被当作孤儿', async () => {
+    const f = repository();
+    const hash = '6'.repeat(64);
+    f.rows.set('versions/v1', JSON.stringify({ assets: [], drafts: ['bound'] }));
+    f.rows.set('drafts/bound', JSON.stringify({ id: 'bound', hash }));
+    f.bridge.listBlobs = () => JSON.stringify([hash]);
+    const deleted = [];
+    f.bridge.deleteBlob = (key) => deleted.push(key);
+    assert.equal((await f.api.purgeOrphans([], {})).totalCount, 0);
+    assert.ok(f.rows.has('drafts/bound'));
+    assert.deepEqual(deleted, []);
+});
+
+test('照片和草稿引用格式损坏时禁止清理', async () => {
+    const f = repository();
+    const hash = '5'.repeat(64);
+    f.rows.set('photos/p', 'payload');
+    f.rows.set('drafts/d', JSON.stringify({ hash }));
+    f.bridge.listBlobs = () => JSON.stringify([hash]);
+    const deleted = [];
+    f.bridge.deleteBlob = (key) => deleted.push(key);
+    for (const bad of [{ photos: 'p' }, { drafts: [null] }]) {
+        f.rows.set('versions/v1', JSON.stringify({ assets: [], ...bad }));
+        await assert.rejects(f.api.purgeOrphans([], {}), /无法核实资源引用/);
+        assert.ok(f.rows.has('photos/p'));
+        assert.ok(f.rows.has('drafts/d'));
+        assert.deepEqual(deleted, []);
+    }
+});
+
+test('原生清理前合并浏览器历史地球的引用，备份无法读取时停止清理', async (t) => {
+    const indexedDB = new IDBFactory();
+    const f = repository({ indexedDB });
+    const hash = '7'.repeat(64);
+    const db = await bootStore(f.api, indexedDB).openDb('planet-worlds-1.4.3', 1, 'state');
+    const backup = { key: 'earth', state: { creation: { draft: 'old' } }, evidence: { blocks: [{ photo: 'photo' }] } };
+    db.transaction('state', 'readwrite').objectStore('state').put(backup, 'earth-previous');
+    f.rows.set('drafts/old', JSON.stringify({ hash }));
+    f.rows.set('photos/photo', 'photo');
+    f.bridge.listBlobs = () => JSON.stringify([hash]);
+    assert.equal((await f.api.purgeOrphans([], {})).totalCount, 0);
+    const get = IDBObjectStore.prototype.get;
+    t.mock.method(IDBObjectStore.prototype, 'get', function (key) {
+        if (key === 'earth-previous') throw Error('unreadable backup');
+        return get.call(this, key);
+    });
+    await assert.rejects(f.api.purgeOrphans([], {}), /unreadable backup/);
+    assert.ok(f.rows.has('photos/photo'));
+    assert.ok(f.rows.has('drafts/old'));
 });
 
 test('未提交的导入地图禁止直接重摇',()=>{
@@ -654,4 +1038,117 @@ test('未提交的导入地图禁止直接重摇',()=>{
     uiFragment('appMain.rerollTopic =','function rollDialog(',env,'main/01-body.ts');
     env.appMain.rerollTopic('terrain');
     assert.match(messages[0],/未提交/);
+});
+
+test('导入后只为确认保存的原图写入含地形快照，切图丢弃任务，原地编辑先写底稿', () => {
+    const code = fs.readFileSync(path.resolve(__dirname, '../src/sim/parts/worker/06-body.ts'), 'utf8');
+    const timers = [], writes = [], errors = [];
+    const box = {
+        world: { cfg: {} }, worldGen: 4, packSnapshotTimer: null,
+        STRIP_JOBS: new Set(), OVERLAY_TASKS: [],
+        setTimeout(fn) { timers.push(fn); return timers.length; },
+        GWor: {
+            WorldSnapshot: { async save(...args) { writes.push(args); } },
+            EarthCache: { async save(...args) { writes.push(args); } }
+        }
+    };
+    vm.runInNewContext(esbuild.transformSync(code, { loader: 'ts' }).code, box);
+    const request = (opts = {}) => box.handle({
+        type: 'cacheImportedWorld', worldGen: 4, snapshotSignature: 'world|gv=2&gs=4', ...opts
+    }, m => errors.push(m));
+    request({ worldGen: 3 });
+    request({ snapshotSignature: 'world|pre-edit=1' });
+    for (const cfg of [{ soloRolls: { plates: 1 } }, { magic: { enabled: true, terrain: true } },
+        { terrainInput: {} }, { authoredPresent: true }, { humanEdit: {} }, { creation: {} }, { geoEditRev: 1 }]) {
+        box.world = { cfg };
+        request();
+    }
+    for (const field of ['historySource', 'terrainBase', 'geoEdits', '_soloBackup']) {
+        box.world = { cfg: {}, [field]: {} };
+        request();
+    }
+    assert.equal(timers.length, 0);
+    box.world = { cfg: {} };
+    box.STRIP_JOBS.add(1);
+    request();
+    request();
+    assert.equal(timers.length, 1);
+    timers.shift()();
+    box.STRIP_JOBS.clear();
+    box.OVERLAY_TASKS.push(1);
+    timers.shift()();
+    box.OVERLAY_TASKS.pop();
+    box.worldGen++;
+    timers.shift()();
+    box.worldGen = 4;
+    request();
+    box.world = { cfg: {} };
+    timers.shift()();
+    assert.equal(writes.length, 0);
+    request();
+    timers.shift()();
+    assert.equal(writes.length, 1);
+    const [signature, result, progress, options] = writes[0];
+    assert.equal(signature, 'world|gv=2&gs=4');
+    assert.equal(result, box.world);
+    assert.equal(progress, undefined);
+    assert.equal(options.includeTerrain, true);
+    assert.equal(options.creating, undefined);
+    box.world = { cfg: { earthReference: true, geoV: 2 } };
+    request();
+    assert.equal(timers.length, 0);
+    request({ earthSignature: 'earth-personal|gv=2&gs=4:earth:survey', snapshotSignature: undefined });
+    timers.shift()();
+    assert.equal(writes[1][0], 'earth-personal|gv=2&gs=4:earth:survey');
+    assert.equal(writes[1][1], box.world);
+    box.world = { cfg: {} };
+    const original = box.world;
+    Object.assign(box, {
+        preparedCurrent: null, rollbackCurrent: null,
+        clearTimeout() { timers.length = 0; },
+        prepareCurrentWorld() { return { cfg: {}, historySource: original }; }
+    });
+    box.GWor.Render = { create: () => ({ political() {} }) };
+    request();
+    box.handle({ type: 'creationPrepareCurrent', id: 22 }, m => assert.equal(m.type, 'creationPrepareCurrent'));
+    assert.equal(writes.length, 3);
+    assert.equal(writes[2][1], original);
+    assert.equal(box.packSnapshotTimer, null);
+    assert.equal(timers.length, 0);
+    assert.deepEqual(errors, []);
+});
+
+test('导入后立刻单图重摇，定时中和压缩中的底稿都要写完再改图', async () => {
+    const code = fs.readFileSync(path.resolve(__dirname, '../src/sim/parts/worker/06-body.ts'), 'utf8');
+    for (const started of [false, true]) {
+        const timers = [], events = [], replies = [];
+        let release;
+        const writing = new Promise(resolve => { release = resolve; });
+        const box = {
+            world: { cfg: {}, Geo: { rev: 0 } }, worldGen: 4, packSnapshotTimer: null,
+            STRIP_JOBS: new Set(), OVERLAY_TASKS: [],
+            setTimeout(fn) { timers.push(fn); return timers.length; },
+            clearTimeout() { timers.length = 0; },
+            soloFields() { return []; },
+            applySoloTopic(w) { events.push('reroll'); w.rolled = true; },
+            publishWorld(w, post, type) { post({ type }); },
+            GWor: { WorldSnapshot: { async save(sig, w) {
+                events.push('start');
+                await writing;
+                events.push(w.rolled ? 'tainted' : 'base');
+            } } }
+        };
+        vm.runInNewContext(esbuild.transformSync(code, { loader: 'ts' }).code, box);
+        const post = m => replies.push(m);
+        box.handle({ type: 'cacheImportedWorld', worldGen: 4, snapshotSignature: 'world|gv=2&gs=4' }, post);
+        if (started) timers.shift()();
+        box.handle({ type: 'soloReroll', topic: 'koppen', count: 1, cfg: { soloRolls: { koppen: 1 } } }, post);
+        assert.deepEqual(events, ['start']);
+        assert.equal(timers.length, 0);
+        assert.deepEqual(replies, []);
+        release();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(events, ['start', 'base', 'reroll']);
+        assert.equal(replies.at(-1).type, 'ready');
+    }
 });

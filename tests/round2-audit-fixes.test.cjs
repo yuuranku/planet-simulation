@@ -340,7 +340,7 @@ test("native-download: 空 download 属性仍拦截保存且缺 bridge 不抛异
     assert.match(alerts[0], /不支持原生保存接口/);
 });
 
-test("worker/99-tail & 03-body & 06-body: 单内核隔离、coastVersion 不被 finally 回滚、魔法地形排除快照", () => {
+test("worker/99-tail & 03-body & 06-body: 单内核隔离、coastVersion 不被 finally 回滚、外部魔法地形排除快照", () => {
     const tail = fs.readFileSync(path.join(root, "src/sim/parts/worker/99-tail.part.js"), "utf8");
     assert.match(tail, /const tryBind = \(mod, fn, fb\) => \{/);
     assert.match(tail, /tryBind\(GWor\.Hydro,\s*'bindPriorityFlood',\s*'bindPriorityFloodFallback'\)/);
@@ -351,6 +351,7 @@ test("worker/99-tail & 03-body & 06-body: 单内核隔离、coastVersion 不被 
 
     const w06 = fs.readFileSync(path.join(root, "src/sim/parts/worker/06-body.ts"), "utf8");
     assert.match(w06, /m\.cfg\?\.magic\?\.enabled\s*&&\s*m\.cfg\.magic\.terrain/);
+    assert.match(w06, /!\(magicTerrain\s*&&\s*m\.terrainRaster\)/);
 
     const mm = fs.readFileSync(path.join(root, "src/ui/military-map.ts"), "utf8");
     assert.match(mm, /U\.timelineOf\s*\?\s*U\.timelineOf\(cp\)/);

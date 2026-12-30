@@ -146,7 +146,7 @@
       return true;
     }
     function pair(id,u,v) {for(const side of [-1,1])place(id,side*u,v);}
-    const ground=(a,b,width,depth,steps=1)=>emit(surface,"terrace",a-width/2,b-depth/2,width,depth,{h:.8,steps});
+    const ground=(a,b,width,depth,steps=1)=>emit(surface,"terrace",a-width/2,b-depth/2,width,depth,{h:.8,steps,paving:true});
     const path=(points,width=3)=>emit(surface,"road",points,width,"paved",false);
     const stairs=(u,v,width)=>emit(surface,"stair",u-width/2,v,width,3,false);
     const large=w>=21 && d>=21;

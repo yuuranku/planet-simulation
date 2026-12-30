@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "example.scene.light",
+  "name": "渲染风格 · 柔光",
+  "version": "1.0.3",
+  "gameVersions": [
+    "1.8.0"
+  ],
+  "description": "稍稍提亮日照，减淡建筑投影，缩小地图标志。",
+  "rules": {
+    "scene.sun": 106,
+    "scene.shadow": 76,
+    "scene.icons": 93
+  }
+}

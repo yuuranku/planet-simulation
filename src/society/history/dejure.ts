@@ -40,6 +40,7 @@
     } return r; }
     function build(I: any) {
         const nR = I.nR, P = I.polities, O = I.own, E = I.E;
+        const polStride = Math.max(65536, P.length + 1);
         let y0 = Infinity;
         for (let i = 0; i < O.year.length; i++)
             if (O.year[i] < y0)
@@ -190,10 +191,10 @@
                 }
             }
         } return out; }
-        function stampSet(S: any) { stamp++; for (const r of S)
+        function stampSet(S: number[]) { stamp++; for (const r of S)
             mark[r] = stamp; }
         // 被唯一一个王国包围（不临海、不接无法理之地）→ 返回那个王国，否则 -1；调用前须用 grow / stampSet 标好 S
-        function enclaveOf(S: any) { let K2 = -2; for (const r of S) {
+        function enclaveOf(S: number[]) { let K2 = -2; for (const r of S) {
             if (coast[r])
                 return -1;
             for (let j = aOff[r]; j < aOff[r + 1]; j++) {
@@ -392,24 +393,28 @@
             }
             // 3. 每个王国：法理之地落在谁手中
             recount();
-            const share = new Map();
-            for (let r = 1; r <= nR; r++) {
-                const t = dk[r];
-                if (t >= 0 && top[r] >= 0) {
-                    const k = t * 65536 + top[r];
-                    share.set(k, (share.get(k) || 0) + 1);
+            const buildByTitle = () => {
+                const share = new Map<number, number>();
+                for (let r = 1; r <= nR; r++) {
+                    const t = dk[r];
+                    if (t >= 0 && top[r] >= 0) {
+                        const k = t * polStride + top[r];
+                        share.set(k, (share.get(k) || 0) + 1);
+                    }
                 }
-            }
-            const byTitle = new Map();
-            for (const [k, n] of share) {
-                const t = Math.floor(k / 65536), p = k % 65536;
-                let a = byTitle.get(t);
-                if (!a)
-                    byTitle.set(t, a = []);
-                a.push([p, n]);
-            }
-            for (const a of byTitle.values())
-                a.sort((u: any,v: any) => v[1] - u[1] || u[0] - v[0]);
+                const out = new Map<number, [number, number][]>();
+                for (const [k, n] of share) {
+                    const t = Math.floor(k / polStride), p = k % polStride;
+                    let a = out.get(t);
+                    if (!a)
+                        out.set(t, a = []);
+                    a.push([p, n]);
+                }
+                for (const a of out.values())
+                    a.sort((u, v) => v[1] - u[1] || u[0] - v[0]);
+                return out;
+            };
+            let byTitle = buildByTitle();
             for (const X of T)
                 if (X.rank === 'k' && X.destroyed === null && sz[X.id] === 0 && y > X.created)
                     destroy(X.id, y, 'washed');
@@ -443,6 +448,7 @@
                 }
             }
             // 5. 称王而无王国者：重建旧头衔，或以都城为中心取连成一片的土地立新王国
+            let foundedKingdom = false;
             for (const [p, n] of nOwn) {
                 const q = P[p];
                 if (n < KING_MIN || !king(q, y) || realm(p, y) !== p || kingsHeld(p).length)
@@ -493,6 +499,7 @@
                         continue;
                 } // 不立国中之国
                 const t = newTitle('k', p, y, cap);
+                foundedKingdom = true;
                 ev(y, 'kingdom', { t, p });
                 for (const r of S) {
                     dk[r] = t;
@@ -503,6 +510,7 @@
                 kT[t] = -1;
             }
             recount();
+            if (foundedKingdom) byTitle = buildByTitle();
             // 6. 称帝而无帝国者：复辟旧帝国 / 在旧法统之内析出承继帝国 / 另开新法统
             let kAdj = kAdjBuild();
             const famSize = new Map(), dirSize = new Map(), famShare = new Map(), dirShare = new Map();
@@ -517,7 +525,7 @@
                 dirSize.set(e, (dirSize.get(e) || 0) + 1);
                 famSize.set(f, (famSize.get(f) || 0) + 1);
                 if (top[r] >= 0) {
-                    const a = e * 65536 + top[r], b = f * 65536 + top[r];
+                    const a = e * polStride + top[r], b = f * polStride + top[r];
                     dirShare.set(a, (dirShare.get(a) || 0) + 1);
                     famShare.set(b, (famShare.get(b) || 0) + 1);
                 }
@@ -545,7 +553,7 @@
                 for (const X of T) {
                     if (X.rank !== 'e' || X.destroyed !== null || X.holder >= 0 || X.parent >= 0)
                         continue;
-                    const n = famShare.get(X.id * 65536 + p) || 0;
+                    const n = famShare.get(X.id * polStride + p) || 0;
                     if (n >= (X.form === 'unitary' ? 0.35 : RENOVATIO_F) * (famSize.get(X.id) || 1)) {
                         restore = X.id;
                         break;
@@ -556,7 +564,7 @@
                     for (const X of T) {
                         if (X.rank !== 'e' || X.destroyed !== null || X.holder >= 0)
                             continue;
-                        const n = dirShare.get(X.id * 65536 + p) || 0, size = dirSize.get(X.id) || 0;
+                        const n = dirShare.get(X.id * polStride + p) || 0, size = dirSize.get(X.id) || 0;
                         if (!size)
                             continue;
                         const coreMine = X.core >= 0 && mine.includes(X.core), f = n / size, need = X.form === 'unitary' || X.form === 'steppe' ? 0.35 : RESTORE_F;
@@ -577,7 +585,7 @@
                     continue; // 下一轮先立王国
                 {
                     const k0 = capAt(q, y) > 0 && dk[capAt(q, y)] >= 0 ? dk[capAt(q, y)] : mine[0], h0 = T[k0].emp; // 共主、宗主、汗统的空位：新起的皇帝直接承继，不另立法统
-                    if (h0 >= 0 && T[h0].holder < 0 && T[h0].form && T[h0].form !== 'unitary' && (dirShare.get(h0 * 65536 + p) || 0) >= 0.15 * (dirSize.get(h0) || 1)) {
+                    if (h0 >= 0 && T[h0].holder < 0 && T[h0].form && T[h0].form !== 'unitary' && (dirShare.get(h0 * polStride + p) || 0) >= 0.15 * (dirSize.get(h0) || 1)) {
                         hold(h0, p, y);
                         ev(y, 'claim', { t: h0, p, restore: true });
                         continue;
@@ -599,7 +607,7 @@
                             break;
                         }
                     if (cf >= 0) {
-                        const X = T[cf], size = dirSize.get(cf) || 1, msh = (dirShare.get(cf * 65536 + p) || 0) / size;
+                        const X = T[cf], size = dirSize.get(cf) || 1, msh = (dirShare.get(cf * polStride + p) || 0) / size;
                         if (X.holder < 0) {
                             hold(cf, p, y);
                             X.elected = true;
@@ -607,7 +615,7 @@
                         }
                         else {
                             const hr = realm(X.holder, y);
-                            if (hr !== p && msh >= 0.25 && msh > (dirShare.get(cf * 65536 + hr) || 0) / size) {
+                            if (hr !== p && msh >= 0.25 && msh > (dirShare.get(cf * polStride + hr) || 0) / size) {
                                 const old = X.holder;
                                 hold(cf, p, y);
                                 X.elected = true;
@@ -685,7 +693,7 @@
                 const size = dirSize.get(X.id) || 0;
                 if (!size)
                     continue;
-                const sh = (p: any) => (dirShare.get(X.id * 65536 + p) || 0) / size;
+                const sh = (p: any) => (dirShare.get(X.id * polStride + p) || 0) / size;
                 let best = -1, bs = 0;
                 for (const [p] of nTop) {
                     if (!eligE(X, p, y))
@@ -750,7 +758,7 @@
                         continue;
                     if (!mineE.every((e: any) => famHas(X.id, e)))
                         continue;
-                    const n = famShare.get(X.id * 65536 + p) || 0;
+                    const n = famShare.get(X.id * polStride + p) || 0;
                     if (n < (X.form === 'unitary' ? 0.45 : RENOVATIO_F) * (famSize.get(X.id) || 1))
                         continue;
                     hold(X.id, p, y);
@@ -762,7 +770,7 @@
                 }
             }
             // 7. 区块洗法理：只并入接壤的、本君主持有的王国
-            const drift = new Map();
+            const drift = new Map(), driftStride = Math.max(65536, T.length + 1);
             for (let r = 1; r <= nR; r++) {
                 const p = top[r];
                 if (p < 0) {
@@ -805,14 +813,14 @@
                     }
                 if (tgt < 0)
                     continue; // 不接壤：等前沿推过来
-                const key = (K + 1) * 65536 + tgt;
+                const key = (K + 1) * driftStride + tgt;
                 drift.set(key, (drift.get(key) || 0) + 1);
                 dk[r] = tgt;
                 cr[r] = 0;
                 cT[r] = -1;
             }
             for (const [key, n] of drift) {
-                const from = Math.floor(key / 65536) - 1, to = key % 65536;
+                const from = Math.floor(key / driftStride) - 1, to = key % driftStride;
                 ev(y, 'drift', { t: to, from, n });
             }
             recount();
@@ -915,7 +923,7 @@
                         a.push(k);
                     }
                     for (const [p, kl] of by) {
-                        const key = e * 65536 + p;
+                        const key = e * polStride + p;
                         seenKey.add(key);
                         const q = P[p];
                         let n = 0;
@@ -1134,13 +1142,16 @@
             }
             recount();
             // 9d. 国中之国：被另一个更大的王国四面包围的王国，并入包围它的王国
+            // 一次按王国归集。先处理的飞地并入后，后续王国须看到更新的疆域。
+            const territories: number[][] = new Array(T.length);
+            for (let r = 1; r <= nR; r++) {
+                const k = dk[r];
+                if (k >= 0) (territories[k] ??= []).push(r);
+            }
             for (const X of T) {
                 if (X.rank !== 'k' || X.destroyed !== null || !sz[X.id])
                     continue;
-                const S = [];
-                for (let r = 1; r <= nR; r++)
-                    if (dk[r] === X.id)
-                        S.push(r);
+                const S = territories[X.id];
                 stampSet(S);
                 const K2 = enclaveOf(S);
                 if (K2 < 0 || sz[X.id] >= sz[K2])
@@ -1149,6 +1160,7 @@
                 if (Fe && Fe.core === X.id && Fe.holder >= 0 && T[K2].emp !== X.emp)
                     continue; // 在位皇帝的根本之地不动
                 for (const r of S) {
+                    territories[K2].push(r);
                     dk[r] = K2;
                     cr[r] = 0;
                     cT[r] = -1;

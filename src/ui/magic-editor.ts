@@ -3,19 +3,20 @@
     'use strict';
     const {ancientKeys,ancientKinds,BY_ID}=G.DataNaturals;
     const ancient=Object.fromEntries(ancientKinds.map((k: any)=>[ancientKeys[k],k]));
-    const regions=['ember','frost','crystal','grove','rift','miasma','null','maelstrom'];
-    const colors=[null,[34,94,163],[188,76,46],[228,251,255],[135,130,211],[38,131,76],[97,73,110],[119,140,57],[153,151,146]];
+    const regions: string[]=G.DataNaturals.regions.slice(1);
+    const colors=[null,[34,94,163],[188,76,46],[228,251,255],[135,130,211],[38,131,76],[97,73,110],[119,140,57],[153,151,146],
+        [69,127,120],[189,113,55],[70,131,84],[104,103,151]];
     const points=['spring','hub','isle','crater','storm','fall'];
-    const name=(k: any)=>BY_ID['magic-'+k].name;
+    const name=(k: string)=>BY_ID['magic-'+k].name;
     const hint: any={
         worldtree:'沿海平地 · 建议离岸约三分之一半径', ringsea:'临海大陆 · 建议离岸约一个半径',
         saltbasin:'内陆 · 需要整圈陆地',greatrift:'近海陆地 · 需要面向大海的出口',shatter:'近海山地 · 离岸约一个半径',
         storm:'无冰的海面', maelstrom:'无冰外海 · 水深超过 120 米',hub:'陆地或海面',fall:'河段上 · 避开源头和河口'
     };
     const clamp=(x: number,a: number,b: number)=>Math.min(b,Math.max(a,x));
-    function limits(kind: any,W: any) {
+    function limits(kind: string,W: number) {
         if(ancient[kind])return G.AncientPlacement.limits(ancient[kind],W);
-        const t=points.includes(kind)?.003:['ember','frost','maelstrom'].includes(kind)?.018:.012;
+        const t=points.includes(kind)?.003:G.DataNaturals.wideRegion(regions.indexOf(kind)+1)?.018:.012;
         return {min:1,max:Math.floor(W/8),recommended:Math.max(3,Math.round(t*W))};
     }
     // 高程、坡向和河道来自与发布相同的物理网格，标记可独立重绘。
@@ -53,13 +54,15 @@
         }
         return c;
     }
+    let activeForceClose: (() => void) | null = null;
+    function forceClose() {
+        if (activeForceClose) activeForceClose();
+    }
     function open(modal: any,state: any,hm: any,existing: any,run: any) {
         const W=hm.width,H=hm.height, scale=2*Math.PI*G.Config.toCfg(state).radius/W;
-        const options=(title: any,list: any)=>`<optgroup label="${title}">${list.map((k: any)=>`<option value="${k}">${name(k)}</option>`).join('')}</optgroup>`;
-        const dialog=document.createElement('div');
+        const options=(title: string,list: string[])=>`<optgroup label="${title}">${list.map(k=>`<option value="${k}">${name(k)}</option>`).join('')}</optgroup>`;
+        const dialog=document.createElement('dialog');
         dialog.className='mge';
-        dialog.setAttribute('role','dialog');
-        dialog.setAttribute('aria-modal','true');
         dialog.setAttribute('aria-label','魔法与地貌');
         dialog.innerHTML=`
           <header><strong>魔法与地貌</strong><nav><button data-do="map">地貌位置</button><button data-do="settings">魔法设置</button></nav>
@@ -86,16 +89,15 @@
         const canvas=$('canvas'), g=canvas.getContext('2d'), kind=$('[data-kind]'), rad=$('[data-rad]'), view=$('.mge-view');
         const settings=$('.mge-settings'), status=$('[role=status]');
         const original=relief(W,H,{elev:hm.elev,lakes:hm.outlineLakes});
-        let bg=original, sel=-1, action='add', busy=false, mode='map', previewed='', automatic=existing;
-        let zoom=1, cx=W/2,cy=H/2, drag: any=null;
+        let bg=original, sel=-1, action='add', busy=false, settled=false, mode='map', previewed='', automatic=existing;
+        let zoom=1, cx=W/2,cy=H/2, drag: { id: number; x: number; y: number; cx: number; cy: number; moved: boolean } | null = null;
         const undo: any=[];
         const manual=()=>state.magic?.terrain && state.magic.places;
         const sites=()=>manual() || (state.magic?.terrain ? automatic : []);
         const tell=(text: any,error=false)=>{status.textContent=text;status.classList.toggle('err',error);};
         const resetSettings=()=>{
             settings.replaceChildren(document.createElement('div'));
-            G.Wizard.editMagic(settings.firstChild,state);
-            settings.firstChild.querySelector('[data-magic-species]')?.closest('.q')?.setAttribute('hidden','');
+            G.Wizard.editMagic(settings.firstChild,state,{hideSpecies:true});
         };
         const tab=(k: any)=>{
             mode=k;
@@ -135,6 +137,7 @@
         }
         function position(e: any) {
             const {s,l,t}=projection();
+            if (!(s > 0)) return { x: -1, y: -1 };
             return {x:Math.floor((e.offsetX-l)/s)+.5,y:Math.floor((e.offsetY-t)/s)+.5};
         }
         function guide() {
@@ -217,49 +220,72 @@
             const key=JSON.stringify(state.magic || null);
             if(!state.magic?.terrain){bg=original;draw();tell('未启用特殊地貌，将使用自然地形。');return;}
             if(previewed===key){tell('预览完成 · '+sites().length+' 处');return;}
+            const opener=document.activeElement;
             busy=true;
             dialog.inert=true;
             tell('正在推演地形、气候与河道…');
             try {
                 const data=await run(state);
+                if (settled) return;
                 automatic=data.sites;
                 bg=relief(W,H,data);
                 previewed=key;
                 const missed=(data.selection||[]).filter((k: any)=>!automatic.some((p: any)=>p.kind===ancientKeys[k]));
                 render();
                 tell('预览完成 · '+automatic.length+' 处'+(missed.length?'。未找到适宜位置　'+missed.map((k: any)=>G.DataNaturals.ancientNames[k]).join('、'):''),!!missed.length);
-            } finally {dialog.inert=false;busy=false;}
+            } finally {
+                busy=false;
+                if (!settled) {
+                    dialog.inert=false;
+                    if (opener instanceof HTMLElement && dialog.contains(opener)) opener.focus({preventScroll:true});
+                }
+            }
         }
         modal.onclick=null;
         modal.hidden=false;
         modal.replaceChildren(dialog);
         rad.value=limits(kind.value,W).recommended;
         const observer=new ResizeObserver(draw);observer.observe(view);
-        canvas.onpointerdown=(e: any)=>{
-            drag={x:e.clientX,y:e.clientY,cx,cy};
-            canvas.setPointerCapture(e.pointerId);
+        canvas.onpointerdown=(e: PointerEvent)=>{
+            // 第二根手指参与时，原指针即使未移动也不再是一次点按。
+            if (drag && e.pointerId!==drag.id) {
+                drag=null;
+                return;
+            }
+            if (!e.isPrimary || e.button !== 0 || drag) return;
+            drag={id:e.pointerId,x:e.clientX,y:e.clientY,cx,cy,moved:false};
+            try { canvas.setPointerCapture(e.pointerId); } catch { /* 合成事件忽略 */ }
         };
-        canvas.onpointermove=(e: any)=>{
+        canvas.onpointermove=(e: PointerEvent)=>{
             const p=position(e);
             if(p.x>=0 && p.x<W && p.y>=0 && p.y<H)
                 $('[data-pos]').textContent=(p.x*360/W-180).toFixed(1)+'°　'+(90-p.y*180/H).toFixed(1)+'°　'+Math.round(hm.elev[Math.floor(p.y)*W+Math.floor(p.x)])+' m（底图）';
-            if(!drag)return;
+            if(!drag || !e.isPrimary || e.pointerId!==drag.id)return;
             const dx=e.clientX-drag.x,dy=e.clientY-drag.y,s=projection().s;
             if(dx*dx+dy*dy>16)drag.moved=true;
-            if(drag.moved){cx=drag.cx-dx/s;cy=drag.cy-dy/s;draw();}
+            if(drag.moved && s>0){cx=drag.cx-dx/s;cy=drag.cy-dy/s;draw();}
         };
-        canvas.onpointercancel=()=>drag=null;
-        canvas.onpointerup=(e: any)=>{
-            const click=drag&&!drag.moved;drag=null;
+        canvas.onlostpointercapture=canvas.onpointercancel=(e: PointerEvent)=>{ if (drag && e.pointerId === drag.id) drag=null; };
+        canvas.onpointerup=(e: PointerEvent)=>{
+            if (!drag || !e.isPrimary || e.pointerId!==drag.id) return;
+            const click=!drag.moved && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<=4;
+            drag=null;
             if(!click)return;
+            const {s}=projection();
+            if(!(s>0))return;
             const p=position(e);
-            const i=sites().findIndex((a: any)=>Math.hypot(a.x-p.x,a.y-p.y)*projection().s<9);
+            const i=sites().findIndex((a: any)=>{
+                const rawDx = Math.abs(a.x - p.x);
+                const dx = Math.min(rawDx, W - rawDx);
+                return Math.hypot(dx, a.y - p.y) * s < 9;
+            });
             if(i!==-1)select(i);
             else place(p);
         };
         canvas.onwheel=(e: any)=>{
             e.preventDefault();
             const {s,w,h}=projection(), prev=zoom;
+            if (!(s > 0)) return;
             zoom=clamp(zoom*Math.exp(-e.deltaY*.0015),1,24);
             cx+=(e.offsetX-w/2)/s*(1-prev/zoom);cy+=(e.offsetY-h/2)/s*(1-prev/zoom);draw();
         };
@@ -275,18 +301,43 @@
             sel=-1;action='add';changed();
             if(!state.magic?.places)automatic=[];
         });
-        return new Promise(resolve=>{
-            const finish=(result: any)=>{
-                observer.disconnect();
-                modal.hidden=true;modal.replaceChildren();modal.onkeydown=null;resolve(result);
+        return new Promise<boolean>(resolve=>{
+            const first=button('map'), last=button('save');
+            // 原生模态框使底层编辑器不可操作。首尾循环还要避免 Tab 跳出地图 iframe。
+            const keepFocus=(e: KeyboardEvent)=>{
+                if (e.isComposing || e.keyCode===229) return;
+                if (e.key==='Enter' && e.repeat && e.target instanceof HTMLButtonElement) e.preventDefault();
+                if (e.key!=='Tab') return;
+                const current=document.activeElement;
+                if (!busy && current!==dialog && dialog.contains(current) && current!==(e.shiftKey?first:last)) return;
+                e.preventDefault();
+                if (!busy) (e.shiftKey?last:first).focus();
             };
-            modal.onkeydown=(e: any)=>{if(e.key==='Escape'&&!busy){e.stopPropagation();finish(false);}};
+            const finish=(result: boolean)=>{
+                if (settled) return;
+                settled = true;
+                if (activeForceClose === forced) activeForceClose = null;
+                observer.disconnect();
+                document.removeEventListener('keydown',keepFocus);
+                dialog.close();
+                modal.hidden=true;modal.replaceChildren();
+                // 保存会重绘侧栏，原来的入口按钮将被替换。
+                if (result || document.activeElement===document.body)
+                    document.getElementById('edOverlay')?.focus({preventScroll:true});
+                resolve(result);
+            };
+            const forced = () => finish(false);
+            activeForceClose = forced;
+            dialog.oncancel=e=>{
+                e.preventDefault();
+                if (!busy) finish(false);
+            };
             dialog.onclick=async e=>{
                 if(busy)return;
-                const target=(e.target as any).closest('button');
+                const target=e.target instanceof Element ? e.target.closest('button') : null;
                 if(!target)return;
-                const op=target.dataset.do;
-                if(target.dataset.site!=null){select(+target.dataset.site);return;}
+                const op=target.dataset['do'];
+                if(target.dataset['site']!=null){select(+target.dataset['site']);return;}
                 try{
                     if(op==='close')finish(false);
                     if(op==='settings'||op==='map')tab(op);
@@ -326,13 +377,16 @@
                     if(op==='save'){
                         check();
                         if(manual()?.length)await preview();
+                        if(settled)return;
                         finish(true);
                     }
                 }catch(err: any){tell(err.message,true);}
             };
-            tab('map');button('map').focus();
+            dialog.showModal();
+            document.addEventListener('keydown',keepFocus);
+            tab('map');first.focus();
             tell('保存到草稿后，生成世界时生效。改变地貌会重新推演水系和历史。');
         });
     }
-    G.MagicEditor={open,limits};
+    G.MagicEditor={open,limits,forceClose};
 })(window);

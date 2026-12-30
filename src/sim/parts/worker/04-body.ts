@@ -1,4 +1,11 @@
-    function compoFields(fields: any) {
+    interface CompoFieldsWor {
+        P: Pick<GeoInput['P'], 'W' | 'H' | 'elev'> & { ancient?: { tree?: { x: number; y: number; radius: number } } };
+        Cl: ProbeGridsWor<'biome' | 'veg' | 'snow'>;
+        Hy: ProbeGridsWor<'lake'> & Partial<ProbeGridsWor<'dispElev' | 'wetSoft' | 'deltaSoft'>>;
+        Cv: { roads?: Partial<Record<'trunk' | 'regional' | 'rail', readonly ArrayLike<number>[]>> };
+        M?: { surface?: { zone: Uint8Array; strength: Uint8Array } } | null;
+    }
+    function compoFields(fields: CompoFieldsWor) {
         const { P, Cl, Hy, Cv } = fields, W = P.W, H = P.H, N = W * H, E = Hy.dispElev || P.elev;
         const ev = new Int16Array(N), rg = new Uint8Array(N), bi = new Uint8Array(N), vg = new Uint8Array(N), fl = new Uint8Array(N), sd = new Uint8Array(N);
         for (let i = 0; i < N; i++) {
@@ -6,34 +13,33 @@
             bi[i] = Cl.biome[i];
             vg[i] = Math.max(0, Math.min(255, Math.round(Cl.veg[i])));
         }
-        // 起伏：可分离的最大 / 最小滤波（半径 2 格，经向环绕）
-        const R = 2, mx = new Float32Array(N), mn = new Float32Array(N);
-        for (let y = 0; y < H; y++)
-            for (let x = 0; x < W; x++) {
-                let a = -1e9, b = 1e9;
-                for (let k = -R; k <= R; k++) {
-                    const v = Math.max(0, E[y * W + ((x + k) % W + W) % W]);
-                    if (v > a)
-                        a = v;
-                    if (v < b)
-                        b = v;
+        // 半径两格的起伏。横向窗口沿经线环绕，只保留纵向滤波所需的五行极值。
+        const mx = new Float32Array(5 * W), mn = new Float32Array(5 * W);
+        const row = (y: number) => (Math.max(0, Math.min(H - 1, y)) % 5) * W;
+        for (let i = 0; i < H + 2; i++) {
+            if (i < H) {
+                const base = i * W, out = row(i);
+                let a = E[base + (2 * W - 2) % W], b = E[base + W - 1], c = E[base], d = E[base + 1 % W];
+                for (let x = 0; x < W; x++) {
+                    const e = E[base + (x + 2) % W];
+                    mx[out + x] = Math.max(0, a, b, c, d, e);
+                    mn[out + x] = Math.max(0, Math.min(a, b, c, d, e));
+                    a = b;
+                    b = c;
+                    c = d;
+                    d = e;
                 }
-                mx[y * W + x] = a;
-                mn[y * W + x] = b;
             }
-        for (let y = 0; y < H; y++)
+            if (i < 2) continue;
+            const y = i - 2, out = y * W;
+            const a = row(y - 2), b = row(y - 1), c = row(y), d = row(y + 1), e = row(y + 2);
             for (let x = 0; x < W; x++) {
-                let a = -1e9, b = 1e9;
-                for (let k = -R; k <= R; k++) {
-                    const yy = Math.min(H - 1, Math.max(0, y + k)), j = yy * W + x;
-                    if (mx[j] > a)
-                        a = mx[j];
-                    if (mn[j] < b)
-                        b = mn[j];
-                }
-                rg[y * W + x] = Math.min(255, Math.round((a - b) / 16));
+                const high = Math.max(mx[a + x], mx[b + x], mx[c + x], mx[d + x], mx[e + x]);
+                const low = Math.min(mn[a + x], mn[b + x], mn[c + x], mn[d + x], mn[e + x]);
+                rg[out + x] = Math.min(255, Math.round((high - low) / 16));
             }
-        // 到水边（海或湖）的距离：两遍倒角距离变换，单位 1/16 格
+        }
+        // 水边和道路依次使用同一张距离场。正、反、正三次扫描处理跨经线的邻点。
         const D = new Float32Array(N), INF = 1e6;
         for (let i = 0; i < N; i++) {
             const water = P.elev[i] <= 0 || Hy.lake[i];
@@ -50,31 +56,32 @@
             if (Cl.snow[i] === 2 || Cl.snow[i] === 4)
                 fl[i] |= 4;
         }
-        const pass = (fw: boolean) => {
-            for (let yy = 0; yy < H; yy++) {
-                const y = fw ? yy : H - 1 - yy;
-                for (let xx = 0; xx < W; xx++) {
-                    const x = fw ? xx : W - 1 - xx, i = y * W + x;
-                    if (!D[i])
-                        continue;
-                    let v = D[i];
-                    const dx = fw ? -1 : 1, yp = y - (fw ? 1 : -1);
-                    v = Math.min(v, D[y * W + ((x + dx + W) % W)] + 1);
-                    if (yp >= 0 && yp < H) {
-                        v = Math.min(v, D[yp * W + x] + 1, D[yp * W + ((x - 1 + W) % W)] + 1.4142, D[yp * W + ((x + 1) % W)] + 1.4142);
-                    }
+        const pass = (step: 1 | -1) => {
+            for (let y = step > 0 ? 0 : H - 1; y >= 0 && y < H; y += step) {
+                const base = y * W, prev = base - step * W;
+                for (let x = step > 0 ? 0 : W - 1; x >= 0 && x < W; x += step) {
+                    const i = base + x;
+                    if (!D[i]) continue;
+                    const left = x === 0 ? W - 1 : x - 1, right = x === W - 1 ? 0 : x + 1;
+                    let v = Math.min(D[i], D[base + (step > 0 ? left : right)] + 1);
+                    if (prev >= 0 && prev < N)
+                        v = Math.min(v, D[prev + x] + 1, D[prev + left] + 1.4142, D[prev + right] + 1.4142);
                     D[i] = v;
                 }
             }
         };
-        pass(true);
-        pass(false);
-        pass(true);
-        for (let i = 0; i < N; i++)
-            sd[i] = Math.min(255, Math.round(D[i] * 16));
+        const distances = (out: Uint8Array) => {
+            pass(1);
+            pass(-1);
+            pass(1);
+            for (let i = 0; i < N; i++)
+                out[i] = Math.min(255, Math.round(D[i] * 16));
+        };
+        distances(sd);
         // 到驿道 / 官道（含铁路）的距离：山与林在道路两侧让出一条路廊，路像是画进地形里的
-        const rd = new Uint8Array(N), RD = new Float32Array(N).fill(1e6), Rv = Cv.roads || {};
-        for (const key of ['trunk', 'regional', 'rail'])
+        D.fill(INF);
+        const rd = new Uint8Array(N), Rv = Cv.roads || {};
+        for (const key of ['trunk', 'regional', 'rail'] as const)
             for (const l of Rv[key] || [])
                 for (let k = 0; k + 3 < l.length; k += 2) {
                     const ax = l[k], ay = l[k + 1];
@@ -86,50 +93,30 @@
                         const x = ax + (bx - ax) * t / n, y = ay + (by - ay) * t / n, yi = Math.floor(y);
                         if (yi < 0 || yi >= H)
                             continue;
-                        RD[yi * W + ((Math.floor(x) % W) + W) % W] = 0;
+                        D[yi * W + ((Math.floor(x) % W) + W) % W] = 0;
                     }
                 }
-        const pass2 = (fw: boolean) => {
-            for (let yy = 0; yy < H; yy++) {
-                const y = fw ? yy : H - 1 - yy;
-                for (let xx = 0; xx < W; xx++) {
-                    const x = fw ? xx : W - 1 - xx, i = y * W + x;
-                    if (!RD[i])
-                        continue;
-                    let v = RD[i];
-                    const dx = fw ? -1 : 1, yp = y - (fw ? 1 : -1);
-                    v = Math.min(v, RD[y * W + ((x + dx + W) % W)] + 1);
-                    if (yp >= 0 && yp < H) {
-                        v = Math.min(v, RD[yp * W + x] + 1, RD[yp * W + ((x - 1 + W) % W)] + 1.4142, RD[yp * W + ((x + 1) % W)] + 1.4142);
-                    }
-                    RD[i] = v;
-                }
-            }
-        };
-        pass2(true);
-        pass2(false);
-        pass2(true);
-        for (let i = 0; i < N; i++)
-            rd[i] = Math.min(255, Math.round(RD[i] * 16));
+        distances(rd);
         return { W, H, ev, rg, bi, vg, fl, sd, rd, tree: fields.P.ancient?.tree, magicStrength: fields.M?.surface?.strength.slice() };
     }
-    function globeBiomeColors(biomes: any) {
+    function globeBiomeColors(biomes: readonly (readonly [string, string])[]) {
         // Keep established globe colors for biome IDs 0–12; newer biomes use climate's color definitions.
         const legacy = [[236, 240, 243], [138, 136, 112], [58, 86, 56], [146, 152, 92], [78, 118, 60], [44, 92, 52], [134, 132, 84], [184, 162, 122], [210, 180, 132], [162, 152, 92], [92, 124, 54], [40, 88, 40], [142, 130, 118]];
-        return biomes.map(([, color]: any, index: number) => {
+        return biomes.map(([, color], index: number) => {
             if (legacy[index])
                 return legacy[index];
             const rgb = parseInt(color.slice(1), 16);
             return [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255];
         });
     }
-    function globeAssets(w: number, h: number) {
+    function globeAssets(w: number, h: number): { albedo: Uint8ClampedArray; water: Uint8ClampedArray; relief: Uint8ClampedArray } {
+        if (!world) throw new Error('当前没有打开的世界');
         const { P, Cl, Hy } = world, W = P.W, H = P.H, N = W * H, e = P.elev;
         const albedo = new Uint8ClampedArray(w * h * 4), water = new Uint8ClampedArray(w * h * 4), relief = new Uint8ClampedArray(w * h * 4);
         const BIO = globeBiomeColors(GWor.Climate.BIOMES);
         const SNOW = [0, 0.45, 1, 0.3, 1];
         // 1) 每格地表色（含高山裸岩、积雪），只在陆地上做加权模糊：群系来自较粗的气候网格，直接取格会出现方块
-        let C = new Float32Array(N * 3), Wt = new Float32Array(N);
+        const C = new Float32Array(N * 3), Wt = new Float32Array(N);
         for (let i = 0; i < N; i++) {
             if (e[i] <= 0 || Hy.lake[i])
                 continue;
@@ -146,66 +133,174 @@
             C[i * 3 + 2] = b;
             Wt[i] = 1;
         }
-        const blur = (S: any, ch: number, R: number) => {
-            const O = new Float32Array(S.length), T = new Float32Array(S.length);
-            for (let y = 0; y < H; y++)
+        // 各通道都是当前贴图的临时场。横向共用一份缓冲，纵向按行滑动并写回原场，保持双精度累加顺序。
+        const T = new Float32Array(C.length), sums = new Float64Array(W * 3);
+        const blur = (S: Float32Array, ch: number, R: number): void => {
+            const stride = W * ch;
+            const left = ((-R % W) + W) % W, right = (R + 1) % W;
+            for (let y = 0; y < H; y++) {
+                const row = y * stride;
                 for (let c = 0; c < ch; c++) {
+                    const start = row + c;
                     let acc = 0;
-                    for (let k = -R; k <= R; k++)
-                        acc += S[(y * W + ((k % W) + W) % W) * ch + c];
+                    for (let k = -R; k <= R; k++) acc += S[start + ((k % W + W) % W) * ch];
+                    let drop = left, add = right;
                     for (let x = 0; x < W; x++) {
-                        T[(y * W + x) * ch + c] = acc;
-                        acc += S[(y * W + (x + R + 1) % W) * ch + c] - S[(y * W + ((x - R) % W + W) % W) * ch + c];
+                        T[start + x * ch] = acc;
+                        acc += S[start + add * ch] - S[start + drop * ch];
+                        if (++add === W) add = 0;
+                        if (++drop === W) drop = 0;
                     }
                 }
-            for (let x = 0; x < W; x++)
-                for (let c = 0; c < ch; c++) {
-                    let acc = 0;
-                    for (let k = -R; k <= R; k++)
-                        acc += T[(Math.min(H - 1, Math.max(0, k)) * W + x) * ch + c];
-                    for (let y = 0; y < H; y++) {
-                        O[(y * W + x) * ch + c] = acc;
-                        acc += T[(Math.min(H - 1, y + R + 1) * W + x) * ch + c] - T[(Math.max(0, y - R) * W + x) * ch + c];
-                    }
+            }
+            sums.fill(0, 0, stride);
+            for (let k = -R; k <= R; k++) {
+                const base = Math.min(H - 1, Math.max(0, k)) * stride;
+                for (let i = 0; i < stride; i++) sums[i] += T[base + i];
+            }
+            for (let y = 0; y < H; y++) {
+                const base = y * stride, drop = Math.max(0, y - R) * stride, add = Math.min(H - 1, y + R + 1) * stride;
+                for (let i = 0; i < stride; i++) {
+                    S[base + i] = sums[i];
+                    sums[i] += T[add + i] - T[drop + i];
                 }
-            return O;
+            }
+        };
+        const blurTwice = (grid: Float32Array, channels: number, radius: number): Float32Array => {
+            blur(grid, channels, radius);
+            blur(grid, channels, radius);
+            return grid;
         };
         const RB = Math.max(2, Math.round(W / 700));
-        for (let it = 0; it < 2; it++) {
-            C = blur(C, 3, RB);
-            Wt = blur(Wt, 1, RB);
-        }
-        const snowF = new Float32Array(N);
-        for (let i = 0; i < N; i++)
-            snowF[i] = SNOW[Cl.snow[i]] || 0;
-        const snowB = blur(blur(snowF, 1, 2), 1, 2);
+        blurTwice(C, 3, RB);
+        blurTwice(Wt, 1, RB);
+        const hasSnowLine = !!(Cl.snowLine && Cl.snowLine.length >= N);
+        let snowB: Float32Array | null = null;
         const kS = 1 / 25 / 25;
-        const depthB = blur(blur(Float32Array.from(e, (v: number) => Math.min(0, v)), 1, 3), 1, 3);
+        let snowPermB: Float32Array | null = null;
+        let snowWinB: Float32Array | null = null;
+        let snowLandWt: Float32Array | null = null;
+        let seaIceB: Float32Array | null = null;
+        let seaWtB: Float32Array | null = null;
+        if (hasSnowLine) {
+            const permRaw = new Float32Array(N), winRaw = new Float32Array(N), lWt = new Float32Array(N);
+            const seaRaw = new Float32Array(N), sWt = new Float32Array(N);
+            for (let y = 0; y < H; y++) {
+                const row = y * W, yu = (y > 0 ? y - 1 : 0) * W, yd = (y + 1 < H ? y + 1 : H - 1) * W;
+                for (let x = 0; x < W; x++) {
+                    const i = row + x, code = Cl.snow[i];
+                    if (e[i] > 0 && !Hy.lake[i]) {
+                        lWt[i] = 1;
+                        if (code === 2) {
+                            permRaw[i] = 1;
+                            const xl = x === 0 ? W - 1 : x - 1, xr = x + 1 === W ? 0 : x + 1;
+                            if (Cl.snow[row + xl] === 1 || Cl.snow[row + xr] === 1 || Cl.snow[yu + x] === 1 || Cl.snow[yd + x] === 1) {
+                                winRaw[i] = 0.25 + 0.2 * Math.max(0, Math.min(1, -Cl.Tann[i] / 12));
+                            }
+                        } else {
+                            if (e[i] > Cl.snowLine[i] + 30) {
+                                permRaw[i] = 0;
+                            } else if (Cl.Pann) {
+                                const pu = Math.max(0, Math.min(1, (Cl.Pann[i] - 18) / 57));
+                                permRaw[i] = pu * pu * (3 - 2 * pu);
+                            } else {
+                                permRaw[i] = 1;
+                            }
+                            if (code === 1) {
+                                winRaw[i] = 0.25 + 0.2 * Math.max(0, Math.min(1, -Cl.Tann[i] / 12));
+                            }
+                        }
+                    } else if (!Hy.lake[i]) {
+                        sWt[i] = 1;
+                        seaRaw[i] = code === 4 ? 1 : code === 3 ? 0.3 : 0;
+                    }
+                }
+            }
+            snowPermB = blurTwice(permRaw, 1, 1);
+            snowWinB = blurTwice(winRaw, 1, 1);
+            snowLandWt = blurTwice(lWt, 1, 1);
+            seaIceB = blurTwice(seaRaw, 1, 2);
+            seaWtB = blurTwice(sWt, 1, 2);
+        } else {
+            const snowF = new Float32Array(N);
+            for (let i = 0; i < N; i++)
+                snowF[i] = SNOW[Cl.snow[i]] || 0;
+            snowB = blurTwice(snowF, 1, 2);
+        }
+        const depthB = new Float32Array(N), lakeF = new Float32Array(Hy.lake);
+        for (let i = 0; i < N; i++) depthB[i] = Math.min(0, e[i]);
+        blurTwice(depthB, 1, 3);
         const kD = 1 / 49 / 49;
-        const lakeF = blur(Float32Array.from(Hy.lake), 1, 1).map(v => v / 9);
-        const bil = (A: any, x: number, y: number, ch = 1, c = 0) => {
-            let sx = x - 0.5, sy = Math.min(H - 1.001, Math.max(0, y - 0.5));
-            sx = ((sx % W) + W) % W;
-            const x0 = sx | 0, tx = sx - x0, x1 = x0 + 1 === W ? 0 : x0 + 1, y0 = sy | 0, ty = sy - y0, y1 = Math.min(H - 1, y0 + 1);
-            return (A[(y0 * W + x0) * ch + c] * (1 - tx) + A[(y0 * W + x1) * ch + c] * tx) * (1 - ty) + (A[(y1 * W + x0) * ch + c] * (1 - tx) + A[(y1 * W + x1) * ch + c] * tx) * ty;
+        blur(lakeF, 1, 1);
+        for (let i = 0; i < N; i++) lakeF[i] /= 9;
+
+        // 同一经纬度下的高程、湖泊、冰雪共用插值坐标，经线环绕、纬线夹取。坡度和法线的偏移不同。
+        type AxisSample = { a: number; b: number; t: number };
+        const longitude = (x: number): AxisSample => {
+            const pos = (((x - 0.5) % W) + W) % W, a = pos | 0;
+            return { a, b: a + 1 === W ? 0 : a + 1, t: pos - a };
+        };
+        const latitude = (y: number): AxisSample => {
+            const pos = Math.min(H - 1.001, Math.max(0, y - 0.5)), a = pos | 0;
+            return { a: a * W, b: Math.min(H - 1, a + 1) * W, t: pos - a };
+        };
+        const bil = (A: ArrayLike<number>, x: AxisSample, y: AxisSample, ch = 1, c = 0): number => {
+            const top = A[(y.a + x.a) * ch + c] * (1 - x.t) + A[(y.a + x.b) * ch + c] * x.t;
+            const bottom = A[(y.b + x.a) * ch + c] * (1 - x.t) + A[(y.b + x.b) * ch + c] * x.t;
+            return top * (1 - y.t) + bottom * y.t;
         };
         const n2 = GWor.Noise.simplex2(world.cfg.seed + 5150), R = world.cfg.radius * 1000, dyM = Math.PI * R / H;
         const sx = W / w, sy = H / h;
+        const columns = Array.from({ length: w }, (_, px) => {
+            const gx = (px + 0.5) * sx;
+            return {
+                gx, x: longitude(gx), west: longitude(gx - 0.5), east: longitude(gx + 0.5),
+                normalWest: longitude(gx - 0.6), normalEast: longitude(gx + 0.6)
+            };
+        });
         const M = world.M, paintRealm = M?.surface && GWor.Render.realmPainter(world,'globe');
         const forest=P.ancient?.tree && GWor.Render.forestSurface(P.ancient.tree,'globe');
         const tint = [0,0,0,0,0,0];
         for (let py = 0; py < h; py++) {
             const row = paintRealm && GWor.Render.sampleRow((py+.5)*sy,H,W,H);
             const gy = (py + 0.5) * sy, lat = (90 - gy / H * 180) * Math.PI / 180, dxM = Math.max(0.05, Math.cos(lat)) * 2 * Math.PI * R / W;
+            const y = latitude(gy), north = latitude(gy - 0.5), south = latitude(gy + 0.5);
+            const normalNorth = latitude(gy - 0.6), normalSouth = latitude(gy + 0.6);
             for (let px = 0; px < w; px++) {
-                const gx = (px + 0.5) * sx, o = (py * w + px) * 4;
-                // 轻微的域扭曲让群系过渡呈有机形状
-                const wx = gx + n2(gx * 0.11, gy * 0.11) * 0.9, wy = gy + n2(gy * 0.11 + 40, gx * 0.11) * 0.9;
-                const h0 = bil(e, gx, gy), lk = bil(lakeF, gx, gy) >= 0.5, isWater = h0 <= 0 || lk;
-                const sn = bil(snowB, gx, gy) * kS;
+                const column = columns[px], { gx, x } = column, o = (py * w + px) * 4;
+                const h0 = bil(e, x, y), lk = bil(lakeF, x, y) >= 0.5, isWater = h0 <= 0 || lk;
+                let sn: number;
+                if (hasSnowLine) {
+                    if (isWater) {
+                        const sw = bil(seaWtB!, x, y);
+                        sn = sw > 1e-4 ? bil(seaIceB!, x, y) / sw : 0;
+                    } else {
+                        const lw = bil(snowLandWt!, x, y);
+                        const slLine = bil(Cl.snowLine, x, y);
+                        const halfBand = slLine < 450 ? 240 : 180;
+                        let perennial = 0;
+                        if (h0 > slLine - halfBand - 100) {
+                            const perm = lw > 1e-4 ? bil(snowPermB!, x, y) / lw : 1;
+                            if (perm > 0.005) {
+                                const lon = gx / W * Math.PI * 2;
+                                const jitter = (n2(Math.cos(lon) * 8, Math.sin(lon) * 8 + gy * 0.08) * 0.65 +
+                                    n2(Math.cos(lon) * 18 + 3.1, Math.sin(lon) * 18 + gy * 0.18) * 0.35) * 60;
+                                const u = (h0 - (slLine + jitter - halfBand)) / (2 * halfBand);
+                                if (u > 0) {
+                                    const t = u >= 1 ? 1 : u * u * (3 - 2 * u);
+                                    perennial = t * perm;
+                                }
+                            }
+                        }
+                        const winter = lw > 1e-4 ? bil(snowWinB!, x, y) / lw : 0;
+                        sn = perennial > winter ? perennial : winter;
+                    }
+                } else {
+                    sn = bil(snowB!, x, y) * kS;
+                }
                 let r: number, g: number, b: number;
                 if (isWater) {
-                    const d = lk ? 900 : Math.max(-h0 * 0.35, -bil(depthB, gx, gy) * kD), t = Math.min(1, d / 4500); // 湖泊与外海同一水色（按深水处理）
+                    const d = lk ? 900 : Math.max(-h0 * 0.35, -bil(depthB, x, y) * kD), t = Math.min(1, d / 4500); // 湖泊与外海同一水色（按深水处理）
                     r = 46 - 34 * t;
                     g = 112 - 70 * t;
                     b = 142 - 62 * t;
@@ -223,6 +318,9 @@
                     }
                 }
                 else {
+                    // 群系域扭曲只在陆地使用，海洋不生成这两层噪声。
+                    const wx = longitude(gx + n2(gx * 0.11, gy * 0.11) * 0.9);
+                    const wy = latitude(gy + n2(gy * 0.11 + 40, gx * 0.11) * 0.9);
                     const wt = Math.max(1e-6, bil(Wt, wx, wy));
                     // 多尺度颗粒：大片植被疏密 + 中尺度斑块 + 细颗粒，避免“平涂色块”
                     const nz = n2(gx * 0.35, gy * 0.35) * 0.07 + n2(gx * 1.6, gy * 1.6) * 0.05 + n2(gx * 5.3, gy * 5.3) * 0.035 + n2(gx * 13, gy * 13) * 0.02;
@@ -230,7 +328,7 @@
                     g = bil(C, wx, wy, 3, 1) / wt * (1 + nz * 1.1);
                     b = bil(C, wx, wy, 3, 2) / wt * (1 + nz);
                     // 坡度裸岩与高海拔碎石：陡坡露出岩石色，高山更灰
-                    const sl = Math.hypot((bil(e, gx + 0.5, gy) - bil(e, gx - 0.5, gy)) / dxM, (bil(e, gx, gy - 0.5) - bil(e, gx, gy + 0.5)) / dyM);
+                    const sl = Math.hypot((bil(e, column.east, y) - bil(e, column.west, y)) / dxM, (bil(e, x, north) - bil(e, x, south)) / dyM);
                     const rock = Math.min(0.75, Math.max(0, (sl - 0.012) * 18) + Math.max(0, (h0 - 2600) / 3000));
                     if (rock > 0) {
                         const rr2 = 122 + 18 * n2(gx * 4, gy * 4);
@@ -271,7 +369,8 @@
                     relief[o + 3] = 255;
                     continue;
                 }
-                const ex = (Math.max(0, bil(e, gx + 0.6, gy)) - Math.max(0, bil(e, gx - 0.6, gy))) / (1.2 * dxM), ey = (Math.max(0, bil(e, gx, gy - 0.6)) - Math.max(0, bil(e, gx, gy + 0.6))) / (1.2 * dyM);
+                const ex = (Math.max(0, bil(e, column.normalEast, y)) - Math.max(0, bil(e, column.normalWest, y))) / (1.2 * dxM);
+                const ey = (Math.max(0, bil(e, x, normalNorth)) - Math.max(0, bil(e, x, normalSouth))) / (1.2 * dyM);
                 let tx = -ex * 12, ty = -ey * 12, tz = 1;
                 const l = Math.hypot(tx, ty, tz);
                 tx /= l;
@@ -285,7 +384,7 @@
         }
         return { albedo, water, relief };
     }
-    function basinOutlet(P: any, Hy: any, cell: number) {
+    function basinOutlet(P: { elev: ArrayLike<number>; editedLakes?: ArrayLike<number>; terrainImport?: { lakes?: ArrayLike<number> } }, Hy: ProbeFieldsWor['Hy'], cell: number) {
         const shown = Hy.basinOutlets[Hy.basinId[cell] - 1];
         if (shown)
             return shown;
@@ -301,23 +400,25 @@
         return null;
     }
     // 总览球体共用地貌索引，风系的浮点栅格仍留在推演线程。
-    function magicView({ schools, nodes, ley, lines, storms, sites, source, settings, regions, cW, cH, surface }: any) {
-        // 星球预览使用低分辨率 regions，地图点选与地貌查询共用逐格的 zone。
+    function magicView(fields: Parameters<typeof publishWorld>[0], naturals: readonly { cat: string }[]) {
+        const { schools, nodes, ley, lines, storms, source, settings, regions, cW, cH } = fields.M;
+        const sites = naturals.filter(n => n.cat === 'magic');
         return { schools, nodes, ley, lines, storms, sites, source,
-            ...(settings.terrain ? { regions, cW, cH, zone:surface.zone } : {}) };
+            ...(settings.terrain ? { regions, cW, cH, ...GWor.Render.realmSurface(fields) } : {}) };
     }
     function magicProbe(fields: any, i: number, gx: number, gy: number, season: number) {
         const { M, P } = fields;
         const wind = M.dom[i], tide = GWor.Render.magicTide(M, gy / P.H, season);
         const u = M.U[i], v = M.V[i];
-        let node: any, best = Infinity;
+        let node: {name:string} | undefined, best = Infinity;
         for (const n of M.nodes) {
             const dx = Math.abs(n.x - gx);
             const dist = Math.hypot(Math.min(dx, P.W - dx) * Math.sin(Math.PI * gy / P.H), n.y - gy);
             if (dist < best) { best = dist; node = n; }
         }
         const j = Math.floor(gy)*P.W + Math.floor(gx);
-        const zone = M.surface?.zone[j], strength = zone ? M.surface.strength[j] : 0;
+        const surface = M.surface && GWor.Render.realmSurface(fields);
+        const zone = surface?.zone[j], strength = zone ? surface.strength[j] : 0;
         const tree=P.ancient?.tree;
         const leaf=tree && P.elev[j]>0 && !fields.Hy.lake[j] && GWor.WorldTree.sample(tree,gx-.5,gy-.5);
         return { zone, strength, canopy: leaf && Math.round(leaf.crown*100), root: leaf && Math.round(leaf.root*100), mana: Math.min(100, Math.round(M.mana[i] * tide)), wind, node: node?.name,
@@ -325,8 +426,234 @@
             speed: (Math.hypot(u, v) * tide).toFixed(1),
             direction: ['北','东北','东','东南','南','西南','西','西北'][(Math.round(Math.atan2(u, v) * 4 / Math.PI) + 8) % 8] };
     }
-    function probe(gx: number, gy: number, season: number, fields: any = world, wantBasin = false, populationRenderer?: any) {
-        const { P, Cl, Hy, K } = fields, Cv = mapSociety(fields);
+    // 预览与正式世界共用取样器。历史只读末帧人口与地区账目，不要求预览阶段已有编年史。
+    type ProbeGridsWor<K extends string> = Record<K, ArrayLike<number>>;
+    type ProbeRegionsWor = ProbeGridsWor<'foodDemand' | 'foodAvailable' | 'foodProduction' | 'foodImport' |
+        'foodExport' | 'unitCost' | 'guards' | 'foodAfterFort'> & Partial<ProbeGridsWor<'militaryExtra' | 'militaryLaborLoss' | 'farmGain' | 'farmBonus'>> & {
+            farmWorks?: Record<number, string[]>;
+            resourceStocks?: ResourceStockTable;
+            mineralMarket?: MineralMarketSnapshot;
+            land?: ResourceLand;
+            water?: GeoWaterState;
+            supply?: RegionalSupply;
+        };
+    interface ProbePopulationWor {
+        year: number; calculatedThroughYear?: number;
+        offsets: Uint32Array; species: Int32Array; culture: Int32Array; religion: Int32Array; population: Float64Array;
+    }
+    type ProbeNamesWor = Record<'cultures' | 'religions', readonly { name: string }[]>;
+    type ProbeSocietyWor = ProbeNamesWor & ProbeGridsWor<'country' | 'province' | 'species' | 'culture' |
+        'language' | 'religion' | 'nominal' | 'tribe' | 'popDensity' | 'agri' | 'hab'> &
+        Partial<ProbeGridsWor<'countryF' | 'provinceF' | 'dejureF' | 'dejureRootF' | 'speciesF' |
+            'cultureF' | 'languageF' | 'religionF' | 'jimi'>> & {
+            W: number; H: number; hist?: { newW?: ArrayLike<number> }; dejureKing?: { of: ArrayLike<number> };
+            influenceEdits?: Partial<Record<'culture' | 'language' | 'religion', Uint8Array>>;
+        };
+    type ProbeFieldsWor = GeoInput & {
+        Geo?: GeoWorldData;
+        cfg?: GeoConfig & {resourceLibraries?: ResourceItem[]; speciesLibraries?: ResourceSpecies[]};
+        P: ProbeGridsWor<'plate'> & Partial<Record<'surveyedShore' | 'surveyedLake' | 'surveyedAnchor' | 'surveyedRelief',
+            (x: number, y: number) => number>>;
+        K: Required<Pick<GeoInput['K'], 'cW' | 'cH' | 'T0' | 'Ps' | 'U' | 'V' | 'curU' | 'curV'>> &
+            { Pr: readonly ArrayLike<number>[]; monsoon: readonly ArrayLike<number>[]; coastalAnomaly: ArrayLike<number> };
+        Cl: ProbeGridsWor<'koppen' | 'biome' | 'snow' | 'frost'>;
+        Hy: ProbeGridsWor<'lake' | 'dispElev' | 'basinId' | 'q'> & {
+            basinOutlets: ArrayLike<{kind:string; cell:number}>; down: ArrayLike<number>;
+            qth: number; lakeLv?: ArrayLike<number> | null; lakeBedShift?: ReadonlyMap<number, number>;
+            irrigationReliability?: ArrayLike<number> | null;
+        };
+        Cv: ProbeSocietyWor;
+        historyCv?: ProbeNamesWor;
+        Hc?: ResourcePeriod & {
+            Pol: { human?: { snapshots: readonly ProbePopulationWor[]; economy: ProbeRegionsWor } };
+            D?: { ancient?: readonly { name: string }[] };
+            regionF: ArrayLike<number>;
+        };
+    };
+    // A10 的年产估算共用同一批生产条件，按终年实际归属计入国家，不读贸易后的供应量。
+    type ProductionWorldWor = ProbeFieldsWor & {
+        Hc?: { Pol: { end: {owner:ArrayLike<number>; countryOfP:ArrayLike<number>} } };
+        Cv: { countries: readonly unknown[] };
+    };
+    interface NationalOutputWor {
+        cfg: GeoConfig;
+        geo: GeoWorldData;
+        end: NonNullable<ProductionWorldWor['Hc']>['Pol']['end'];
+        economy: ProbeRegionsWor;
+        quantities: Float64Array[];
+        reserves: (Float64Array | undefined)[];
+        initialReserves: (Float64Array | undefined)[];
+        regeneration: (Float64Array | undefined)[];
+        capacities: (Float64Array | undefined)[];
+        extracted: (Float64Array | undefined)[];
+        values: Float64Array;
+    }
+    function productionSourceWor(item: ResourceItem) {
+        const local = ResourceRules.nonMining(item);
+        if (!local) return;
+        // 满开发只改变本物品的开发份额。保留生境、时代、当地人口和物品出产率。
+        const full = { ...local, sources:local.sources.map(s => ({...s,share:100})) };
+        return { local, full };
+    }
+    // 矿区年产已按矿权分配并扣除生产限制，不再乘人口。混合商品只另外估算非采矿来源。
+    function annualProductWor(item: ResourceItem, source: ReturnType<typeof productionSourceWor>, mined:number,
+        evaluate: ReturnType<typeof regionalEvaluatorWor>, population: number, current?: ResourceResult):
+        {quantity:number; capacity?:number; mined?:number} {
+        if (!source) return { quantity:mined };
+        const { local, full } = source;
+        const result = current && local === item ? current : evaluate(local);
+        // 无适生地时省去第二次评估。混合取水与其他来源的物品保留现有投入比例这个可行方案。
+        const best = result.potential || result.output ? Math.max(result.output, evaluate(full,true).output) : 0;
+        return {
+            quantity:mined + ResourceRules.annual(local,result.output,population),
+            capacity:ResourceRules.annual(local,best,population),
+            ...(local !== item && {mined})
+        };
+    }
+    const nationalOutputsWor = new WeakMap<ProbePopulationWor, NationalOutputWor>();
+    function productionRanking(fields: ProductionWorldWor, product: string): ProductionRanking | undefined {
+        const { Geo, cfg } = fields, pol = fields.Hc?.Pol, end = pol?.end;
+        const census = pol?.human?.snapshots.at(-1), economy = pol?.human?.economy;
+        const items = cfg?.resourceLibraries, summary = Geo?.regionSummary;
+        if (!items?.length || !cfg || !Geo || !summary || !end || !economy || !census) return;
+        const index = product ? items.findIndex(x => x.id === product) : -1;
+        if (product && index < 0) return;
+        let totals = nationalOutputsWor.get(census);
+        if (!totals || totals.cfg !== cfg || totals.geo !== Geo || totals.end !== end || totals.economy !== economy) {
+            const n = fields.Cv.countries.length;
+            const quantities = items.map(() => new Float64Array(n)), values = new Float64Array(n);
+            const sources = items.map(productionSourceWor);
+            const capacities = sources.map(s => s && new Float64Array(n));
+            const extracted = sources.map((s,i) => s && s.local !== items[i] ? new Float64Array(n) : undefined);
+            // 以当年边界汇总各产地的期初实物，未开工和无人居住的地区也有储量。
+            const aggregate = (field: 'remaining' | 'initial' | 'regeneration') => {
+                return items.map(({id}) => {
+                    const values = economy.resourceStocks?.[id]?.[field];
+                    if (!values) return;
+                    const sums = new Float64Array(n);
+                    for (let r = 1; r < values.length; r++) {
+                        const owner = end.owner[r], country = owner >= 0 ? end.countryOfP[owner] : -1;
+                        if (country >= 0 && country < n) sums[country] += values[r];
+                    }
+                    return sums;
+                });
+            };
+            const reserves = aggregate('remaining'), initialReserves = aggregate('initial'), regeneration = aggregate('regeneration');
+            for (let r = 1; r <= summary.regionCount; r++) {
+                const owner = end.owner[r], country = owner >= 0 ? end.countryOfP[owner] : -1;
+                if (!(country >= 0 && country < n)) continue;
+                let people = 0;
+                for (let j = census.offsets[r]; j < census.offsets[r+1]; j++) people += census.population[j];
+                if (!(people > 0)) continue;
+                const evaluate = regionalEvaluatorWor(Geo, summary, cfg, r, people, economy.farmBonus?.[r] ?? 0, fields.Hc);
+                const mined = economy.mineralMarket?.production?.[r];
+                for (let i = 0; i < items.length; i++) {
+                    const item = items[i], ore = mined?.[item.id] ?? 0;
+                    const annual = annualProductWor(item,sources[i],ore,evaluate,people);
+                    quantities[i][country] += annual.quantity;
+                    const capacity = capacities[i], mining = extracted[i];
+                    if (capacity) capacity[country] += annual.capacity ?? 0;
+                    if (mining) mining[country] += ore;
+                }
+            }
+            for (let k = 0; k < n; k++)
+                for (let i = 0; i < items.length; i++)
+                    values[k] += ResourceRules.value(quantities[i][k], items[i].anchorValue);
+            totals = { cfg, geo: Geo, end, economy, quantities, values, reserves, initialReserves, regeneration, capacities, extracted };
+            nationalOutputsWor.set(census, totals);
+        }
+        const amounts = product ? totals.quantities[index] : totals.values;
+        const total = amounts.reduce((sum, n) => sum + n, 0);
+        const rows: ProductionRanking['rows'] = [];
+        for (let country = 0; country < amounts.length; country++) {
+            const quantity = amounts[country], reserve = totals.reserves[index]?.[country];
+            const capacity = totals.capacities[index]?.[country], mined = totals.extracted[index]?.[country];
+            const initialReserve = totals.initialReserves[index]?.[country], regeneration = totals.regeneration[index]?.[country];
+            if (quantity > 0 || initialReserve || capacity) rows.push({ country, share: total ? quantity / total : 0,
+                ...(product && { quantity }), ...(reserve !== undefined && initialReserve !== undefined && { reserve, initialReserve }), ...(regeneration !== undefined && {regeneration}),
+                ...(capacity !== undefined && { capacity }), ...(mined !== undefined && { mined }) });
+        }
+        rows.sort((a,b) => b.share - a.share || (b.reserve ?? 0) - (a.reserve ?? 0) || a.country - b.country);
+        return { year: census.year, rows, ...(product && { total }) };
+    }
+    function regionalEvaluatorWor(geo: GeoWorldData, summary: GeoRegionSummary,
+        cfg: {speciesLibraries?: readonly ResourceSpecies[]; resourceLibraries?: readonly ResourceItem[]}, region: number, population: number, farmBonus: number, period?: ResourcePeriod) {
+        const context = {
+            summary, region, population, seed:geo.identity.seed, species:cfg.speciesLibraries ?? [],
+            farmBonus, deposits:geo.deposits, ...ResourceRules.timing(geo, cfg.speciesLibraries ?? [], region, period, cfg.resourceLibraries)
+        };
+        const actual = ResourceRules.evaluator({...context, resources:cfg.resourceLibraries ?? []});
+        // 同一商品的多条途径仍共用有限劳力与可取水量。各商品独立试算的年产能不可相加。
+        delete context.stocks;
+        delete context.land;
+        let dedicated: ReturnType<typeof ResourceRules.evaluator> | undefined;
+        return (item:ResourceItem, full = false) =>
+            full ? (dedicated ??= ResourceRules.evaluator(context))(item) : actual(item);
+    }
+    // 单选产地仅评估该物品，避免悬停时遍历资源库。完整地区列表独立缓存。
+    type RegionalYield = {id:string;label:string; output:number; potential:number; focused:boolean; reason:string;
+        reserve?:number; initialReserve?:number; regeneration?:number; quantity?:number; capacity?:number; mined?:number};
+    type RegionalReading = {region:number; cfg:GeoConfig; focus:string; origin:string; farmBonus:number; population:number;
+        market:MineralMarketSnapshot | undefined; result:{count:number; rows:RegionalYield[]}};
+    const recentResources = new WeakMap<GeoWorldData, RegionalReading>();
+    const recentSelection = new WeakMap<GeoWorldData, RegionalReading>();
+    function regionalResources(fields: ProbeFieldsWor, region: number, focus: string, origin = '', only?: ResourceItem) {
+        const { Geo, cfg } = fields;
+        if (!region || !Geo?.regionSummary || !cfg?.resourceLibraries?.length) return null;
+        const cache = only ? recentSelection : recentResources;
+        const last = cache.get(Geo);
+        const market = fields.Hc?.Pol.human?.economy.mineralMarket;
+        const farmBonus = fields.Hc?.Pol.human?.economy.farmBonus?.[region] ?? 0;
+        const census = fields.Hc?.Pol.human?.snapshots.at(-1);
+        let population = 0;
+        if (census) for (let j = census.offsets[region]; j < census.offsets[region + 1]; j++) population += census.population[j];
+        if (last?.region === region && last.cfg === cfg && last.focus === focus && last.origin === origin && last.farmBonus === farmBonus && last.population === population && last.market === market) return last.result;
+        const evaluate = regionalEvaluatorWor(Geo, Geo.regionSummary, cfg, region, population, farmBonus, fields.Hc);
+        const items = only ? [only] : origin ? cfg.resourceLibraries.filter(item => item.sources.some(s => s.species === origin)) : cfg.resourceLibraries;
+        const stocks = fields.Hc?.Pol.human?.economy.resourceStocks;
+        const rows = items.map((item): RegionalYield => {
+            const result = evaluate(item);
+            if (origin) {
+                const output = ResourceRules.contributions(item, result).get(origin) ?? 0;
+                return {id:item.id,label:item.label, output, potential:0, focused:false, reason:''};
+            }
+            const {output, potential, sources} = result;
+            const focused = item.id === focus;
+            const reason = focused && !output ? (sources.find(s=>s.potential>0) ?? sources[0]).reason : '';
+            const supply = stocks?.[item.id];
+            const annual = annualProductWor(item,productionSourceWor(item),market?.production?.[region]?.[item.id] ?? 0,
+                evaluate,population,result);
+            const stock: Pick<RegionalYield,'reserve'|'initialReserve'|'regeneration'> = supply ? {reserve:supply.remaining[region], initialReserve:supply.initial[region],
+                ...(supply.regeneration && {regeneration:supply.regeneration[region]})} : {};
+            return {id:item.id,label:item.label,output,potential,focused,...annual,...stock,
+                reason: annual.quantity ? '' : stock.initialReserve && !stock.reserve ? '可采储量已耗尽' : reason || (stock.reserve ? '本年未开采' : '')};
+        }).filter(x=>origin || x.focused || x.potential>0 || x.output>0 || x.reserve || x.quantity)
+          .sort((a,b)=>Number(b.focused)-Number(a.focused) || b.output-a.output || b.potential-a.potential);
+        const result = {count:rows.filter(x=>x.potential>0 || x.output>0).length, rows};
+        cache.set(Geo,{region,cfg,focus,origin,farmBonus,population,market,result});
+        return result;
+    }
+    // 区域结算读数和鼠标所在像素的自然条件分开传输，避免把可用水误作河流总流量。
+    function regionUseWor(economy: ProbeRegionsWor, r: number) {
+        const { land, water, supply, mineralMarket } = economy;
+        if (!land && !water && !supply) return;
+        return {
+            cultivated: land?.cultivated[r],
+            irrigated: land?.irrigated[r],
+            irrigationUsed: land?.irrigationUsed[r],
+            forest: land?.forest[r],
+            pasture: land?.pasture[r],
+            forestMaturity: land?.forestMaturity[r],
+            drinking: water && ResourceRules.dailyWater(water.drinkingFlow[r]),
+            wellFraction: water?.wellFraction[r],
+            productionRel: water?.productionRel[r],
+            relief: supply?.relief[r],
+            furnace: supply?.furnace[r],
+            fuelDemand: mineralMarket?.fuelDemand?.[r]
+        };
+    }
+    function probe(gx: number, gy: number, season: number, fields: ProbeFieldsWor = world, wantBasin = false, populationRenderer?: { samplePopulation(x: number, row: unknown, out: number[]): number[] }, topic?: string, wantResources = false, focusResource = '', view:DistributionView = {}) {
+        const { P, Cl, Hy, K } = fields, Cv: ProbeSocietyWor = mapSociety(fields);
         const W = P.W, H = P.H;
         gx = ((gx % W) + W) % W;
         if (gy < 0 || gy >= H)
@@ -338,24 +665,31 @@
         const anchor = land && P.surveyedAnchor ? P.surveyedAnchor(gx,gy) : -1;
         const fi = anchor >= 0 ? anchor : rawCell;
         const vi = (Math.floor(fi/W) >> 1)*Cv.W + ((fi%W) >> 1);
+        function influenceAt(key: 'culture' | 'language' | 'religion') {
+            const fine = Cv[`${key}F`], mask = Cv.influenceEdits?.[key];
+            return fine && (!mask || mask[fi]) ? fine[fi] : Cv[key][vi];
+        }
         const ci = Math.min(P.cH - 1, (gy / H * P.cH) | 0) * P.cW + Math.min(P.cW - 1, (gx / W * P.cW) | 0);
         const bed=P.elev[fi], measured=P.surveyedRelief?.(gx,gy) ?? bed;
-        const e = lake ? Math.max(0, Hy.lakeLv?.[fi] ?? Hy.dispElev[fi])
+        const e = lake ? Math.max(0, Hy.lakeLv?.[fi] ?? Hy.dispElev?.[fi] ?? bed)
             : surveyedCoast == null ? bed : land ? Math.max(.5,measured) : Math.min(-.5,measured);
-        const lakeDepth: any = lake ? Math.max(0, bed <= 0 ? -bed : e - (bed + (Hy.lakeBedShift?.get(fi) || 0))) : null;
+        const lakeDepth = lake ? Math.max(0, bed <= 0 ? -bed : e - (bed + (Hy.lakeBedShift?.get(fi) || 0))) : null;
         const row = GWor.Render.sampleRow(gy, H, W, H);
         // 各专题都查指针所在的同一原始网格。分类交界的混色仅影响显示。
         const outlet = wantBasin && (land || lake) ? basinOutlet(P, Hy, fi) : null;
-        let climateCell: any = null;
+        let climateCell: {
+            tmin: number; tmax: number; warmMonths: number; temperatures: number[]; rain: number[];
+            summerRain: number; winterRain: number; annualRunoff: number; seasonRunoff: number; monsoonReversal?: boolean;
+        } | null = null;
         if (land) {
             const lapse = Math.max(0, bed) * 0.0065;
             // 世界完成后释放全图四季细网格。按推演时的相同格心插值取回本格的八个样本。
             const centerX = Math.floor(gx) + 0.5, centerY = Math.floor(gy) + 0.5;
             const climateRow = GWor.Render.sampleRow(centerY, H, K.cW, K.cH);
-            const center = (field: any) => [Math.fround(GWor.Render.sampleGrid(field, centerX, W, climateRow, K.cW))];
+            const center = (field: ArrayLike<number>) => [Math.fround(GWor.Render.sampleGrid(field, centerX, W, climateRow, K.cW))];
             const cellWeather = { Ts: K.T0.map(center), Ps: K.Ps.map(center) };
-            const temperatures = cellWeather.Ts.map(([v]: any) => v - lapse);
-            const rain = cellWeather.Ps.map(([v]: any) => v);
+            const temperatures = cellWeather.Ts.map(([v]) => v - lapse);
+            const rain = cellWeather.Ps.map(([v]) => v);
             const latitude = 90 - (Math.floor(gy) + 0.5) / H * 180;
             const north = Math.max(0, Math.min(1, 0.5 + latitude / 20));
             const runoff = new Float64Array(4);
@@ -368,7 +702,7 @@
             };
         }
         const weatherRow = GWor.Render.sampleRow(gy, H, K.cW, K.cH);
-        const weatherAt = (field: any) => GWor.Render.sampleGrid(field, gx, W, weatherRow, K.cW);
+        const weatherAt = (field: ArrayLike<number>): number => GWor.Render.sampleGrid(field, gx, W, weatherRow, K.cW);
         const referencePressure = weatherAt(K.Pr[season]);
         if (climateCell && GWor.Climate.KOPPEN[Cl.koppen[fi]]?.[0].startsWith('Dw')) {
             const summer = gy <= H / 2 ? 1 : 3, winter = 4 - summer;
@@ -378,12 +712,12 @@
                 Math.hypot(su, sv) > 0.5 && Math.hypot(wu, wv) > 0.5 && su * wu + sv * wv < 0;
         }
         const vRow = GWor.Render.sampleRow(gy, H, Cv.W, Cv.H);
-        const valueAt = (field: any) => GWor.Render.sampleGrid(field, gx, W, vRow, Cv.W);
+        const valueAt = (field: ArrayLike<number>): number => GWor.Render.sampleGrid(field, gx, W, vRow, Cv.W);
         const k = Cv.countryF ? Cv.countryF[fi] : Cv.country[vi], pr = Cv.provinceF ? Cv.provinceF[fi] : Cv.province[vi];
         const human = fields.Hc?.Pol.human, snapshot = human?.snapshots.at(-1), region = fields.Hc ? Math.max(0, fields.Hc.regionF[fi]) : 0;
         const govDays = GWor.HistoryAdministration.presentValue(fields, fi, vi, true);
         const gov = GWor.HistoryAdministration.presentValue(fields, fi, vi, false);
-        const groups: any[] = [];
+        const groups: { species: number; culture: number; cultureName: string | null; religion: number; religionName: string | null; population: number }[] = [];
         if (land && region && snapshot)
             for (let p = snapshot.offsets[region]; p < snapshot.offsets[region + 1]; p++) {
                 const culture = snapshot.culture[p];
@@ -391,16 +725,49 @@
                 const ancientList = fields.Hc?.D?.ancient;
                 groups.push({ species: snapshot.species[p], culture, cultureName: culture <= -2 ? (ancientList?.[-2 - culture]?.name || null) : source.cultures[culture]?.name || null, religion, religionName: source.religions[religion]?.name || null, population: snapshot.population[p] });
             }
-        const economy = human?.economy;
+        // 仅在下方 snapshot 存在的分支解引用。末帧与地区账目由同一个 human 对象一并发布。
+        const economy = human?.economy!;
+        const ids = view.distributionIds ?? [];
+        const selected = topic === 'resources' && !view.balanceLayer && ids.length === 1 && land
+            ? fields.cfg?.resourceLibraries?.find(item => item.id === ids[0]) : undefined;
+        const reading = selected && regionalResources(fields, region, selected.id, '', selected)?.rows[0];
+        const annualProduction = topic === 'resources' && !view.balanceLayer && land && region && !selected
+            ? regionalResources(fields,region,'')?.rows : undefined;
+        const nearby=wantResources && land ? regionalResources(fields,region,focusResource) : undefined;
+        const showHarvest = topic === 'agri' || (topic === 'resources' && view.balanceLayer === 'needs' && ids[0] === 'food') ||
+            (economy?.farmGain?.[region] && ((topic === 'resources' && view.balanceLayer !== 'needs') ||
+                (topic === 'species' && view.distributionLayer === 'biodiversity' && ids.length)) &&
+                fields.cfg?.resourceLibraries?.some(item =>
+                    (topic === 'species' || !ids.length || ids.includes(item.id)) && item.sources.some(route =>
+                        (topic !== 'species' || (route.species && ids.includes(route.species))) &&
+                        ResourceRules.templates.some(t => t.id === route.template && t.method === 'crop'))));
         return {
+            regionUse: land && region && economy && (topic === 'basin' || topic === 'regime' || topic === 'agri' ||
+                topic === 'veg' || topic === 'pop' || (topic === 'resources' && view.balanceLayer === 'needs'))
+                ? regionUseWor(economy, region) : undefined,
+            harvest: land && region && economy && showHarvest ?
+                { production: economy.foodProduction[region], bonus: economy.farmBonus?.[region] ?? 0, gain: economy.farmGain?.[region] ?? 0, works: economy.farmWorks?.[region] ?? [] } : undefined,
+            trade: topic === 'trade' && land ? TradeAtlas.country(fields,view,region) : undefined,
+            balance: topic === 'resources' && view.balanceLayer ? ResourceBalance.detail(fields, region, view.balanceLayer, view.distributionIds?.[0], view.balanceTrade) : undefined,
+            distribution: (topic === 'resources' && !view.balanceLayer) || (topic === 'species' && view.distributionLayer)
+                ? DistributionAtlas.query(fields, topic === 'resources' ? 'resources' : view.distributionLayer!, region, view.distributionIds, view.distributionMatch) : undefined,
+            contributions: topic === 'species' && view.distributionLayer === 'biodiversity' && ids.length === 1 &&
+                fields.cfg?.speciesLibraries?.some(s => s.id === ids[0] && s.resourceEnabled && !s.intelligent)
+                ? regionalResources(fields, region, '', ids[0])?.rows.slice(0,3) : undefined,
+            annualProduction,
+            selectedResource: selected && reading ? { id:selected.id, output:reading.output, potential:reading.potential, reason:reading.reason,
+                quantity:reading.quantity, reserve:reading.reserve, initialReserve:reading.initialReserve, regeneration:reading.regeneration, capacity:reading.capacity, mined:reading.mined,
+                yieldRate:selected.yieldRate, rarity:selected.rarity } : undefined,
+            resources: nearby ? { count:nearby.count, rows:nearby.rows.slice(0,3) } : undefined,
             human: snapshot ? { region, year: snapshot.year, calculatedThroughYear: snapshot.calculatedThroughYear, groups, economy: land && region ? {
                     demand: economy.foodDemand[region], available: economy.foodAvailable[region],
                     production: economy.foodProduction[region], imported: economy.foodImport[region], exported: economy.foodExport[region],
                     extra: economy.militaryExtra?.[region], laborLoss: economy.militaryLaborLoss?.[region],
                     hoursPerFoodYear: economy.unitCost[region], guards: economy.guards[region], afterFort: economy.foodAfterFort[region]
                 } : null } : null,
+            geo: fields.Geo ? GWor.GeoSubstrate.probe(fields, fi, topic, worldGen, season, land, lake, view) : null,
             magic: fields.M ? magicProbe(fields, ci, gx, gy, season) : null,
-            newWorld: land && !!Cv.hist?.newW?.[vi], lat: 90 - gy / H * 180, lon: gx / W * 360 - 180, elev: Math.round(e), land, lake, lakeDepth: lake ? Math.round(lakeDepth) : null,
+            newWorld: land && !!Cv.hist?.newW?.[vi], lat: 90 - gy / H * 180, lon: gx / W * 360 - 180, elev: Math.round(e), land, lake, lakeDepth: lakeDepth === null ? null : Math.round(lakeDepth),
             tann: Cl.Tann[fi], pann: Cl.Pann[fi], koppen: Cl.koppen[fi], biome: Cl.biome[fi], climateCell,
             ...(climateCell ? { ts: climateCell.temperatures[season], ps: climateCell.rain[season] } : GWor.Render.seasonalSample(P, Hy, K, gx, gy, season)), referencePressure,
             pres: GWor.Climate.surfacePressure(referencePressure, weatherAt(K.T0[season]), e),
@@ -411,26 +778,31 @@
             irrigation: land && Hy.q[fi] >= Hy.qth * 0.5 && Hy.irrigationReliability ? Hy.irrigationReliability[fi] / 255 : null,
             basinOutlet: outlet ? { kind: outlet.kind, lat: 90 - (Math.floor(outlet.cell / W) + 0.5) / H * 180,
                 lon: (outlet.cell % W + 0.5) / W * 360 - 180 } : null,
-            country: k, province: pr, dejure: Cv.dejureF ? Cv.dejureF[fi] : -1, dejureRoot: Cv.dejureRootF ? Cv.dejureRootF[fi] : -1, dejureKing: Cv.dejureKing && region ? Cv.dejureKing.of[region] : -1, species: Cv.speciesF ? Cv.speciesF[fi] : Cv.species[vi], culture: Cv.cultureF ? Cv.cultureF[fi] : Cv.culture[vi], language: Cv.languageF ? Cv.languageF[fi] : Cv.language[vi], religion: Cv.religionF ? Cv.religionF[fi] : Cv.religion[vi], nominal: Cv.nominal[vi],
+            country: k, province: pr, dejure: Cv.dejureF ? Cv.dejureF[fi] : -1, dejureRoot: Cv.dejureRootF ? Cv.dejureRootF[fi] : -1, dejureKing: Cv.dejureKing && region ? Cv.dejureKing.of[region] : -1, species: Cv.speciesF ? Cv.speciesF[fi] : Cv.species[vi], culture: influenceAt('culture'), language: influenceAt('language'), religion: influenceAt('religion'), nominal: Cv.nominal[vi],
             gov: gov / 255, govDays, tribe: Cv.tribe[vi], jimi: Cv.jimi ? Cv.jimi[vi] : -1, pop: land ? Cv.popDensity[vi] : 0, populationMap: populationRenderer && land ? populationRenderer.samplePopulation(gx, vRow, [0, 0])[0] : null, agri: land ? valueAt(Cv.agri) : 0, hab: land ? valueAt(Cv.hab) : 0, snow: Cl.snow[fi], frost: Cl.frost[fi], veg: land && Cl.veg ? GWor.Render.sampleGrid(Cl.veg, gx, W, row, W) / 255 : -1,
             soil: land ? GWor.Soil.sample(fields, fi) : null
         };
     }
     // ---------- 地图与人物共用的道路、渡运及越野导航 ----------
     let roadNet: any = null;
-    function roadRoute(points: any, mode: any, year: any) {
+    function roadRoute(points: { x: number; y: number; city?: number }[], mode: string, year?: number, departureMonth?: number) {
         if (year != null) {
             if (!world.history)
                 throw Error('请先载入该世界已有历史。');
+            if (world.Geo?.geoV >= 2) {
+                const graph = GWor.Navigation.historyNetwork(world.historySource || world);
+                const month = departureMonth ?? GWor.HistoryDate.month(year);
+                return GWor.Navigation.route(graph, points, mode, year, Infinity, 1, -1, month);
+            }
             const navigate = GWor.Navigation.historyRouter(world.historySource || world);
             if (points.length !== 2)
                 throw Error('历史旅程需要起点与终点。');
-            const place = (p: any) => ({ kind: p.city == null ? 'rural' : 'city', id: p.city, x: p.x, y: p.y });
+            const place = (p: { city?: number | null; x: number; y: number }) => ({ kind: p.city == null ? 'rural' : 'city', id: p.city, x: p.x, y: p.y });
             return navigate(place(points[0]), place(points[1]), year, mode);
         }
         if (!roadNet)
             roadNet = GWor.Navigation.buildNetwork(atlas);
-        return GWor.Navigation.route(roadNet, points, mode);
+        return GWor.Navigation.route(roadNet, points, mode, null, Infinity, 1, -1, departureMonth);
     }
     // ---------- 城市生成器：只读世界输入（town-input-v1），由城市 Worker 生成街区 ----------
     // ---------- 渐进瓦片：先发预览帧（关闭缩放细节，快数倍），再按横条带补全细节 ----------
@@ -462,6 +834,7 @@
         previewed: boolean;
         row: number;
         pixels?: Uint8ClampedArray | null;
+        mask?: Uint8ClampedArray | null;
         cancelled?: boolean;
     }
     function abortStripJobs() {
@@ -497,16 +870,25 @@
         const top = Math.min(job.row, overlap), bottom = Math.min(h - job.row - rows, overlap);
         const strip = job.renderer.render({ ...req, x0, y0: y0 + (job.row - top) * s, s,
             w, h: top + rows + bottom, preview: first, sharpOverview: first });
+        // 编辑底图与海陆遮罩必须成对送达。分条间可处理取消，不再让过期的整帧阻塞下一工具。
+        const start = top * w * 4, end = (top + rows) * w * 4, offset = job.row * w * 4;
         job.pixels ||= new Uint8ClampedArray(w * h * 4);
-        job.pixels.set(strip.subarray(top * w * 4, (top + rows) * w * 4), job.row * w * 4);
+        job.pixels.set(strip.subarray(start, end), offset);
+        if (strip.surfaceMask) {
+            job.mask ||= new Uint8ClampedArray(w * h * 4);
+            job.mask.set(strip.surfaceMask.subarray(start, end), offset);
+        }
         job.row += rows;
         if (job.row < h) return false;
         const complete = !first || (s >= .9 && w === req.w && req.topic !== 'compo');
-        job.post({ type: 'frame', id: job.id, w, h, buf: job.pixels, preview: !complete }, [job.pixels.buffer]);
+        const mask = job.mask;
+        job.post({ type: 'frame', id: job.id, w, h, buf: job.pixels, mask, preview: !complete },
+            mask ? [job.pixels.buffer, mask.buffer] : [job.pixels.buffer]);
         if (complete) return true;
         job.previewed = true;
         job.row = 0;
         job.pixels = null;
+        job.mask = null;
         return false;
     }
     function runStrips() {
@@ -573,7 +955,7 @@
     // ---------- 生成后的覆盖层（等高线 / 风场 / 洋流 / 等压线 / 国界省界 / 专题注记）----------
     // 世界一建好就发 ready 让地图开始渲染，覆盖层拆成小块任务在后台分时推进：
     // 每个任务之间让出控制权，且瓦片渲染（STRIP_JOBS）优先，全部完成后一次送达主线程
-    let OVERLAY_DATA: any = null, OVERLAY_GEN = 0, overlayPost: any = null;
+    let OVERLAY_DATA: Record<string, unknown> | null = null, OVERLAY_GEN = 0, overlayPost: PostWor | null = null;
     const OVERLAY_TASKS: Array<() => void> = [];
     let overlayTimer = 0;
     function scheduleOverlays() { if (!overlayTimer && overlayPost)
@@ -610,14 +992,14 @@
         scheduleOverlays();
     }
     // 首开只传地图、战史统计与折叠卡片需要的字段。完整军报和结算流水由当前世界持有。
-    const waitingHistory = new Set<any>();
+    const waitingHistory = new Set<number>();
     const historyJobs = new Map(), historyIds = new WeakMap();
     function campaignBrief(c: any) {
         const { id, attacker, defender, source, target, startTime, resultTime, endTime, objective, status,
             route, forces, battle, siege, naval, allies, control } = c;
         const brief: any = { id, attacker, defender, source, target, startTime, resultTime, endTime, objective, status };
         if (!forces) return brief;
-        const force = (f: any) => ({ mobilized: f.mobilized, deaths: f.deaths });
+        const force = (f: {mobilized:number; deaths:number}) => ({ mobilized: f.mobilized, deaths: f.deaths });
         brief.forces = { attacker: force(forces.attacker), defender: force(forces.defender) };
         if (allies) brief.allies = allies;
         // 连续行军只需时点、阶段与双方进度，实际查询月份时才解出逐帧对象。
@@ -656,7 +1038,7 @@
         post({ type: 'history', id, done: true });
     }
     // ---------- 世界创作台的推演服务（不改动当前世界） ----------
-    const half = (A: any, W: number, H: number) => {
+    const half = (A: ArrayLike<number>, W: number, H: number) => {
         const w = W >> 1, hh = H >> 1, o = new Float32Array(w * hh);
         for (let y = 0; y < hh; y++)
             for (let x = 0; x < w; x++) {
@@ -665,16 +1047,16 @@
             }
         return o;
     };
-    const geographicPotential: any = new WeakMap();
+    const geographicPotential = new WeakMap<object, { key: string; M: unknown; geoEditRev?: number; surface: unknown; values: ReturnType<typeof GWor.Society.run> }>();
     function geographicFields(fields: any, cfg: any, progress: any) {
         const key = humanConfigKey(cfg), cached = geographicPotential.get(fields.Cl);
-        if (cached?.key === key && cached.M === fields.M)
+        if (cached?.key === key && cached.M === fields.M && cached.geoEditRev === fields.Geo?.rev && cached.surface === fields.Geo?.surface)
             return cached.values;
-        const values = GWor.Society.run(fields.P, fields.Cl, fields.Hy, stageConfig(cfg, 's'), progress, { M: fields.M, geographyOnly: true });
-        geographicPotential.set(fields.Cl, { key, M: fields.M, values });
+        const values = GWor.Society.run(fields.P, fields.Cl, fields.Hy, stageConfig(cfg, 's'), progress, { M: fields.M, K: fields.K, Geo: fields.Geo, geographyOnly: true });
+        geographicPotential.set(fields.Cl, { key, M: fields.M, geoEditRev: fields.Geo?.rev, surface: fields.Geo?.surface, values });
         return values;
     }
-    function currentCell(cv: any, city: any) {
+    function currentCell(cv: { W: number; H: number }, city: { x: number; y: number }) {
         return Math.max(0, Math.min(cv.H - 1, Math.floor(city.y / 2))) * cv.W +
             ((Math.floor(city.x / 2) % cv.W) + cv.W) % cv.W;
     }
@@ -684,7 +1066,7 @@
     // every time, including when restoring or reverting a saved edit.
     function currentPopulation(world: any, base: any, geography: any) {
         const cv = world.Cv, h = base.hist, R = world.Hc.R, delta = new Map();
-        function add(city: any, sign: number) {
+        function add(city: { x: number; y: number; pop: number; tier: string }, sign: number) {
             if (!city.pop || city.tier === 'site')
                 return;
             const i = currentCell(cv, city);
@@ -766,7 +1148,7 @@
         const direct = new Set(), fallback = new Map();
         const district = (i: number) => cv.province[i] >= 0 ? cv.province[i] : -2-cv.country[i];
         // 底稿可只画国家。行政中心用于估算路程，不据此新建城市、省份或指定首都。
-        const capitals = cv.countries.map((c: any) => cv.cities[c.capital]);
+        const capitals = cv.countries.map((c: { capital: number }) => cv.cities[c.capital]);
         for (const city of cv.cities) {
             const k = city.country;
             if (k < 0 || city.tier === 'site' || city.ruined || cv.countries[k]?.capital >= 0) continue;
@@ -834,15 +1216,15 @@
             road[i] = D.landDays(edge, cv.admin, true);
         }
         cv.directCountries = direct;
-        const seatCells = [], sites = new Map(cv.cities.filter((c: any) => c.tier === 'site').map((c: any) => [c.baseIndex, c]));
+        const seatCells: number[] = [], sites = new Map<number, { baseIndex: number; x: number; y: number }>(cv.cities.filter((c: { tier?: string }) => c.tier === 'site').map((c: { baseIndex: number; x: number; y: number }) => [c.baseIndex, c]));
         for (const p of affected) {
             const provincial = cv.provinces[p];
             let seat = cv.cities[provincial.seat];
             if (!seat) {
-                const site: any = sites.get(base.provinces[provincial.baseIndex]?.seat);
+                const site = sites.get(base.provinces[provincial.baseIndex]?.seat);
                 if (!site)
                     continue;
-                const x = (Math.floor(site.x) % world.P.W + world.P.W) % world.P.W, f = Math.floor(site.y) * world.P.W + x;
+                const x = (Math.floor(site.x) % world.P.W + world.P.W) % world.P.W, y = Math.max(0, Math.min(world.P.H - 1, Math.floor(site.y))), f = y * world.P.W + x;
                 if (cv.provinceF[f] !== p)
                     continue;
                 seat = site;
@@ -868,7 +1250,7 @@
                 const steps = Math.max(1, Math.ceil(4 * Math.max(Math.abs(dx), Math.abs(dy))));
                 let inside = true;
                 for (let n = 0; n <= steps; n++) {
-                    const x = (Math.floor(seat.x + 2 * dx * n / steps) % FW + FW) % FW, y = Math.floor(seat.y + 2 * dy * n / steps);
+                    const x = (Math.floor(seat.x + 2 * dx * n / steps) % FW + FW) % FW, y = Math.max(0, Math.min(world.P.H - 1, Math.floor(seat.y + 2 * dy * n / steps)));
                     if (cv.provinceF[y * FW + x] !== p) {
                         inside = false;
                         break;

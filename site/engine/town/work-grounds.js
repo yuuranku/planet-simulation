@@ -232,6 +232,50 @@
         return {seed,form:M.floor(random()*3),yard:M.floor(random()*4),pitch:M.floor(random()*4)};
     }
 
+    // 俯视图与立体模型使用同一份实测跨度、方位和坝身参数。
+    function damSite(sk, ws, cx, cy, design) {
+        const sg = sk.siteGeo, hasNativeDem = !!sk.terrainImage?.w;
+        if (hasNativeDem && !sg?.dam) return;
+        const damX = sg?.dam?.x ?? cx, damY = sg?.dam?.y ?? cy;
+        const heading = sg?.dam?.heading ?? ws.heading ?? M.PI*.5;
+        const rot = heading - M.PI*.5;
+        const riverW = sg?.dam?.riverW ?? M.max(36, M.min(110, ws.riverW || 56));
+        const span = sg?.dam?.span ?? M.max(150, M.min(280, riverW * 3.1));
+        const thick = M.max(24, M.min(34, span * 0.145));
+        const isBreach = ws.now === 'breach' || ws.now === 'ruin' || ws.now === 'abandoned';
+        const hw = span * 0.5;
+        const sluices = (span > 210 ? 3 : 2) + design.form;
+        const arch = M.min(28, span * [.06,.1,.14][design.pitch%3]);
+        return {damX, damY, rot, riverW, span, thick, isBreach, hw, arch, sluices};
+    }
+
+    function tunnelSite(sk, ws, cx, cy, half) {
+        const sg = sk.siteGeo, ang = ws.heading ?? 0;
+        let tx = cx, ty = cy, tang = ang, halfTunnel = 128, portalW = 20;
+        if (sg && sg.tunnel && sg.tunnel.p1 && sg.tunnel.p2) {
+            const [x1, y1] = sg.tunnel.p1, [x2, y2] = sg.tunnel.p2;
+            tx = (x1 + x2) * 0.5;
+            ty = (y1 + y2) * 0.5;
+            tang = M.atan2(y2 - y1, x2 - x1);
+            halfTunnel = M.max(48, M.min(half * 0.55, M.hypot(x2 - x1, y2 - y1) * 0.5));
+            portalW = M.max(16, M.min(26, sg.tunnel.width || 20));
+        }
+        return {tx, ty, tang, halfTunnel, portalW};
+    }
+
+    function bridgeSite(sk, ws, cx, cy) {
+        const sg = sk.siteGeo, ang = ws.heading ?? 0;
+        const bx = (sg && sg.bridge && Number.isFinite(sg.bridge.x)) ? sg.bridge.x : cx;
+        const by = (sg && sg.bridge && Number.isFinite(sg.bridge.y)) ? sg.bridge.y : cy;
+        const bang = (sg && sg.bridge && Number.isFinite(sg.bridge.heading)) ? sg.bridge.heading : ang;
+        const rW = M.max(58, M.min(200, (sg && sg.bridge && sg.bridge.riverW) || ws.riverW || 118));
+        const span = (sg && sg.bridge && sg.bridge.span)
+            ? sg.bridge.span
+            : M.max(150, M.min(320, rW * 1.45));
+        const deck = M.max(24, M.min(40, 20 + span * 0.037));
+        return {bx, by, bang, rW, span, deck};
+    }
+
     function moduleAt(kit,id,x,y) {
         for (const [type,...args] of G.TownCivicPrefabs.recipe(id,x,y)) kit[type](...args);
     }
@@ -269,15 +313,9 @@
         const hasNativeDem = !!(sk.terrainImage && sk.terrainImage.w > 0);
         const hasBackendWater = hasNativeDem && ((sk.rivers && sk.rivers.length > 0) || (sk.water && sk.water.length > 0) || !!(sg && sg.dam));
 
-        if (hasNativeDem && !sg?.dam) return;
-        const damX = sg?.dam?.x ?? cx, damY = sg?.dam?.y ?? cy;
-        const heading = sg?.dam?.heading ?? ws.heading ?? M.PI*.5;
-        const rot = heading - M.PI*.5;
-        const riverW = sg?.dam?.riverW ?? M.max(36, M.min(110, ws.riverW || 56));
-        const span = sg?.dam?.span ?? M.max(150, M.min(280, riverW * 3.1));
-        const thick = M.max(24, M.min(34, span * 0.145));
-        const isBreach = ws.now === 'breach' || ws.now === 'ruin' || ws.now === 'abandoned';
-        const hw = span * 0.5;
+        const site = damSite(sk, ws, cx, cy, kit.design);
+        if (!site) return;
+        const {damX, damY, rot, riverW, span, thick, isBreach, hw, arch, sluices} = site;
 
         if (renderer) renderer._workAnchor = { id: ws.id, x: damX, y: damY, radius: M.max(160, span * 0.9), name: ws.name };
 
@@ -333,7 +371,8 @@
         }
 
         // 核心主坝体（严格传入实测河宽，导墙紧贴河岸，溃口带自然卷浪碎石扇）
-        kit.damBody(0, 0, span, thick, { sluices: (span > 210 ? 3 : 2) + kit.design.form, arch: M.min(28, span * [.06,.1,.14][kit.design.pitch%3]), riverW });
+        if (kit.city3d) kit.occ.forceAdd(kit.makeOBB(-hw-20, -thick-arch, span+40, thick*2+arch+48), 'wall');
+        else kit.damBody(0, 0, span, thick, { sluices, arch, riverW });
 
         // 坝肩守坝水工署与防汛石料场（扩充左右两岸与上下坡多点候补，严格避水避陡坡）
         const camp = yard(kit,hw + 32, 34, 84, 62, 'south', [
@@ -377,15 +416,7 @@
 
         if (proto === 'work-tunnel') {
             // 穿山隧道：优先绑定 sk.siteGeo.tunnel 真实山脚双洞口，绝不与后端贯通公路冲突形成 T 字断头！
-            let tx = cx, ty = cy, tang = ang, halfTunnel = 128, portalW = 20;
-            if (sg && sg.tunnel && sg.tunnel.p1 && sg.tunnel.p2) {
-                const [x1, y1] = sg.tunnel.p1, [x2, y2] = sg.tunnel.p2;
-                tx = (x1 + x2) * 0.5;
-                ty = (y1 + y2) * 0.5;
-                tang = M.atan2(y2 - y1, x2 - x1);
-                halfTunnel = M.max(48, M.min(half * 0.55, M.hypot(x2 - x1, y2 - y1) * 0.5));
-                portalW = M.max(16, M.min(26, sg.tunnel.width || 20));
-            }
+            const {tx, ty, tang, halfTunnel, portalW} = tunnelSite(sk, ws, cx, cy, half);
             if (renderer) renderer._workAnchor = { id: ws.id, x: tx, y: ty, radius: halfTunnel + 130, name: ws.name };
 
             kit.pushFrame(tx, ty, tang);
@@ -406,9 +437,12 @@
             }
 
             // 东西双洞口八字挡土翼墙与拱券石额（深嵌真实山脚）
-            kit.tunnelPortal(-halfTunnel, 0, -1, portalW);
-            kit.tunnelPortal(halfTunnel, 0, 1, portalW);
+            if (!kit.city3d) {
+                kit.tunnelPortal(-halfTunnel, 0, -1, portalW);
+                kit.tunnelPortal(halfTunnel, 0, 1, portalW);
+            }
 
+            if (!kit.city3d) {
             // 山体内地下隧洞测绘虚线轴线（淡金墨双线）
             c.save();
             c.strokeStyle = 'rgba(246,238,218,.74)'; c.lineWidth = 4.2; c.setLineDash([9, 6]);
@@ -416,6 +450,7 @@
             c.strokeStyle = 'rgba(66,48,30,.80)'; c.lineWidth = 2.0;
             c.beginPath(); c.moveTo(-halfTunnel + 6, 0); c.lineTo(halfTunnel - 6, 0); c.stroke();
             c.setLineDash([]); c.restore();
+            }
 
             // 洞口开山工匠石棚、弃渣碎石坪与巡道房（沿两侧真实平缓干地择址）
             const h1 = yard(kit,-halfTunnel - 118, 30, 78, 56, 'north', [
@@ -447,7 +482,7 @@
             if(dual)for(const side of [-1,1])kit.lockChamber(side*(width/4+3),0,width/2-7,length,chambers);
             else kit.lockChamber(0,0,width,length,chambers);
             const station=lockHalf+36;
-            kit.bridgeSpan(0,station,width+10,13,{towers:false});
+            if (!kit.city3d) kit.bridgeSpan(0,station,width+10,13,{towers:false});
             for(const side of [-1,1]){
               const bank=side*(width/2+8);
               kit.road([bank,station,side*(width/2+39),station],7,'paved',false);
@@ -516,7 +551,7 @@
                 kit.terrace(start,-15,stop-start,30,{steps:1,kind:'stone',h:4});
                 kit.road([start,0,stop,0],13,'paved',true);
             }
-            kit.bridgeSpan(mid,0,2*gap+6,22,{covered:kit.design.form===1,towers:kit.design.form===2});
+            if (!kit.city3d) kit.bridgeSpan(mid,0,2*gap+6,22,{covered:kit.design.form===1,towers:kit.design.form===2});
             // 堤头设在陆地，中央留出通航的水孔。
             for (const [u,side] of [[a,-1],[b,1]]) {
                 kit.terrace(u-12,side*21-10,24,20,{steps:1,kind:'stone',h:3});
@@ -527,13 +562,7 @@
         }
 
         // 跨川大桥（work-bridge 及默认 crossing-span）：绑定 sk.siteGeo.bridge 真实河道交点与精测河宽
-        const bx = (sg && sg.bridge && Number.isFinite(sg.bridge.x)) ? sg.bridge.x : cx;
-        const by = (sg && sg.bridge && Number.isFinite(sg.bridge.y)) ? sg.bridge.y : cy;
-        const bang = (sg && sg.bridge && Number.isFinite(sg.bridge.heading)) ? sg.bridge.heading : ang;
-        const rW = M.max(58, M.min(200, (sg && sg.bridge && sg.bridge.riverW) || ws.riverW || 118));
-        const span = (sg && sg.bridge && sg.bridge.span)
-            ? sg.bridge.span
-            : M.max(150, M.min(320, rW * 1.45));
+        const {bx, by, bang, rW, span, deck} = bridgeSite(sk, ws, cx, cy);
         if (renderer) renderer._workAnchor = { id: ws.id, x: bx, y: by, radius: M.max(160, span * 0.9), name: ws.name };
 
         kit.pushFrame(bx, by, bang);
@@ -556,8 +585,7 @@
             kit.road([-span * 0.5 - 26, 0, -span * 0.5 - 4, 0], 12, 'paved', false);
             kit.road([span * 0.5 + 4, 0, span * 0.5 + 26, 0], 12, 'paved', false);
         }
-        const deck = M.max(24, M.min(40, 20 + span * 0.037));
-        kit.bridgeSpan(0, 0, span, deck, { towers: kit.design.form===0, covered:kit.design.form===1,
+        if (!kit.city3d) kit.bridgeSpan(0, 0, span, deck, { towers: kit.design.form===0, covered:kit.design.form===1,
             bay: [25,32,38,44][kit.design.pitch] });
         const inn = yard(kit,span * 0.5 + 48, 30, 82, 60, 'north', [
             [0, 0], [18, 12], [-12, 24], [28, -96], [-span - 178, 30], [-span - 178, -96]
@@ -691,9 +719,9 @@
         }
     }
 
-    function drawBreakwater(c,kit,sk,cx,cy,angle) {
+    function breakwaterSite(sk,cx,cy,angle,design) {
         const sg = sk.siteGeo;
-        const {form,pitch} = kit.design;
+        const {form,pitch} = design;
         const coast = sg?.coast && sg.n && sg.elev && sg.land;
         const land = (x,y) => sampleSiteGeo(sg,...localToWorld(cx,cy,angle,x,y)).land;
         // 在两侧分别找岸线，堤根入岸；仓房按实测岸形逐间退让。
@@ -707,6 +735,21 @@
         }
         const gap = 32+pitch*4;
         const reach = 135+pitch*6;
+        const arms = [];
+        for (const side of [-1,1]) {
+            const width = [156,134,112,90,68,50].find(w=>shoreAt(side*w)!==null);
+            if (!width) continue;
+            const x = side*width, y = shoreAt(x)-7;
+            // 圆弧双堤、错口折堤、对向直角堤。灯塔落在对应的堤头。
+            const tipX = side*gap, tipY = reach - (form===1 && side<0 ? 49 : 0);
+            arms.push({side,x,y,tipX,tipY});
+        }
+        return {arms,shoreAt,coast,land};
+    }
+
+    function drawBreakwater(c,kit,sk,cx,cy,angle) {
+        const sg=sk.siteGeo, {form}=kit.design;
+        const {arms,shoreAt,coast,land} = breakwaterSite(sk,cx,cy,angle,kit.design);
         // 栈桥只在连续水面伸出。岸上短街顺着仓前退线串起货场和两翼库房。
         const bank = shoreAt(0);
         function clearLane(x0,y0,x1,y1) {
@@ -750,11 +793,10 @@
                     break;
                 }
             }
-            const width = [156,134,112,90,68,50].find(w=>shoreAt(side*w)!==null);
-            if (!width) continue;
-            const x = side*width, y = shoreAt(x)-7;
-            // 圆弧双堤、错口折堤、对向直角堤。灯塔落在对应的堤头。
-            const tipX = side*gap, tipY = reach - (form===1 && side<0 ? 49 : 0);
+            if (kit.city3d) continue;
+            const arm = arms.find(a=>a.side===side);
+            if (!arm) continue;
+            const {x,y,tipX,tipY} = arm;
             for (const [color,thick] of [[kit.pal.wallDark,16],[kit.pal.wall,11]]) {
                 c.strokeStyle=color; c.lineWidth=thick; c.lineJoin=c.lineCap='round';
                 c.beginPath(); c.moveTo(x,y);
@@ -822,7 +864,7 @@
                     kit.terrace(sp.x - r, sp.y - r, r * 2, r * 2, { steps: 2, h: 12 });
                     if(kit.design.form===0 || isMain) kit.monolith(sp.x, sp.y, r * 0.55, 18, 'beacon');
                     else kit.tower(sp.x,sp.y,r*.58,{tiers:kit.design.form+1,oct:kit.design.form===2,beacon:true});
-                    if (ws.now === 'active' && isMain) {
+                    if (ws.now === 'active' && isMain && !kit.city3d) {
                         const grad = c.createRadialGradient(sp.x + 14, sp.y - 14, 2, sp.x + 26, sp.y - 26, 28);
                         grad.addColorStop(0, 'rgba(235,230,218,.62)');
                         grad.addColorStop(1, 'rgba(235,230,218,0)');
@@ -1106,6 +1148,26 @@
     // 模式 4：agri-hydraulic（坎儿井 / 梯田 / 灌区 / 圩田 / 堤防 / 海塘 / 排沼 / 屯田）
     // ------------------------------------------------------------
     // 农舍留出贯穿南门的晒场。屋舍与仓棚沿地块边缘组合，采用当地屋面与残损状态。
+    function farmsteadHouses(form, cottage) {
+        if(form===0) {
+            cottage(-.18,-.29,.50,.25,.035);
+            cottage(.30,-.16,.21,.49,-.065);
+            cottage(-.31,.12,.22,.44,-.055);
+            cottage(.28,.3,.27,.19,.04);
+        } else {
+            cottage(-.23,-.32,.40,.23,-.055);
+            cottage(.23,-.28,.35,.27,.07);
+            cottage(.32,.14,.21,.38,-.025);
+            cottage(-.31,.15,.22,.47,.075);
+            if(form===1)cottage(.27,.39,.24,.14,.035);
+        }
+    }
+    function fieldHall(ws,district,design) {
+        const fieldHalls = ws.proto==='work-tuntian' ? ['watchLodge','relayCourt','twinShed']
+            : district.terrace ? ['scaleHouse','twinShed','relayCourt'] : ['pumpHall','pierStore','scaleHouse'];
+        return fieldHalls[design.form];
+    }
+
     function drawFarmstead(c,kit,w,d,old) {
         const form=M.floor(w+d)%3;
         const cottage=(x,y,a,b,angle)=>{
@@ -1125,19 +1187,12 @@
         c.closePath();c.fill();
         c.fillStyle=old?'#aa9973':'#dfca9b';
         c.fillRect(-w*.15,-d*.11,w*.30,d*.36);
-        if(form===0) {
-            cottage(-.18,-.29,.50,.25,.035);
-            cottage(.30,-.16,.21,.49,-.065);
-            cottage(-.31,.12,.22,.44,-.055);
-            cottage(.28,.3,.27,.19,.04);
-        } else {
-            cottage(-.23,-.32,.40,.23,-.055);
-            cottage(.23,-.28,.35,.27,.07);
-            cottage(.32,.14,.21,.38,-.025);
-            cottage(-.31,.15,.22,.47,.075);
-            if(form===1)cottage(.27,.39,.24,.14,.035);
+        if (!kit.city3d) farmsteadHouses(form, cottage);
+        if(kit.city3d && !old) {
+            kit.detail('well',-.07*w,.045*d,3.1);
+            for(const x of [-.31,-.22])kit.detail('hay',x*w,.444*d,M.min(w,d)*.049);
         }
-        if(!old&&kit.px<2.5) {
+        if(!kit.city3d&&!old&&kit.px<2.5) {
             moduleAt(kit,'well',-.07*w,.045*d);
             // 场院边的晾谷席和炊棚旁的草垛。
             c.fillStyle='#bf8d48';
@@ -1167,6 +1222,7 @@
         const trace=(ch,w)=>{
             const [ax,ay,bx,by]=ch.pts;c.lineWidth=w;c.beginPath();c.moveTo(ax,ay);c.lineTo(bx,by);c.stroke();
         };
+        if (!kit.city3d) {
         c.strokeStyle=district.polder?'#a99a69':'#b9ac83';
         for(const ch of channels)if(!ch.openEnd)trace(ch,ch.width+(district.polder?9:3.8));
         c.strokeStyle=old?'#989782':'#5c92a0';
@@ -1181,6 +1237,7 @@
                 c.beginPath();c.ellipse(x,y,r,r*.89,angle,0,TAU);c.fill();c.stroke();
                 c.fillStyle=old&&i%3?'#9c8e70':'#554d40';c.beginPath();c.arc(x,y,r*.46,0,TAU);c.fill();
             });
+        }
         }
         if (district.terrace) {
             c.strokeStyle=old?'#a29469':'#dbcb9c'; c.lineWidth=3.2;
@@ -1198,7 +1255,7 @@
             };
             const lane=M.max(3.5,M.min(8.5,kit.px*.58));
             lines(district.tracks,'rgba(105,81,47,.57)',old?'#aba37b':'#e1c994',lane,1.25);
-            if(kit.px<4) {
+            if(!kit.city3d && kit.px<4) {
                 c.lineCap='butt';
                 lines(district.spans,'#73553b',old?'#978567':'#d8b882',4.7,1.1);
                 c.lineCap='round';
@@ -1213,12 +1270,12 @@
             kit.popFrame();
         }
         kit.pushFrame(...origin,angle);
-        kit.terrace(-22,-16,44,32,{steps:2,kind:'hi',h:2});
-        c.fillStyle=old?'#a19a7c':'#699dab';c.fillRect(-17,-11,34,22);
-        c.strokeStyle='#766b55';c.lineWidth=2;c.strokeRect(-17,-11,34,22);
-        const fieldHalls = ws.proto==='work-tuntian' ? ['watchLodge','relayCourt','twinShed']
-            : district.terrace ? ['scaleHouse','twinShed','relayCourt'] : ['pumpHall','pierStore','scaleHouse'];
-        moduleAt(kit,fieldHalls[kit.design.form],0,-12);
+        if (!kit.city3d) {
+            kit.terrace(-22,-16,44,32,{steps:2,kind:'hi',h:2});
+            c.fillStyle=old?'#a19a7c':'#699dab';c.fillRect(-17,-11,34,22);
+            c.strokeStyle='#766b55';c.lineWidth=2;c.strokeRect(-17,-11,34,22);
+            moduleAt(kit,fieldHall(ws,district,kit.design),0,-12);
+        }
         kit.popFrame();c.restore();
         if(renderer)renderer._workAnchor={id:ws.id,x:focus[0],y:focus[1],radius};
     }
@@ -1295,15 +1352,7 @@
             ];
             for (const [x0, y0, x1, y1, n] of chains) {
                 if (kit.occ) kit.occ.forceAdd(kit.makeCapsule([x0, y0, x1, y1], 12), 'wall');
-                c.save(); c.strokeStyle = 'rgba(66,112,134,.52)'; c.lineWidth = 2.2; c.setLineDash([6, 6]);
-                c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.restore();
-                for (let i = 0; i < n; i++) {
-                    const t = i / (n - 1), sx = x0 + (x1 - x0) * t, sy = y0 + (y1 - y0) * t;
-                    c.fillStyle = 'rgba(168,140,98,.68)'; c.beginPath(); c.arc(sx, sy, 8.8, 0, TAU); c.fill();
-                    c.strokeStyle = 'rgba(104,82,54,.55)'; c.lineWidth = kit.inkW(0.8); c.stroke();
-                    c.fillStyle = ruined && i % 2 ? '#8f7d5e' : '#362d24';
-                    c.beginPath(); c.arc(sx, sy, 3.5, 0, TAU); c.fill();
-                }
+                shaftChain(c,x0,y0,x1,y1,n,ruined,kit.inkW(0.8));
             }
 
             // 中心出水石砌蓄水涝坝
@@ -1603,6 +1652,7 @@
                 }
                 kit.popFrame();
 
+                if (!kit.city3d) {
                 // 2. 绘制丝滑蜿蜒的悬空木栈道（深渊投射长影 + 悬挑撑木 + 密集横木板纹 + 外侧木护栏）
                 c.save(); c.lineCap = 'butt'; c.lineJoin = 'round';
                 const sh = G.TownPrefabKit.worldShadowInLocal(0, 14);
@@ -1627,6 +1677,7 @@
                 }
                 c.restore();
 
+                }
                 // 3. 崖腰歇脚悬亭（精准内嵌在栈道内侧宽台处，与栈道一体相连绝不歪斜！）
                 kit.pushFrame(mid.x, mid.y, mid.ang);
                 const pavY = cliffSign < 0 ? -24 : 5;
@@ -1709,7 +1760,7 @@
             ], { archetype: 'courtyard-L' });
             kit.popFrame();
 
-            for (let d = 60; d < tbl.total - 60; d += 48) {
+            if (!kit.city3d) for (let d = 60; d < tbl.total - 60; d += 48) {
                 const sp = samplePolylineAt(corr, tbl, d);
                 const nx = -M.sin(sp.ang), ny = M.cos(sp.ang);
                 kit.tryTree(sp.x + nx * 19, sp.y + ny * 19, 4.6, 2.5);
@@ -1737,7 +1788,14 @@
     // ------------------------------------------------------------
     // 对外主渲染入口
     // ------------------------------------------------------------
-    function drawWorldLayer(c, sk, cityInput, s, px, renderer) {
+    // Record the actual selected prefabs after fitting and rotating each yard.
+    // The one-pixel surface consumes only the separate ground-paint commands.
+    function workStructures(sk, ws) {
+        const ops=[];
+        if(ws.siteMode)drawWorldLayer(new OffscreenCanvas(1,1).getContext('2d'),sk,{workSite:ws},1,9,null,true,ops);
+        return ops;
+    }
+    function drawWorldLayer(c, sk, cityInput, s, px, renderer, city3d = false, ops = null) {
         if (!sk || !cityInput || !cityInput.workSite || !G.TownPrefabKit) return;
         const ws = cityInput.workSite;
         const cx = (sk.sitePlan && Number.isFinite(sk.sitePlan.cx)) ? sk.sitePlan.cx : (sk.center ? sk.center[0] : 0);
@@ -1757,7 +1815,20 @@
             px, s
         }, occ);
         kit.design=design;
+        kit.city3d=city3d;
         kit.yardIndex=0;
+        if (city3d) {
+            const record = (type,...args) => {
+                if(!ops)return;
+                const [x,y]=kit.toWorld(0,0),[u,v]=kit.toWorld(1,0);
+                ops.push({type,args,id:ops.length,zone:'civic',turn:{x,y,angle:M.atan2(v-y,u-x)}});
+            };
+            kit.detail=record;
+            for(const type of ['hall','pavilion','dome','archGate','colonnade','gardenPool','courtyardEnclosure','treeRaw','wallPolyline','monolith']) {
+                kit[type]=(...args)=>record(type,...args);
+            }
+            if (ws.siteMode==='agri-hydraulic' || ws.siteMode==='corridor-station' || ws.siteMode==='frontier-fort') kit.tower=(...args)=>record('tower',...args);
+        }
 
         if (renderer) renderer._workAnchor = { id: ws.id, x: cx, y: cy, radius: half * 0.32, name: ws.name };
 
@@ -1810,5 +1881,99 @@
         return !clean || renderer._workAnchor.id === clean ? renderer._workAnchor : null;
     }
 
-    G.TownWorkGrounds = { drawWorldLayer, drawScreenLayer, anchorOf, sampleSiteGeo };
+    function shaftChain(c,x0,y0,x1,y1,n,ruined,width) {
+        c.save();
+        c.strokeStyle = 'rgba(66,112,134,.52)'; c.lineWidth = 2.2; c.setLineDash([6, 6]);
+        c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+        c.setLineDash([]);
+        for (let i = 0; i < n; i++) {
+            const t = i / (n - 1), sx = x0 + (x1 - x0) * t, sy = y0 + (y1 - y0) * t;
+            c.fillStyle = 'rgba(168,140,98,.68)'; c.beginPath(); c.arc(sx, sy, 8.8, 0, TAU); c.fill();
+            c.strokeStyle = 'rgba(104,82,54,.55)'; c.lineWidth = width; c.stroke();
+            c.fillStyle = ruined && i % 2 ? '#8f7d5e' : '#362d24';
+            c.beginPath(); c.arc(sx, sy, 3.5, 0, TAU); c.fill();
+        }
+        c.restore();
+    }
+    function drawCityWorks(c, sites, scale, city3d = false) {
+        c.save();
+        for (const {kind,x,y,r,angle} of sites.plots) {
+            if (kind !== 'salt') continue;
+            c.save(); c.translate(x,y); c.rotate(angle);
+            c.fillStyle='#b19875'; c.fillRect(-.79*r,-.59*r,1.58*r,1.18*r);
+            const brine=['#83a6a4','#acc1ad','#dec7b4','#e4ddd0','#fff6e4'];
+            const w=.30*r, d=.26*r;
+            for (let i=0;i<5;i++) for (let j=0;j<4;j++) {
+                c.fillStyle=brine[i];
+                const a=(i-2.5)*w, b=(j-2)*d+(j>1?2:-2);
+                c.fillRect(a+1,b+1,w-2,d-2);
+                c.fillStyle='rgba(255,255,255,.6)'; c.fillRect(a+1,b+1,w-2,1);
+                if (scale>.3 && i>2) for (let k=1;k<4;k++) c.fillRect(a+2,b+k*d/4,w-5,.6);
+            }
+            c.fillStyle='#7699a1'; c.fillRect(-r*.8,-1.2,r*1.6,2.4);
+            c.restore();
+        }
+        const q = sites.shafts;
+        if (q.length) shaftChain(c,q[0],q[1],q[q.length-2],q[q.length-1],q.length/2,false,1.15);
+        c.lineJoin='round'; c.lineCap='butt';
+        for (const line of sites.levees) {
+            c.beginPath(); c.moveTo(line[0],line[1]);
+            for(let i=2;i<line.length;i+=2) c.lineTo(line[i],line[i+1]);
+            for(const [w,color] of city3d ? [[12,'#b7a680'],[7,'#d4c398']] : [[15,'#695a45'],[12,'#ad9676'],[6,'#d6c5a0']]) {
+                c.strokeStyle=color; c.lineWidth=w; c.stroke();
+            }
+            if(!city3d && scale>.2) {
+                c.setLineDash([1,6]); c.strokeStyle='rgba(83,64,48,.55)'; c.lineWidth=12; c.stroke(); c.setLineDash([]);
+            }
+        }
+        c.restore();
+    }
+    // 只在真实码头上布网。冻期和 C5 使用同一月份位，不分南北半球硬编码冬季。
+    function drawFishingDecks(c,docks,geo,month,openWater,scale) {
+        if (!docks.length) return;
+        c.save();
+        const frozen = !!(geo.iceMonthMask & (1 << (month-1)));
+        if (openWater && frozen) {
+            c.save(); c.clip(openWater,'nonzero');
+            const poly=docks[0].poly;
+            for(let j=0;j<38;j++) {
+                const a=j*2.4, d=M.sqrt(j+1)*45, r=3+(j*13%11);
+                const x=poly[0]+M.cos(a)*d, y=poly[1]+M.sin(a)*d;
+                c.beginPath(); c.moveTo(x-r,y);
+                c.lineTo(x-r*.4,y-r*.53); c.lineTo(x+r*.73,y-r*.42);
+                c.lineTo(x+r,y+r*.16); c.lineTo(x,y+r*.5); c.closePath();
+                c.fillStyle='rgba(226,241,240,.86)'; c.fill();
+                c.strokeStyle='#b6d7de'; c.lineWidth=1; c.stroke();
+            }
+            c.restore();
+        }
+        let nets = frozen ? 0 : M.ceil(geo.fishery/4);
+        for (const dock of docks) {
+            if (dock.kind !== 'mole' && (!nets || dock.kind !== 'pier')) continue;
+            const p=dock.poly, x=(p[0]+p[6])/2, y=(p[1]+p[7])/2;
+            const dx=(p[2]+p[4])/2-x, dy=(p[3]+p[5])/2-y;
+            const len=M.hypot(dx,dy), w=M.hypot(p[6]-p[0],p[7]-p[1]);
+            c.save(); c.translate(x,y); c.rotate(M.atan2(dy,dx));
+            if (dock.kind === 'mole') {
+                c.fillStyle=geo.port==='deep'?'#d5cbbb':'#beb69e';
+                for(let j=1;j<len-1;j+=3.2) c.fillRect(j,-w*.23,2.8,w*.46);
+            } else {
+                nets--;
+                c.fillStyle='#765233'; c.fillRect(len*.46,-w*.48,len*.45,w*.64);
+                c.fillStyle='#cfb67e'; c.fillRect(len*.47,-w*.45,len*.43,w*.58);
+                if(scale>.5) {
+                    c.strokeStyle='#8c6947'; c.lineWidth=.19; c.beginPath();
+                    for(let j=.48*len;j<.87*len;j+=1.2) {
+                        c.moveTo(j,-w*.44); c.lineTo(j+1,w*.11);
+                        c.moveTo(j,w*.11); c.lineTo(j+1,-w*.44);
+                    }
+                    c.stroke();
+                }
+            }
+            c.restore();
+        }
+        c.restore();
+    }
+    G.TownWorkGrounds = { drawCityWorks, drawFishingDecks, drawWorldLayer, drawScreenLayer, anchorOf, sampleSiteGeo, workDesign, workStructures,
+        damSite, bridgeSite, tunnelSite, breakwaterSite, fieldHall, farmsteadHouses, polylineLengthTable, samplePolylineAt, nearestPointOnPolyline, bankPath };
 })(typeof window !== 'undefined' ? window : globalThis);

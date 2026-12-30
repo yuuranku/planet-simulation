@@ -10,6 +10,13 @@ interface Window {
     mainDollar('toolCard').addEventListener('click', (e: any) => {
         if (G.Inscribe && G.Inscribe.handleCardClick(e))
             return;
+        const season = e.target.closest('[data-departure]');
+        if (season && seasonalRouteMain()) {
+            tools.departureMonth = Number(season.dataset.departure);
+            if (tools.route.every(Boolean)) runRoute();
+            else updateToolCard();
+            return;
+        }
         const md = e.target.closest('[data-mode]');
         if (md) {
             tools.mode = md.dataset.mode;
@@ -82,8 +89,8 @@ interface Window {
         const i = e.target.dataset.slot;
         if (i === undefined)
             return;
-        const v = e.target.value.trim(), d = appMain.data;
-        const ci = d.cities.findIndex((c: { name: string }) => c.name === v);
+        const v = e.target.value.trim(), cities = routeCitiesMain();
+        const ci = cities.findIndex(c => c.name === v && routeCityExistsMain(c));
         if (ci < 0) {
             tools.route[+i] = null;
             invalidateRoute();
@@ -93,7 +100,7 @@ interface Window {
                 toastMain('没有找到「' + v + '」，请从下拉中选择或在地图上点选');
             return;
         }
-        const c = d.cities[ci];
+        const c = cities[ci];
         tools.route[+i] = { x: c.x, y: c.y, n: c.name, city: ci };
         invalidateRoute();
         updateToolCard();
@@ -116,7 +123,9 @@ interface Window {
     function saveMarkers() { saveWorld(); }
     function loadMarkers() { tools.markers = recordOf(G.Config.encode(appMain.state))?.markers || []; }
     appMain.drawTools = (c: any, mv: any, ks: any) => {
-        const d = appMain.data, W = d.W;
+        const d = appMain.data;
+        if (!d) return;
+        const W = d.W;
         const line = (pts: any, color: any, width: any, dash?: any) => {
             if (pts.length < 2)
                 return;
@@ -126,7 +135,7 @@ interface Window {
             for (const k of mv.lineCopies(path.west, path.east)) {
                 const v = mv.view, scale = v.s * mv.dpr;
                 c.setTransform(scale, 0, 0, scale, (v.x + k * W * v.s) * mv.dpr, v.y * mv.dpr);
-                c.setLineDash(dash ? dash.map((n: any) => n / v.s) : []);
+                c.setLineDash(dash ? dash.map((n: number) => n / v.s) : []);
                 c.lineWidth = (width + 3) / v.s;
                 c.strokeStyle = 'rgba(255,255,255,.85)';
                 c.stroke(path);
@@ -136,7 +145,7 @@ interface Window {
             }
             c.restore();
         };
-        const dot = (x: any, y: any, color: any, label: any) => {
+        const dot = (x: number, y: number, color: string, label?: string) => {
             for (const k of ks) {
                 const [sx, sy] = mv.toScreen(x + k * W, y);
                 c.beginPath();
@@ -158,7 +167,7 @@ interface Window {
                 }
             }
         };
-        const routeOn = !(G.Timeline && G.Timeline.on); // 历史地图期间不画路线
+        const routeOn = !(G.Timeline && G.Timeline.on) || (seasonalRouteMain() && appMain.tool === 'route');
         if (routeOn && tools.routeRes && tools.routeRes.pts) {
             const a = tools.routeRes.pts, pts = [];
             for (let i = 0; i < a.length; i += 2)
@@ -170,9 +179,18 @@ interface Window {
                 return; const lastI = tools.route.length - 1; dot(p.x, p.y, i === 0 ? '#188038' : i === lastI ? '#d93025' : '#f29900', i === 0 ? '起点 ' + p.n : i === lastI ? '终点 ' + p.n : '途经 ' + p.n); });
         if (tools.measure.length) {
             const m = tools.measure;
-            let all: number[][] = [];
-            for (let i = 1; i < m.length; i++)
-                all = all.concat(gcPath(m[i - 1], m[i]));
+            const all: number[][] = [];
+            for (let i = 1; i < m.length; i++) {
+                const seg = gcPath(m[i - 1], m[i]);
+                if (!seg.length) continue;
+                let shift = 0;
+                if (all.length) {
+                    const prevX = all[all.length - 1][0];
+                    shift = Math.round((prevX - seg[0][0]) / W) * W;
+                }
+                for (let j = all.length ? 1 : 0; j < seg.length; j++)
+                    all.push([seg[j][0] + shift, seg[j][1]]);
+            }
             if (all.length)
                 line(all, '#e8710a', 2.2, [7, 5]);
             let acc = 0;
@@ -217,13 +235,33 @@ interface Window {
                 }
         }
     };
-    document.addEventListener('keydown', (e: any) => { if (e.key === 'Escape') {
-        if (appMain.tool)
+    document.addEventListener('keydown', (e: any) => {
+        if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (activeEl && (activeEl.isContentEditable || activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')) return;
+        if (document.querySelector('dialog[open]') || G.Studio?.isOpen) return;
+        const rollDlg = document.getElementById('rollDialog');
+        if (rollDlg && !rollDlg.hidden) {
+            rollDlg.hidden = true;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+        }
+        for (const id of ['wonderListsModal', 'personPanel', 'wizard', 'libDesk']) {
+            const el = document.getElementById(id);
+            if (el && !el.hidden) return;
+        }
+        if (document.body.classList.contains('city-open')) return;
+        if (appMain.tool) {
             setTool(appMain.tool);
-    } });
+            e.preventDefault();
+        }
+    });
     // ---------- 悬浮信息 ----------
     // 悬浮信息显示哪些内容：默认跟随当前专题图，只显示该专题相关的几项；可在「悬浮信息」面板里按专题自定义（本机记住）
     const TIP_FIELDS = [
+        ['distribution', '地区分布', '生态'], ['resources', '地区资源产出', '生态'], ['rock', '基岩与覆盖', '地质'], ['minerals', '矿床与品位', '地质'], ['mineralTrade', '国家矿产供应', '政治'], ['hazards', '自然危险频度', '地质'],
+        ['marine', '海域与渔场', '水文'], ['port', '天然港址', '水文'], ['regime', '河段节律', '水文'], ['aquifer', '地下水', '水文'],
         ['coord', '经纬度', '位置'], ['landform', '地貌', '地理'], ['elev', '海拔 / 水深', '地理'], ['basin', '流域终点', '地理'], ['flow', '全年估计流量', '地理'], ['frost', '冻土潜势', '地理'], ['plate', '板块构造', '地理'],
         ['koppen', '气候类型', '气候'], ['climateLimits', '气候分类依据', '气候'], ['localRunoff', '本地产流', '水文'], ['tann', '年均气温', '气候'], ['pann', '年降水', '气候'], ['sst', '海表气温', '气候'], ['seaice', '海冰', '气候'],
         ['season', '季节气温与降水', '季节'], ['wind', '气压与风', '季节'], ['monsoon', '季风分量（相对年均风）', '季节'], ['current', '洋流热量与流向', '季节'],
@@ -235,22 +273,27 @@ interface Window {
     const TIP_LABEL = Object.fromEntries(TIP_FIELDS.map(([k, n]: any) => [k, n]));
     const TIP_DEFAULT: any = {
         magic: ['coord', 'elev'],
-        terrain: ['coord', 'elev', 'flow', 'frost', 'seaice'], compo: ['coord', 'landform', 'elev', 'flow', 'biome', 'veg', 'koppen', 'tann', 'pann', 'province', 'culture', 'religion', 'pop'], koppen: ['coord', 'koppen', 'climateLimits', 'tann', 'pann', 'sst', 'seaice'], biome: ['coord', 'biome', 'veg', 'koppen', 'soil'], soil: ['coord', 'soil', 'soilfert', 'soilph', 'soildepth', 'stress', 'agri', 'koppen', 'elev'],
-        basin: ['coord', 'basin', 'flow', 'localRunoff', 'pann', 'elev'], agri: ['coord', 'agri', 'soil', 'soilfert', 'stress', 'koppen', 'pann'], habit: ['coord', 'hab', 'agri', 'stress', 'tann', 'pann'], veg: ['coord', 'veg', 'biome', 'stress', 'pann'],
-        pop: ['coord', 'pop', 'food'], species: ['coord', 'speciesMix', 'pop'], culture: ['coord', 'culture', 'cultureMix'], language: ['coord', 'language', 'culture'],
-        religion: ['coord', 'religion', 'religionMix'], country: ['coord', 'province', 'identity', 'polity', 'admin', 'ruler'], govern: ['coord', 'govern', 'polity'], system: ['coord', 'admin', 'polity'],
+        ocean: ['coord', 'marine', 'port', 'current', 'wind', 'hazards', 'elev'],
+        geology: ['coord', 'rock', 'elev'],
+        hazard: ['coord', 'hazards', 'rock', 'marine', 'elev'],
+        regime: ['coord', 'regime', 'aquifer', 'flow', 'basin', 'elev'],
+        terrain: ['coord', 'elev', 'flow', 'regime', 'frost', 'marine', 'port'], compo: ['coord', 'landform', 'resources', 'elev', 'flow', 'regime', 'marine', 'biome', 'veg', 'koppen', 'tann', 'pann', 'province', 'culture', 'religion', 'pop'], koppen: ['coord', 'koppen', 'climateLimits', 'tann', 'pann', 'sst', 'seaice'], biome: ['coord', 'biome', 'veg', 'koppen', 'soil'], soil: ['coord', 'soil', 'soilfert', 'soilph', 'soildepth', 'stress', 'agri', 'koppen', 'elev'],
+        basin: ['coord', 'basin', 'flow', 'localRunoff', 'pann', 'elev'], agri: ['coord', 'agri', 'resources', 'soil', 'soilfert', 'stress', 'koppen', 'pann'], habit: ['coord', 'hab', 'agri', 'stress', 'tann', 'pann'], veg: ['coord', 'veg', 'biome', 'stress', 'pann'],
+        pop: ['coord', 'pop', 'food'], species: ['coord', 'distribution'], resources: ['coord', 'distribution', 'minerals', 'mineralTrade'], culture: ['coord', 'culture', 'cultureMix'], language: ['coord', 'language', 'culture'],
+        religion: ['coord', 'religion', 'religionMix'], country: ['coord', 'province', 'identity', 'polity', 'mineralTrade', 'admin', 'ruler'], govern: ['coord', 'govern', 'polity'], system: ['coord', 'admin', 'polity'],
         province: ['coord', 'province', 'govern'], dejure: ['coord', 'dejure', 'province'], poi: ['coord', 'province', 'religion', 'culture'], heritage: ['coord', 'province', 'religion', 'culture'], sprecip: ['coord', 'season', 'wind', 'monsoon'], stemp: ['coord', 'season', 'wind', 'current'], smonsoon: ['coord', 'monsoon', 'wind', 'season'], scurrent: ['coord', 'current', 'season', 'wind'], plates: ['coord', 'plate', 'elev']
     };
     // 历史地图另有一套：按当年的国家、法理、文明……分组，每个历史图层默认只显示两三项
     const TL_TIP_FIELDS = [
-        ['polity', '国家与宗藩', '政治'], ['province', '省份', '政治'], ['admin', '行政制度', '政治'], ['army', '军制', '政治'], ['dejure', '法理头衔', '政治'],
+        ['trade', '跨国贸易', '政治'],
+        ['polity', '国家与宗藩', '政治'], ['mineralTrade', '国家矿产供应', '政治'], ['province', '省份', '政治'], ['admin', '行政制度', '政治'], ['army', '军制', '政治'], ['dejure', '法理头衔', '政治'],
         ['stage', '发展阶段', '文化'], ['ideas', '思潮', '文化'], ['culture', '文明', '文化'], ['religion', '宗教', '文化'],
         ['density', '人口与密度', '人口'], ['pop', '人口记录', '人口'], ['speciesMix', '种族构成', '人口'], ['cultureMix', '文化构成', '人口'], ['religionMix', '信仰构成', '人口'], ['traits', '种族与文化词条', '人口'], ['exchange', '交流与迁徙', '人口'], ['food', '粮食供需（终年）', '人口'],
-        ['city', '主要城市', '位置'], ['today', '如今归属', '位置'], ['coord', '经纬度', '位置'], ['elev', '海拔', '地理'], ['koppen', '气候类型', '地理']
+        ['disaster', '灾害与气候', '地理'], ['city', '主要城市', '位置'], ['today', '如今归属', '位置'], ['coord', '经纬度', '位置'], ['elev', '海拔', '地理'], ['koppen', '气候类型', '地理']
     ];
     const TL_TIP_LABEL = Object.fromEntries(TL_TIP_FIELDS.map(([k, n]: any) => [k, n]));
-    const TL_TIP_DEFAULT: any = { 'tl-alliance': ['polity'], 'tl-state': ['polity', 'city'], 'tl-prov': ['polity', 'province'], 'tl-dejure': ['dejure', 'polity'], 'tl-sys': ['polity', 'admin'], 'tl-army': ['polity', 'army'], 'tl-stage': ['stage', 'ideas'], 'tl-pop': ['density', 'city'], 'tl-culture': ['culture', 'cultureMix'], 'tl-religion': ['religion', 'religionMix'] };
-    const TL_LAYER_NAME: any = { state: '国家', alliance: '同盟', prov: '省份', dejure: '法理', sys: '制度', army: '军制', stage: '思潮', pop: '人口', culture: '文明', religion: '宗教' };
+    const TL_TIP_DEFAULT: Record<string, string[]> = { 'tl-trade': ['trade'], 'tl-disaster': ['disaster', 'polity'], 'tl-alliance': ['polity'], 'tl-state': ['polity', 'mineralTrade', 'city'], 'tl-prov': ['polity', 'province'], 'tl-dejure': ['dejure', 'polity'], 'tl-sys': ['polity', 'admin'], 'tl-army': ['polity', 'mineralTrade', 'army'], 'tl-stage': ['stage', 'ideas'], 'tl-pop': ['density', 'city'], 'tl-culture': ['culture', 'cultureMix'], 'tl-religion': ['religion', 'religionMix'] };
+    const TL_LAYER_NAME: Record<string, string> = { trade: '跨国贸易', disaster: '灾害与气候', state: '国家', alliance: '同盟', prov: '省份', dejure: '法理', sys: '制度', army: '军制', stage: '思潮', pop: '人口', culture: '文明', religion: '宗教' };
     const histTip = () => !!(G.Timeline && G.Timeline.on);
     const tipList = () => histTip() ? TL_TIP_FIELDS : TIP_FIELDS, tipLabel = () => histTip() ? TL_TIP_LABEL : TIP_LABEL, tipDefaults = (t: any) => (histTip() ? TL_TIP_DEFAULT : TIP_DEFAULT)[t] || [];
     const TIP_KEY = 'planet-tip-fields';
@@ -258,22 +301,135 @@ interface Window {
         const o = JSON.parse(localStorage.getItem(TIP_KEY) || '{}');
         return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
     }
-    catch (er: any) {
+    catch {
         return {};
     } })();
-    const tipTopic = () => histTip() ? 'tl-' + (G.Timeline.layer || 'state') : appMain.tab === 'plates' ? 'plates' : appMain.topic();
-    const tipTopicName = (t: any) => t.startsWith('tl-') ? '历史地图 · ' + (TL_LAYER_NAME[t.slice(3)] || '') : t === 'season' ? '季节' : TOPIC_NAME[t] || t;
-    function tipFields() { const t = tipTopic(), c = tipCustom[t], L = tipLabel(); return new Set(Array.isArray(c) ? c.filter((k: any) => L[k]) : tipDefaults(t).length ? tipDefaults(t) : ['coord', 'elev']); }
+    const tipTopic = () => histTip() ? 'tl-' + (G.Timeline.layer || 'state') :
+        G.DeepMap.layer ? G.DeepMap.topic : appMain.topic() === 'basin' && appMain.basinMode === 'regime' ? 'regime' : appMain.topic();
+    const tipTopicName = (t: string) => t === 'regime' ? '水文节律与地下水' : t.startsWith('tl-') ? '历史地图 · ' + (TL_LAYER_NAME[t.slice(3)] || '') : t === 'season' ? '季节' : TOPIC_NAME[t] || t;
+    function tipFields() {
+        const t = tipTopic(), c = tipCustom[t], L = tipLabel();
+        const fields = new Set(Array.isArray(c) ? c.filter((k: string) => L[k]) : tipDefaults(t).length ? tipDefaults(t) : ['coord', 'elev']);
+        if (t === 'species' && fields.delete('speciesMix')) fields.add('distribution');
+        return fields;
+    }
     function saveTipCustom() { try {
         localStorage.setItem(TIP_KEY, JSON.stringify(tipCustom));
     }
-    catch (er: any) { /* */ } }
+    catch { /* */ } }
+    function geoTipRowsMain(g: GeoProbe, lake: boolean, land: boolean, put: (key: string, ...rows: [string, string][]) => void): void {
+        const a = G.GeoAtlas;
+        const pct = (v: number) => Math.round(v / 2.55) + '%';
+        const months = (bits: number): string => !bits ? '无' : bits === 4095 ? '全年' :
+            Array.from({ length: 12 }, (_, i) => i + 1).filter(m => bits & (1 << (m - 1))).join('、') + '月';
+        const source = { procedural: '程序构造', surveyed: '实测板界约束推断', hypothetical: '假说构造推断',
+            geomorphic: '地貌推断', minimal: '背景推断' };
+        const cover = ['冲积', '风成黄土', '火山灰', '盐壳'].filter((_, i) => g.regolith & (1 << i));
+        if (g.arcaneAlt) cover.push(['', '魔晶', '星陨秘银', '禁魔默石', '古兽骨髓矿'][g.arcaneAlt]);
+        const terrain = appMain.state?.earthReference ? '内置地球高程' : appMain.state?.terrainInput ? '导入底图' :
+            appMain.state?.creation ? '创作地形' : '程序生成';
+        put('rock', ['基底岩性', a.rockName[g.rock] + (g.manualRock ? ' · 手绘' : ' · 推演')],
+            ['覆盖与改造', cover.join('、') || '无'], ['地形来源', terrain], ['构造依据', source[g.tectonicMode]]);
+        if (appMain.topic() === 'resources' && !appMain.geoView().balanceLayer) for (const r of g.resources) {
+            const depth = ['地表露头', '浅井', '深井', '超深层'][r.depthClass];
+            put('minerals', [a.resources[r.key], (r.manual ? '手绘' : '推演') + ' · ' + (depth ? depth + ' · 品位 ' : '成矿潜势 ') + pct(r.grade) +
+                ' · 矿床规模 ' + r.reserveClass + ' 级' + (r.unassigned ? ' · 未开发（无所属地区）' : '')]);
+        }
+        if (lake) put('marine', ['水体', '内陆湖泊']);
+        else if (!land && g.marineClass) {
+            put('marine', ['海域', a.seaName[g.marineClass]], ['渔业生产力', g.productivity + ' / 15'],
+                [SEASONS[appMain.season] + '上升流', pct(g.upwSeason[appMain.season])], ['封冻期', months(g.iceMonthMask)]);
+        }
+        if (g.portScore) put('port', ['港址适宜度', pct(g.portScore)]);
+        if (g.regime) {
+            put('regime', ['河段', a.riverName[g.regime]], ['积雪融水', Math.round(100 * g.meltShare) + '%'],
+                ['冲淤潜势', pct(g.sedimentLoad)], ['通水期', months(g.openMonthMask)], ['河冰期', months(g.riverIceMask)]);
+        }
+        if (land && !lake && g.aquiferClass) {
+            const depth = ['未定', '小于 5 米', '5–20 米', '20–80 米', '超过 80 米'][g.gwDepthClass];
+            put('aquifer', ['含水层', a.aquiferName[g.aquiferClass]], ['地下水埋深', depth],
+                ['补给 / 盐度风险', pct(g.gwRecharge) + ' / ' + pct(g.gwSalinity)]);
+        }
+        const selected = appMain.topic() === 'hazard' ? appMain.hazard : 'all';
+        const ranked = (Object.keys(g.hazard) as HazardKey[]).filter(k => k !== 'arcane' || appMain.data.magic)
+            .sort((x, y) => g.hazard[y] - g.hazard[x]);
+        if (selected !== 'all') {
+            const key = ranked.find(k => k === selected);
+            if (key) put('hazards', [a.hazards[key] + '危险度', pct(g.hazard[key])]);
+        } else {
+            const limit = appMain.topic() === 'ocean' ? 2 : ranked.length;
+            for (let i = 0; i < limit; i += 2)
+                put('hazards', [i ? ' ' : '自然危险度', ranked.slice(i, i + 2).map(k => a.hazards[k] + ' ' + pct(g.hazard[k])).join(' · ')]);
+        }
+    }
+    type LocalProductionMain = Omit<ProductionRanking['rows'][number], 'country' | 'share'> &
+        {id:string; output:number; quantity:number; reason?:string};
+    function productionTipMain(item: ResourceItem, current: LocalProductionMain | undefined,
+        amount: (n: number) => string): [string, string][] {
+        const stock = (n: number) => amount(n) + ' ' + item.unit;
+        const annual = (n: number) => stock(n) + '/年';
+        const rows: [string, string][] = [[item.label + ' · 本区年产', annual(current?.quantity ?? 0)]];
+        if (current?.reserve !== undefined) {
+            rows.push(['年初储量', stock(current.reserve)]);
+            if (current.initialReserve !== undefined) rows.push(['储量上限', stock(current.initialReserve)]);
+            if (current.regeneration !== undefined) rows.push(['年恢复量', annual(current.regeneration)]);
+        }
+        if (current?.mined !== undefined) {
+            rows.push(['采矿年产', annual(current.mined)], ['其他来源年产', annual(Math.max(0,current.quantity-current.mined))]);
+        }
+        if (current?.capacity !== undefined) {
+            rows.push([current.mined === undefined ? '满开发年产能' : '其他来源年产能', annual(current.capacity)]);
+        }
+        if (current?.reserve === undefined) {
+            const rate = current?.output ?? 0;
+            rows.push(['本地产出指数', amount(rate) + '%'], ['每千人预计年产', annual(ResourceRules.annual(item,rate,1000))]);
+        }
+        return rows;
+    }
+    function quantityMain(v: number) {
+        return v > 0 && v < 0.01 ? '<0.01' : v.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+    }
+    function shareMain(v: number | null) {
+        if (v === null) return '无需求';
+        if (v > 0 && v < 0.001) return '<0.1%';
+        if (v < 1 && v > 0.999) return '>99.9%';
+        return (100 * v).toLocaleString('zh-CN', { maximumFractionDigits: 1 }) + '%';
+    }
+    function regionUseRowsMain(
+        use: NonNullable<ReturnType<typeof regionUseWor>>,
+        balance: BalanceDetail | null | undefined,
+        put: (key: string, ...rows: [string, string][]) => void
+    ) {
+        const topic = appMain.topic();
+        const demand = topic === 'resources' && resourceLayer === 'needs' ? balance?.id : '';
+        if (topic === 'basin' || topic === 'regime' || demand === 'water') {
+            const key = demand === 'water' ? 'distribution' : 'flow';
+            if (use.drinking !== undefined) {
+                put(key, ['全区民用取水上限', quantityMain(use.drinking) + ' m³/日']);
+                if (use.drinking && use.wellFraction !== undefined)
+                    put(key, ['河湖 / 泉井', shareMain(1 - use.wellFraction) + ' / ' + shareMain(use.wellFraction)]);
+            }
+            if (!demand && use.productionRel !== undefined) put(key, ['矿区供水可靠度', shareMain(use.productionRel)]);
+        }
+        if (topic === 'agri' && use.cultivated !== undefined && use.irrigated !== undefined)
+            put('agri', ['耕地占全区陆地', shareMain(use.cultivated)], ['其中获补灌', use.cultivated ? shareMain(use.irrigated / use.cultivated) : '无耕地']);
+        if ((topic === 'agri' || topic === 'basin' || topic === 'regime') && use.irrigationUsed !== undefined)
+            put(topic === 'agri' ? 'agri' : 'flow', ['全区补灌用水', quantityMain(use.irrigationUsed) + ' m³/s']);
+        if (topic === 'veg' && use.forest !== undefined && use.pasture !== undefined) {
+            put('veg', ['全区林地 / 牧地', shareMain(use.forest) + ' / ' + shareMain(use.pasture)]);
+            if (use.forest && use.forestMaturity !== undefined) put('veg', ['林木存量占自然上限', shareMain(use.forestMaturity)]);
+        }
+        if (use.relief && (topic === 'pop' || (demand === 'food' && balanceTrade !== 'before')))
+            put(topic === 'pop' ? 'food' : 'distribution', ['本区应急口粮', quantityMain(use.relief) + ' 人年粮']);
+        if (demand === 'fuel' && balanceTrade !== 'before' && use.fuelDemand && use.furnace !== undefined)
+            put('distribution', ['炉料备妥 / 所需', quantityMain(use.furnace) + ' / ' + quantityMain(use.fuelDemand) + ' 点/年']);
+    }
     // 每一项只在该处有意义时给出行；没有的就不显示
     function tipRows(p: any, d: any) {
-        const number=(n: any)=>Math.round(n).toLocaleString('zh-CN');
-        const F: any = {}, put = (k: any, ...r: any[]) => { if (r.length)
+        const number=(n: number)=>Math.round(n).toLocaleString('zh-CN');
+        const F: Record<string, (string | number)[][]> = {}, put = (k: string, ...r: (string | number)[][]) => { if (r.length)
             (F[k] || (F[k] = [])).push(...r); };
-        const nm = (kind: any, i: any, o: any) => appMain.nameOf ? appMain.nameOf(kind + ':' + i, o.name) : o.name;
+        const nm = (kind: string, i: number, o: {name: string}) => appMain.nameOf ? appMain.nameOf(kind + ':' + i, o.name) : o.name;
         if (p.lake)
             put('elev', ['湖面海拔', p.elev + ' m'], ['湖深', p.lakeDepth + ' m']);
         else
@@ -291,14 +447,14 @@ interface Window {
         }
         const plate = d.plates[p.plate];
         if (plate)
-            put('plate', ...(appMain.tab === 'plates' ? [] : [['所属板块', plate.name]]), ['板块类型', plate.continental ? '大陆板块' : '大洋板块'], ['运动速度', plate.speed.toFixed(1) + ' cm/年']);
+            put('plate', ...(appMain.topic() === 'plates' ? [] : [['所属板块', plate.name]]), ['板块类型', plate.continental ? '大陆板块' : '大洋板块'], ['运动速度', plate.speed.toFixed(1) + ' cm/年']);
         else
             put('plate', ['板块构造', '导入图纸只定义了地形']);
         if (d.info.geologyStatus === 'hypothetical')
             put('plate', ['构造来源', '依据导入地形生成的假想板块']);
         put('season', ['季节', SEASONS[appMain.season]], [p.land || p.lake ? '气温' : '海表气温', p.ts.toFixed(1) + ' °C'], ['降水', Math.round(p.ps) + ' mm/季']);
         put('wind', ['当地气压（估算）', p.pres.toFixed(0) + ' hPa'], ['环流参考气压', p.referencePressure.toFixed(0) + ' hPa'], ['风', windStr(p.wind)]);
-        const signed = (n: any) => (Math.abs(n) < 0.05 ? '0.0' : (n > 0 ? '+' : '−') + Math.abs(n).toFixed(1));
+        const signed = (n: number) => (Math.abs(n) < 0.05 ? '0.0' : (n > 0 ? '+' : '−') + Math.abs(n).toFixed(1));
         put('monsoon', ['季风分量（相对年均风）', signed(p.monsoon) + ' m/s' + (Math.abs(p.monsoon) < 0.05 ? '' : p.monsoon > 0 ? ' · 偏向陆地' : ' · 偏向海洋')]);
         if (!p.lake) {
           put('current', [p.land ? '洋流对陆地气温贡献' : '洋流海温异常', signed(p.currentHeat) + ' °C']);
@@ -308,14 +464,124 @@ interface Window {
             put('current', ['表层洋流', '向' + direction + ' · ' + Math.hypot(...p.current).toFixed(2) + ' m/s']);
           }
         }
-        if (p.lake)
-            return F;
-        if (!p.land) {
+        // 水陆共用地理读数，在陆地专属的土壤、人口和政区项目之前汇总。
+        if (p.geo) geoTipRowsMain(p.geo, p.lake, p.land, put);
+        if (p.regionUse) regionUseRowsMain(p.regionUse, p.balance, put);
+        if (p.harvest) {
+            const crop = p.harvest, key = appMain.topic() === 'agri' ? 'agri' : 'distribution';
+            put(key, ['当地年产粮', Math.round(crop.production).toLocaleString('zh-CN') + ' 人年粮']);
+            if (crop.gain > 0) {
+                put(key, ['种植粮增产', '+' + Math.round(crop.gain).toLocaleString('zh-CN') + ' 人年粮 · ' + (crop.bonus*100).toFixed(1) + '%']);
+                for (const work of crop.works) put(key, ['增产来源', work]);
+            }
+        }
+        if (p.balance !== undefined) {
+            const balance: BalanceDetail | null = p.balance;
+            if (!balance) put('distribution', ['供需', p.land ? '无当地人口账目' : '无常住人口']);
+            else {
+                const fmt = quantityMain;
+                const { before, after } = balance.comparison;
+                const phase = balanceTrade === 'before' ? '贸易前' : '贸易后';
+                put('distribution', [balance.label + ' · 贸易前 → 后', shareMain(before) + ' → ' + shareMain(after)]);
+                if (before !== null && after !== null) {
+                    const change = (after - before) * 100;
+                    const magnitude = Math.abs(change);
+                    const label = magnitude < 1e-6 ? '无变化' :
+                        (change > 0 ? '+' : '−') + (magnitude < 0.01 ? '<0.01' : fmt(magnitude)) + ' 个百分点';
+                    put('distribution', ['满足率变化', label]);
+                }
+                const library:ResourceItem[]=appMain.data.cfg.resourceLibraries;
+                const item=resourceLayer==='goods'&&library.find(x=>x.id===balance.id);
+                const unit=(item?item.unit:'点')+'/年';
+                put('distribution', [phase + '可用 / 需求（'+unit+'）', fmt(balance.supply) + ' / ' + fmt(balance.demand)],
+                    ['缺口 / 余量', fmt(Math.max(0, balance.demand - balance.met)) + ' / ' + fmt(Math.max(0, balance.supply - balance.met))]);
+                if (item) {
+                    const change=balance.supply-balance.demand;
+                    put('distribution',['年度供需差额',(change>0?'+':change<0?'−':'')+fmt(Math.abs(change))+' '+item.unit+'/年']);
+                }
+                if (balance.mineralShortfall > 1e-6) {
+                    const ores = resourceLayer === 'needs' && balance.id
+                        ? balance.breakdown.filter(part => part.mineralShortfall > 1e-6) : [];
+                    const name = ores.length === 1 ? ores[0].label : '矿产';
+                    put('distribution', ['其中专用' + name + '缺口', fmt(balance.mineralShortfall) + ' ' + unit]);
+                }
+                if (balance.mineralHome || balance.mineralImport)
+                    put('distribution', ['矿物留用 / 到岸', fmt(balance.mineralHome) + ' / ' + fmt(balance.mineralImport)]);
+                if (balance.needFactor !== undefined && balance.id !== 'food')
+                    put('distribution', ['种族与阶层需求倍率', shareMain(balance.needFactor)]);
+                if (balance.goodsExport || balance.goodsImport)
+                    put('distribution', ['货物发出 / 到岸', fmt(balance.goodsExport)+' / '+fmt(balance.goodsImport)]);
+                if (balance.foodExport || balance.foodImport)
+                    put('distribution', ['口粮调出 / 调入', fmt(balance.foodExport)+' / '+fmt(balance.foodImport)]);
+                for (const part of balance.breakdown.filter(x => x.demand || x.supply).slice(0, 6))
+                    put('distribution', [part.label, fmt(part.supply) + ' / ' + fmt(part.demand)]);
+            }
+        }
+        if (p.distribution && (p.distribution.length || !p.geo?.resources?.some((r:GeoProbe['resources'][number])=>r.unassigned))) {
+            const rows: DistributionMark[] = p.distribution;
+            const resource = appMain.topic() === 'resources';
+            const panel = distributionPanelMain()!;
+            const caption = rows.length ? rows.length + ' 项' : panel.match === 'all' ? '无共同分布' : '无匹配项';
+            const residents = new Set((appMain.data.cfg.speciesLibraries as PlanetSpecies[]).filter(s => s.intelligent).map(s => s.id));
+            if (resource) {
+                const library:ResourceItem[]=appMain.data.cfg.resourceLibraries;
+                const people:number=p.human?.groups.reduce((n:number,g:{population:number})=>n+g.population,0)??0;
+                const local=people>0;
+                const amount = quantityMain;
+                const single: LocalProductionMain | undefined = p.selectedResource;
+                const goods=new Map(library.map(g=>[g.id,g]));
+                if(panel.ids.length===1){
+                    const item=goods.get(panel.ids[0]);
+                    if(item){
+                        put('distribution', ...productionTipMain(item, single, amount));
+                        put('distribution', ['本区人口',local?amount(Math.round(people))+' 人':'无常住人口'],
+                            ['出产率 / 稀有度',item.yieldRate+'% / '+item.rarity+'%']);
+                        if(single?.reason)put('distribution',['未产出原因',single.reason]);
+                    }
+                } else {
+                    const values:string[]=[];
+                    const reading: LocalProductionMain[] = p.annualProduction ?? [];
+                    const outputs = new Map(reading.map(x=>[x.id,x.quantity]));
+                    for(const row of rows){
+                        const item=goods.get(row.id);
+                        if(!item)continue;
+                        const qty = outputs.get(row.id) ?? 0;
+                        values.push(item.label+' '+(qty>0?amount(qty)+' '+item.unit:'未产出'));
+                    }
+                    put('distribution', [panel.ids.length?panel.caption:'资源种类',caption],
+                        ['本区年产',local?'约 '+amount(Math.round(people))+' 人':'无常住人口']);
+                    for(let i=0;i<values.length;i+=2)put('distribution',[values[i],values[i+1]??'']);
+                }
+            } else if (panel.ids.length === 1) {
+                const value = rows.length ? (rows[0].value || '<0.1') : 0;
+                const percent = residents.has(panel.ids[0]);
+                const unit = percent ? '%' : ' / 100';
+                put('distribution', [panel.caption + ' · ' + (percent ? '人口占比' : panel.metric), String(value) + unit]);
+                if (p.contributions?.length)
+                    for (const part of p.contributions) put('distribution', [part.label + ' · 本物种贡献', part.output+'%']);
+            } else {
+                put('distribution', [panel.caption, caption]);
+                const values=rows.map(item=>item.label+' '+(item.value||'<0.1')+(residents.has(item.id)?'%':''));
+                for (let i=0;i<values.length;i+=2)put('distribution',[values[i],values[i+1]??'']);
+            }
+        }
+        if (p.resources?.rows.length) {
+            const items: ResourceItem[] = appMain.data.cfg.resourceLibraries;
+            const rows: (LocalProductionMain & { focused: boolean })[] = p.resources.rows;
+            put('resources', ['地区资源 · ' + p.resources.count + ' 种', '本区年产']);
+            for (const row of rows) {
+                const item = items.find(x => x.id === row.id);
+                if (!item) continue;
+                const yieldText = row.quantity ? quantityMain(row.quantity) + ' ' + item.unit : '未产出';
+                put('resources', [(row.focused ? '★ ' : '') + item.label, row.reason || yieldText]);
+            }
+        }
+        if (!p.land && !p.lake) {
             put('sst', ['海表气温', p.ts.toFixed(1) + ' °C']);
             if (p.snow >= 3)
                 put('seaice', ['海冰', p.snow === 4 ? '常年海冰' : '季节性海冰']);
-            return F;
         }
+        if (p.lake || !p.land) return F;
         put('koppen', ['气候', p.koppen < 255 ? d.koppenTypes[p.koppen][0] + ' ' + d.koppenTypes[p.koppen][1] : '—']);
         if (p.climateCell) {
             const c = p.climateCell;
@@ -345,7 +611,7 @@ interface Window {
             }
         }
         const { stemp, sprecip } = d.cfg.soloRolls || {};
-        const cell = p.climateCell, total = (a: any) => a.reduce((s: any,v: any) => s + v, 0);
+        const cell = p.climateCell, total = (a: readonly number[]) => a.reduce((s, v) => s + v, 0);
         if (stemp && cell) put('tann', ['本图四季均温', (total(cell.temperatures) / 4).toFixed(1) + ' °C']);
         if (sprecip && cell) put('pann', ['本图四季合计', Math.round(total(cell.rain)) + ' mm']);
         put('tann', [stemp ? '原世界年均气温' : '年均气温', p.tann.toFixed(1) + ' °C']);
@@ -360,12 +626,15 @@ interface Window {
         if (p.province >= 0) {
             const pv = d.provinces && d.provinces[p.province];
             if (pv) {
-                // 省名已带政体后缀（伯爵领、郡、总督区……），这里只标都城那一块与封臣
                 const ROYAL: any = { feudal: '王室直领', admin: '京畿', monarchy: '王畿', clan: '王族本支', city: '主城', republic: '首府', theo: '圣城直辖', rebel: '大本营', tribal: '酋长直辖', unspecified: '首府' };
-                const kw = pv.royal && ROYAL[pv.kind];
-                put('province', ['省份', nm('province', p.province, pv) + (kw ? ' · ' + kw : '')]);
-                if (pv.holder)
-                    put('province', [pv.kind === 'clan' ? '支系' : '封臣', pv.holder + '家']);
+                const role = pv.roleLabel || (pv.royal && ROYAL[pv.kind]) || '';
+                put('province', ['省份', nm('province', p.province, pv) + (role ? ' · ' + role : '')]);
+                if (pv.holderLabel)
+                    put('province', [pv.holderRole || (pv.kind === 'clan' ? '宗室封君' : '领主'), pv.holderLabel]);
+                else if (pv.holder)
+                    put('province', [pv.holderRole || (pv.kind === 'clan' ? '宗室封君' : '封臣'), pv.holder + '氏']);
+                else if (pv.holderRole && pv.tier === 'direct')
+                    put('province', ['管辖', pv.holderRole]);
             }
         }
         else if (p.country >= 0 && p.tribe >= 0 && d.tribes[p.tribe] && d.tribes[p.tribe].unit)
@@ -403,7 +672,7 @@ interface Window {
             put('religion', [d.cfg.soloRolls?.religion ? '本图主导宗教' : '宗教', RG.name + (TY[RG.type] ? ' · ' + TY[RG.type] : '') + (RG.parent >= 0 && d.mapTables.religions[RG.parent] ? '（' + d.mapTables.religions[RG.parent].name + (RG.kind === 'heresy' ? '的异端）' : '的一派）') : '')]);
             if (RG.libLabel) put('religion', ['宗教库', RG.libLabel]);
             if (RG.doctrines && G.HumanRules) {
-                const o = (id: any) => G.HumanRules.doctrineOption(RG.doctrines, id);
+                const o = (id: string) => G.HumanRules.doctrineOption(RG.doctrines, id);
                 put('religion', ['教义', [o('head') && o('head').label, o('structure') && o('structure').label, o('theocracy') && o('theocracy').label, o('appointment') && '任命权' + o('appointment').label].filter(Boolean).join(' · ') + (d.info.hasHistory ? '（历史地图的宗教图层可看宗座、教区与异端）' : '')]);
             }
         }
@@ -434,6 +703,8 @@ interface Window {
             const {identity, polity} = countryFacts(d, k);
             put('identity', ...identity);
             put('polity', ...polity);
+            if (k.minerals && appMain.topic() !== 'geology')
+                put('mineralTrade', ...G.GeoAtlas.mineralRows(k.minerals));
             if (k.community) {
                 const q=k.community;
                 put('polity',['国策',q.policy]);
@@ -444,11 +715,16 @@ interface Window {
                 if(q.victims || q.refugees || q.asylum) put('polity',['历年动荡','遇害 '+number(q.victims)+' · 逃离 '+number(q.refugees)+' · 接纳 '+number(q.asylum)]);
             }
             if (k.allies && k.allies.length)
-                put('polity', ['盟约', '与 ' + k.allies.map((i: any) => d.countries[i]?.name).filter(Boolean).join('、') + ' 结盟']);
+                put('polity', ['盟约', '与 ' + k.allies.map((i: number) => d.countries[i]?.name).filter(Boolean).join('、') + ' 结盟']);
             if (G.AdminSys)
                 put('admin', ['行政制度', G.AdminSys.NAME[G.AdminSys.mapClass(k)]]);
             if (k.gov)
                 put('admin', ['政府组织', k.gov]);
+            if(k.constitution){
+                put('admin',['国家制度',k.constitution.name]);
+                put('admin',['主流思潮',G.Institutions.leanings(k.constitution.ethics)]);
+                put('admin',['地方治理',k.constitution.clauses[3]]);
+            }
             if (k.ideas && k.ideas.length)
                 put('ideas', ['思潮', `已接纳 ${k.ideas.length} 条 · 最新：${k.ideas[k.ideas.length - 1]}${k.ideas.includes('远洋航海') ? ' · 可远洋殖民' : ''}`], ['军事 / 治理', `${'●'.repeat(Math.round(k.mil * 2))}${'○'.repeat(Math.max(0, 7 - Math.round(k.mil * 2)))} / ${'●'.repeat(Math.round(k.adm * 2))}${'○'.repeat(Math.max(0, 6 - Math.round(k.adm * 2)))}`]);
             if (k.ruler && !k.rulerUnresolved)
@@ -467,6 +743,7 @@ interface Window {
         const t = tipTopic(), on = tipFields(), custom = Array.isArray(tipCustom[t]);
         const groups = [];
         for (const [k, n, g] of tipList()) {
+            if ((t === 'species' && k === 'speciesMix') || (k === 'distribution' && t !== 'species' && t !== 'resources')) continue;
             let gr: any = groups.find((x: any) => x[0] === g);
             if (!gr)
                 groups.push(gr = [g, []]);
@@ -523,7 +800,7 @@ interface Window {
     document.addEventListener('pointerdown', (e: any) => { const box = mainDollar('tipPanel'); if (box && !box.hidden && !e.target.closest('#tipPanel') && !e.target.closest('[data-tool=hover]') && !e.target.closest('#map'))
         openTipPanel(false); });
     appMain.renderTipPanel = renderTipPanel;
-    let hoverBusy: any = false, hoverNext: any = null;
+    let hoverBusy = false, hoverNext: any = null;
     appMain.onHover = (e: any) => {
         if (!e || map.detail.entry || (!appMain.hover && !e.force) || !appMain.data || appMain.tool) {
             hoverNext = appMain._lastHover = null;
@@ -543,12 +820,20 @@ interface Window {
         hoverNext = null;
         if (!e)
             return;
+        if(G.DeepMap.layer){
+            const info=G.DeepMap.probe(e.offsetX,e.offsetY,tipFields());
+            if(info)renderTip(info.title,info.sub,info.rows,e);
+            else mainDollar('tip').hidden=true;
+            return;
+        }
         hoverBusy = true;
         const data = appMain.data;
         let gx: any, gy: any, m: any;
         try {
-            [gx, gy] = map.toGrid(e.offsetX, e.offsetY);
-            m = await call('probe', { gx, gy, season: appMain.season, topic: appMain.topic(), wantBasin: tipFields().has('basin'), terrainKey: G.Studio?.terrainPreview?.key });
+            const hit = map.distributionHits?.find((h: {x:number;y:number}) => Math.hypot(h.x-e.offsetX,h.y-e.offsetY) < 12);
+            [gx, gy] = hit ? [hit.zone.x, hit.zone.y] : map.toGrid(e.offsetX, e.offsetY);
+            m = await call('probe', { gx, gy, season: appMain.season, topic: appMain.topic(), ...appMain.geoView(), wantBasin: tipFields().has('basin'), wantResources: tipFields().has('resources'), focusResource: G.ResourceLib.focus(), terrainKey: G.Studio?.terrainPreview?.key });
+            if (hit && m?.data && !m.data.balance) m.data.peak = hit.zone;
         } catch (error: any) {
             if (appMain._lastHover === e) mainDollar('tip').hidden = true;
             if (hoverNext) queueMicrotask(doHover);
@@ -574,10 +859,10 @@ interface Window {
             doHover();
     }
     const TOUCH = matchMedia('(hover: none)').matches || matchMedia('(pointer: coarse)').matches;
-    function showTip(p: any, e: any) {
+    function showTip(p: any, e: {offsetX:number; offsetY:number}) {
         const d = appMain.data, tip = mainDollar('tip');
         const isPoiTopic = appMain.tab === 'human' && (appMain.topic() === 'poi' || appMain.topic() === 'heritage');
-        const entryHint=map.detail.supported ? '单击居中放大 · 滚轮按画面中心缩放' : '';
+        const entryHint=map.detail.supported ? (map.terrain3d?.active ? '单击居中放大 · 滚轮缩放三维地图' : '单击居中放大 · 滚轮按画面中心缩放') : '';
         if (!histTip() && d) {
             const wHit = map.wonderAt(e.offsetX, e.offsetY);
             if (wHit) {
@@ -648,13 +933,16 @@ interface Window {
             }
         }
         const ll = `${Math.abs(p.lat).toFixed(1)}°${p.lat >= 0 ? 'N' : 'S'} · ${Math.abs(p.lon).toFixed(1)}°${p.lon >= 0 ? 'E' : 'W'}`;
-        const on = tipFields(), F: any = tipRows(p, d), rows = [];
+        const on = tipFields(), F = tipRows(p, d), rows = [];
         if (!histTip())
             for (const key of new Set([...(TIP_DEFAULT[tipTopic()] || []), ...TIP_FIELDS.map((f: any) => f[0])]))
                 if (on.has(key) && F[key])
                     rows.push(...F[key]); // 本专题的主项排在前面
+        if (p.peak?.deposit) {
+            if (p.peak.name) rows.unshift(['大矿带', p.peak.name]);
+        } else if (p.peak) rows.unshift(p.peak.c < 0 ? ['农业', p.harvest?.gain > 0 ? '工程与奇观增产区' : p.peak.name] : [p.peak.name + '富集区', '产能 ' + p.peak.value + '%']);
         let title: any;
-        if (appMain.tab === 'plates')
+        if (appMain.topic() === 'plates')
             title = d.plates[p.plate] ? d.plates[p.plate].name : '未设定板块构造';
         else if (!p.land)
             title = p.lake ? '湖泊' : '海洋';
@@ -662,14 +950,13 @@ interface Window {
             const k = p.country >= 0 ? d.countries[p.country] : null;
             title = p.lake ? '湖泊' : k ? k.name : p.pop > 0 ? (p.tribe >= 0 && d.tribes[p.tribe] ? d.tribes[p.tribe].name : '未归国家的居民区') : '无人荒野';
         }
-        let sub: any = on.has('coord') ? ll : '';
+        let sub = on.has('coord') ? ll : '';
         if (!histTip() && p.magic && ['terrain','compo','magic'].includes(appMain.topic())) {
             if (p.magic.root>12) rows.unshift(['地貌','望海母树 · 板根']);
             if (p.magic.canopy>6) rows.unshift(['树冠','望海母树 · 林冠相对高度 '+p.magic.canopy+'%']);
         }
         if (!histTip() && p.magic?.zone && p.magic.strength >= 24 && ['terrain','compo','magic'].includes(appMain.topic())) {
-            const proto = ['','maelstrom','ember','frost','crystal','grove','rift','miasma','null'][p.magic.zone];
-            const site = G.DataNaturals.BY_ID['magic-' + proto];
+            const site = G.DataNaturals.BY_ID[G.DataNaturals.realmIds[p.magic.zone]];
             rows.unshift(['地貌',site.name + (p.magic.strength < 96 ? ' · 边缘' : '')]);
         }
         if (!histTip() && appMain.topic() === 'magic' && p.magic) {
@@ -699,11 +986,11 @@ interface Window {
             rows.splice(0, rows.length, ...info.rows);
         }
         else {
-            const cityHit = historical ? G.Timeline.dots().find((dot: any) => Math.hypot(dot.x - e.offsetX, dot.y - e.offsetY) < dot.r + 4)?.i : (() => { const id = map.cityAt(e.offsetX, e.offsetY); return id ? +id.split(':')[1] : undefined; })();
+            const cityHit = historical ? G.Timeline.dots().find((dot: { x: number; y: number; r: number }) => Math.hypot(dot.x - e.offsetX, dot.y - e.offsetY) < dot.r + 4)?.i : (() => { const id = map.cityAt(e.offsetX, e.offsetY); return id ? +id.split(':')[1] : undefined; })();
             if (cityHit !== undefined) {
                 if(!historical && entryHint) {
                     title=appMain.nameOf('city:'+cityHit,d.cities[cityHit].name);
-                    sub=[sub,entryHint].filter(Boolean).join(' · ');
+                    sub=[sub, map.terrain3d?.active ? '单击进入城市实景' : entryHint].filter(Boolean).join(' · ');
                 }
                 const cityMagic = !historical && d.cities[cityHit]?.magicCity;
                 if (cityMagic) rows.unshift([cityMagic.kind, cityMagic.wind + (cityMagic.legendary ? ' · 传说方位' : '')]);
@@ -716,7 +1003,22 @@ interface Window {
                     rows.push(['旧关沿革', `${appMain.nameOf('fort:' + old.id, old.name)} · ${G.HistoryDate.label(old.year)}建造，${G.HistoryDate.label(st.since)}并入已有聚落`]);
             }
         }
-        tip.innerHTML = `<h4>${escMain(title)}</h4>${sub ? `<div class="sub">${sub}</div>` : ''}${rows.length ? `<dl>${rows.map(([a, b]: any) => `<dt>${escMain(a)}</dt><dd>${escMain(b)}</dd>`).join('')}</dl>` : ''}`;
+        if (!historical && appMain.topic()==='trade' && tradeDisplayMain) {
+            const panel = tradeDisplayMain.panel, id = d.countries[p.country]?.fromHistory;
+            const country = TradeView.hit(map.tradeHits||[],e.offsetX,e.offsetY) ?? panel.countries.find(c=>c.id===id);
+            const info = TradeView.tip(panel,country);
+            if (!country && d.countries[p.country]) {
+                info.title = d.countries[p.country].name;
+                info.rows.push(['跨国贸易','当前筛选下无成交']);
+            }
+            title=info.title;
+            rows.splice(0,rows.length,...info.rows);
+        }
+        renderTip(title,sub,rows,e);
+    }
+    function renderTip(title:string,sub:string,rows:string[][],e:{offsetX:number;offsetY:number}){
+        const tip=mainDollar('tip');
+        tip.innerHTML = `<h4>${escMain(title)}</h4>${sub ? `<div class="sub">${escMain(sub)}</div>` : ''}${rows.length ? `<dl>${rows.map(([a, b]) => `<dt>${escMain(a)}</dt><dd>${escMain(b)}</dd>`).join('')}</dl>` : ''}`;
         placeTip(tip, e);
     }
     function placeTip(tip: any, e: any) {
@@ -727,7 +1029,7 @@ interface Window {
             return;
         } // 手机：固定为底部信息卡（见样式）
         const r = mainDollar('stage').getBoundingClientRect();
-        let x: any = e.offsetX + r.left + 16, y: any = e.offsetY + r.top + 16;
+        let x: number = e.offsetX + r.left + 16, y: number = e.offsetY + r.top + 16;
         const tw = tip.offsetWidth, th = tip.offsetHeight;
         if (x + tw > innerWidth - 8)
             x = e.offsetX + r.left - tw - 16;
@@ -770,8 +1072,13 @@ interface Window {
     const VER = G.Config.VERSION, APP_VER = G.Config.APP_VERSION;
     const RESTORE_NOTE = '文件包含生成设定、地图资源、人物与标记。手绘或编辑过的地形随创作底稿保存，打开时按世界设定还原。';
     const loadSaved = () => G.WorldStore.list();
-    const storeSaved = (list: any) => G.WorldStore.save(list).then(() => true).catch((error: any) => { toastMain('世界保存失败：' + error.message + '，请导出世界文件', 9000); return false; });
-    const currentRecord = (w: any) => w?.engineVersion === VER && w.rulesVersion === G.HumanRules.VERSION;
+    let activeSaveSource: WorldStoreRecord | undefined;
+    const storeSaved = (list: WorldStoreRecord[], lockHeld = false, source?: WorldStoreRecord) =>
+        G.WorldStore.save(list, { lockHeld, source }).then(() => true).catch((error: unknown) => {
+            toastMain('世界保存失败：' + (error instanceof Error ? error.message : String(error)), 9000);
+            return false;
+        });
+    const currentRecord = (w: WorldStoreRecord | undefined) => !!w && w.engineVersion === VER && w.rulesVersion === G.HumanRules.VERSION;
     function recordOf(key: any, records: any = loadSaved()) {
         return records.find((w: any) => w.key === key && currentRecord(w));
     }
@@ -779,16 +1086,16 @@ interface Window {
         throw new Error('该世界使用旧版或未知规则，请用原版本打开；原记录已保留'); };
     const stateOf = (w: {builtin?: boolean; updated?: number; key: string; state: { seed: number; codeMount?: unknown }}) => {
         requireCurrent(w);
-        const st = w.builtin && !w.updated && w.state.codeMount === undefined ? G.BuiltinEarth.state(w.state.seed) : G.Config.validateState(JSON.parse(JSON.stringify(w.state)));
+        const st = w.builtin && !w.updated && w.state.codeMount === undefined ? structuredClone(w.state) : G.Config.validateState(JSON.parse(JSON.stringify(w.state)), 'snapshot');
         if (w.key !== G.Config.encode(st) || !!w.builtin !== G.Config.isPersonalEarthSlot(st)) throw Error('世界记录与本机存档键不符');
         return st;
     };
-    const freshRules = (st: any) => { delete st.humanEdit; if (st.creation && !st.terrainInput)
+    const freshRules = (st: any) => { delete st.humanEdit; if (st.creation && (!st.terrainInput || st.creation.overlayTerrain))
         delete st.creation; if (!st.creation)
-        delete st.rivers; st.tv = G.Config.TERRAIN_V; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; return st; }; // 新推演的世界用最新地形、土壤与气候规则；手绘河流只跟着编辑过的地形走
+        delete st.rivers; st.tv = G.Config.TERRAIN_V; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; st.gv = G.Config.GEO_V; return st; }; // 新推演的世界用最新地形、土壤与气候规则；手绘河流只跟着编辑过的地形走
     // 创建向导从当前世界的设置起步：编辑器做出来的世界（带创作底稿与它的地形图）不把底稿和编辑地形带进新世界，新世界照常按设置推演
     const wizardState = () => { if (!appMain.state || appMain.isBuiltinEarth())
-        return G.Config.defaults(); const st = JSON.parse(JSON.stringify(appMain.state)); delete st.humanEdit; delete st.rivers; delete st.slibs; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; if (st.creation) {
+        return G.Config.defaults(); const st = JSON.parse(JSON.stringify(appMain.state)); delete st.humanEdit; delete st.rivers; delete st.slibs; delete st.resourceLib; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; st.gv = G.Config.GEO_V; if (st.creation) {
         delete st.creation;
         delete st.terrainInput;
     } return st; };
@@ -813,7 +1120,8 @@ interface Window {
             copy.codeMount = binding;
             copy.libs = G.Home.snapshot();
             copy.rlibs = G.RelLib.snapshot();
-            copy.slibs = G.SpeciesLib.snapshot();
+            copy.slibs = G.SpeciesLib.snapshot(!!copy.magic);
+            copy.resourceLib = G.ResourceLib.snapshot();
             const prior = recordOf(G.Config.encode(copy));
             if (prior) {
                 if (parent.confirm('该种子和组合已有地球副本。确定打开已有记录，取消后可选择换种子。')) {
@@ -829,6 +1137,13 @@ interface Window {
         }
         const edited = state.humanEdit || state.creation;
         if (edited) edited.partial = true;
+        // 个人内置地球重演（换种子或应用新设置）时刷新当前最新资料库快照，避免沿用旧版存档里冻结的过时物种/资源定义。
+        if (record.builtin) {
+            if (G.Home?.snapshot) state.libs = G.Home.snapshot();
+            if (G.RelLib?.snapshot) state.rlibs = G.RelLib.snapshot();
+            if (G.SpeciesLib?.snapshot) state.slibs = G.SpeciesLib.snapshot(!!state.magic);
+            if (G.ResourceLib?.snapshot) state.resourceLib = G.ResourceLib.snapshot();
+        }
         delete state.rolls;
         delete state.soloRolls;
         generate(state, null, undefined, { reroll: {
@@ -881,6 +1196,10 @@ interface Window {
             if (G.WorldRepository?.assertWritable) await G.WorldRepository.assertWritable();
             return run();
         };
+        if (G.WorldStore?.withWorldLock) {
+            if (!navigator.locks) return G.WorldRepository.withStorageLease(() => G.WorldStore.withWorldLock(guarded));
+            return G.WorldStore.withWorldLock(guarded);
+        }
         if (!navigator.locks) return G.WorldRepository.withStorageLease(guarded);
         return navigator.locks.request('planet-storage', {mode:'shared'}, () =>
             navigator.locks.request('planet-world-save', guarded));
@@ -911,6 +1230,18 @@ interface Window {
             // 只有解码可丢弃。发布开始后须等线程和存储都返回，避免界面与线程指向不同世界。
             await Promise.all([start(),saved]);
             if (error) throw error;
+            // 两种导入都要等世界记录和布局提交成功。导入的成品不能冒充应用编辑前的快照。
+            const st: SnapshotStateMain = appMain.state;
+            if (st && !st.creation && !st.humanEdit) {
+                try {
+                    const snapshotSignature = snapshotSignatureFor(st, genCfg);
+                    const earthSignature = earthSignatureFor(st, genCfg, appMain.earthGeography?.identity);
+                    if (snapshotSignature || earthSignature)
+                        postMain({ type: 'cacheImportedWorld', worldGen: appMain._worldGen, snapshotSignature, earthSignature });
+                } catch (reason) {
+                    console.warn('世界已导入，未能启动快照缓存', reason);
+                }
+            }
         } finally {
             settleWorldImport(record);
         }
@@ -933,26 +1264,28 @@ interface Window {
         if (importedRecord && importingWorld?.record !== importedRecord) throw Error('导入保存请求已过期');
         if (importingWorld && importingWorld.record !== importedRecord) throw Error('正在提交导入记录，请稍后再保存');
         const state = appMain.state;
-        const persist = () => {
+        const persist = (lockHeld = false) => {
             if (state !== appMain.state) throw Error('保存时世界已切换');
-            return persistWorld(silent, replacesKey, earthArchive, importedRecord);
+            return persistWorld(silent, replacesKey, earthArchive, importedRecord, lockHeld);
         };
         if (!importingWorld) {
             const save = () => withWorldLocks(async () => {
                 if (state) await recoverWorld(G.Config.encode(state));
-                return persist();
+                return persist(true);
             });
             const result = navigator.locks ? save() : pendingSave.then(save);
             if (!navigator.locks) pendingSave = result.then(()=>{},()=>{});
             return result.catch((error:unknown) => {
-                appMain._lastSaveSucceeded = false;
-                worldNotice('世界保存失败，请重试。' + String(error));
+                if (state === appMain.state) {
+                    appMain._lastSaveSucceeded = false;
+                    worldNotice('世界保存失败，请重试。' + String(error));
+                }
                 return undefined;
             });
         }
         try {
             importStatus('正在保存世界和恢复布局');
-            const rec = await persist();
+            const rec = await persist(true);
             if (!rec) throw Error('导入的世界尚未成功保存，请保留原文件');
             if (typeof rec['importId'] === 'string') {
                 await G.WorldRepository.resumePackImports(rec['importId'],rec['key']);
@@ -968,7 +1301,28 @@ interface Window {
         }
     }
 
-    async function persistWorld(silent: boolean, replacesKey?: string, earthArchive?: Blob, importedRecord?: Record<string, unknown>) {
+    function buildMemoryWorldRecord(): Record<string, unknown> | null {
+        if (!appMain.data || !appMain.state)
+            return null;
+        const key = G.Config.encode(appMain.state), list = loadSaved(), s = appMain.data.stats;
+        const existing = recordOf(key, list);
+        const rec: Record<string, unknown> = {
+            key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state,
+            names: appMain.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers,
+            customLabels: appMain.customLabels || [],
+            evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence,
+            people: appMain.people,
+            name: appMain.names.world || existing?.name || s.worldName + '星',
+            created: existing?.created || Date.now(), updated: Date.now(),
+            thumb: existing?.thumb || '', thumbV: existing?.thumbV,
+            summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPopMain(s.population)}人 · ${appMain.data.W}×${appMain.data.H}`,
+            ms: appMain.data.info.ms, ver: VER
+        };
+        if (G.Config.isPersonalEarthSlot(appMain.state)) rec['builtin'] = true;
+        return rec;
+    }
+
+    async function persistWorld(silent: boolean, replacesKey?: string, earthArchive?: Blob, importedRecord?: Record<string, unknown>, lockHeld = false) {
         if (!appMain.data || !appMain.state)
             return;
         const key = G.Config.encode(appMain.state), list = loadSaved(), s = appMain.data.stats;
@@ -979,9 +1333,10 @@ interface Window {
             summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPopMain(s.population)}人 · ${appMain.data.W}×${appMain.data.H}`, ms: appMain.data.info.ms, ver: VER };
         if (G.Config.isPersonalEarthSlot(appMain.state)) rec['builtin'] = true;
         if (importedRecord?.['importId']) rec['importId'] = importedRecord['importId'];
-        const next = [rec, ...list.filter((w: { key?: string; engineVersion?: string; rulesVersion?: string | number }) => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
-        const saved = rec['builtin'] ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: Error) => { toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next);
+        const next = [rec, ...list.filter((w: WorldStoreRecord) => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
+        const saved = rec['builtin'] ? await G.WorldStore.saveEarth(rec, earthArchive, lockHeld ? { lockHeld: true } : undefined).catch((error: Error) => { toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next, lockHeld, importedRecord ? undefined : activeSaveSource);
         appMain._lastSaveSucceeded = saved;
+        if (saved) activeSaveSource = recordOf(key);
         if (!saved && importedRecord) throw Error('导入的世界尚未成功保存，请保留原文件');
         if (saved && G.WorldRepository) {
             try {
@@ -1067,9 +1422,10 @@ interface Window {
     }
     const secs = (ms: number): number => Math.max(1, Math.round(ms / 1000));
     // mode：undefined = 有关联文件就直接更新，否则选位置；'saveAs' = 总是重新选位置
-    async function exportWorld(rec: any, mode?: any, extra?: any) {
-        let data: any;
+    async function exportWorld(rec: any, mode?: 'saveAs', extra?: Record<string, unknown>) {
+        let data: Awaited<ReturnType<typeof worldFile>>;
         try {
+            if (rec.builtin && !rec.updated) rec = await G.WorldStore.previousEarth() ?? rec;
             data = await worldFile(rec, extra);
         }
         catch (e: any) {
@@ -1078,9 +1434,11 @@ interface Window {
         }
         const { blob, markers, names } = data;
         const what = ['生成设置与种子', rec.state?.terrainInput ? '原始地图' : '', rec.people?.length ? `${rec.people.length} 位人物` : '', Object.keys(names).length ? '改名' : '', markers.length ? `${markers.length} 个标记` : ''].filter(Boolean).join('、');
-        const tail = (rec.state?.earthReference ? '已包含实测底图。' : '') + (!currentRecord(rec) ? '旧版存档备份，请使用原版本打开。' :
+        // 重演前后的个人地球可能共用同一版本键，导出的原档不能成为活动世界的保存位置。
+        const backup = !currentRecord(rec) || (rec.builtin && G.BuiltinEarth.needsSurvey(rec));
+        const tail = (rec.state?.earthReference ? '已包含实测底图。' : '') + (backup ? '旧版存档备份，请使用原版本打开。' :
             rec.state?.codeMount ? '需另行备份相同版本的代码组合，存档未包含代码包。' : '记录了' + what + '，打开时需重新推演。');
-        const linked = mode === 'saveAs' || !currentRecord(rec) ? null : await files.get(rec);
+        const linked = mode === 'saveAs' || backup ? null : await files.get(rec);
         if (linked) {
             try {
                 await writeHandle(linked, blob);
@@ -1094,14 +1452,17 @@ interface Window {
                 toastMain('原位置写不进去（' + (e.message || e.name) + '），请重新选择保存位置');
             }
         }
-        const safeName = safeWorldFileName(rec.name);
+        const safeName = safeWorldFileName(rec.name) + (backup ? '-原档' : '');
         if (canPick() && typeof window.showSaveFilePicker === 'function') {
             try {
                 const h = await window.showSaveFilePicker({ suggestedName: `${safeName}.planet.zip`, types: FILE_TYPES, id: 'planet-world' });
                 await writeHandle(h, blob);
-                await files.set(rec, h);
-                renderFileInfo();
-                toastMain(`已保存到你选的位置「${h.name}」（${APP_VER}）：${tail}之后“保存到世界文件”会直接更新这个文件。`, 7000);
+                if (!backup) {
+                    await files.set(rec, h);
+                    renderFileInfo();
+                }
+                const note = backup ? '' : '之后“保存到世界文件”会直接更新这个文件。';
+                toastMain(`已保存到你选的位置「${h.name}」（${APP_VER}）：${tail}${note}`, 7000);
                 return true;
             }
             catch (e: any) {
@@ -1232,11 +1593,6 @@ interface Window {
         }
         return out;
     }
-    function snapshotSignatureFor(st: Record<string, unknown>, cfg: Record<string, unknown>): string | undefined {
-        if (st['earthReference'] || st['creation'] || st['humanEdit'] || st['terrainInput']) return undefined;
-        return [G.Config.encode(st), VER, G.HumanRules.VERSION].join('\0') + '|'
-            + [cfg['terrainV'], cfg['soilV'], cfg['climateV'], cfg['histV'], JSON.stringify(cfg['rolls'] || {})].join('|');
-    }
     function countEvidenceItems(ev: unknown): number {
         if (!ev || typeof ev !== 'object') return 0;
         const doc = ev as Record<string, unknown>;
@@ -1342,7 +1698,7 @@ interface Window {
         const savedRec = await saveWorld(true) as Record<string, unknown> | undefined;
         const st = JSON.parse(JSON.stringify(appMain.state)) as Record<string, unknown>;
         const key = String(G.Config.encode(st));
-        const cfg = G.Config.toCfg(st) as Record<string, unknown>;
+        const cfg: SnapshotConfigMain = G.Config.toCfg(st);
         const signature = snapshotSignatureFor(st, cfg) ?? [key, VER, G.HumanRules.VERSION].join('\0');
         const evidence = G.Evidence ? G.Evidence.snapshot() : (savedRec?.['evidence'] ?? null);
         const markers = G.Evidence ? G.Evidence.markers() : (tools.markers || []);
@@ -1421,8 +1777,12 @@ interface Window {
     // 各处显示“已关联的世界文件”
     async function fileInfo(key: unknown): Promise<string> { const h = await files.get(key); return h ? h.name : ''; }
     function renderFileInfo() {
-        document.querySelectorAll('[data-fileinfo]').forEach(async (el: any) => { const n = await fileInfo(el.dataset.filever || el.dataset.fileinfo); el.hidden = !n; if (n)
-            el.querySelector('b')!.textContent = n; });
+        document.querySelectorAll<HTMLElement>('[data-fileinfo]').forEach(async el => {
+            const version = el.dataset['filever'];
+            const n = await fileInfo(version ? decodeURIComponent(version) : el.dataset['fileinfo']);
+            el.hidden = !n;
+            if (n) el.querySelector('b')!.textContent = n;
+        });
         const cur = appMain.state ? G.Config.encode(appMain.state) : null, mi = mainDollar('menuFile');
         if (mi) {
             if (!cur)
@@ -1452,15 +1812,18 @@ interface Window {
         return G.Life.validateRecord({ ...person, worldKey: key, request: person.request ? { ...person.request, worldKey: key } : person.request }, key);
     }
     async function importWorldPack(fileObj: File, preview: string): Promise<void> {
-        if (pendingGeneration) {
-            toastMain('当前世界仍在推演，请等待完成');
-            return;
+        if (pendingGeneration || committingWorld) {
+            throw new Error('当前世界仍在推演或保存，请等待完成');
         }
         let stagedToken = 0, layoutsStaged = false;
-        const importJob: { state: Record<string, unknown> | null; cfg: unknown; earthGeography: unknown; opts: unknown } = {
-            state: { worldName: fileObj.name || '世界数据包' }, cfg: null, earthGeography: null, opts: null,
+        const importJob: { state: Record<string, unknown> | null; cfg: unknown; earthGeography: unknown; opts: { importedRecord: unknown } } = {
+            state: { worldName: fileObj.name || '世界数据包' }, cfg: null, earthGeography: null, opts: { importedRecord: true },
         };
         try {
+            appMain.leaveGlobe?.();
+            map.detail?.menu?.(false);
+            map.detail?.exit?.();
+            map.terrain3d?.stop?.();
             G.Timeline?.cancelLoading?.();
             if (G.Evidence && typeof G.Evidence.flush === 'function') G.Evidence.flush();
             if (G.City) G.City.close();
@@ -1523,7 +1886,7 @@ interface Window {
             }
             await Promise.all([G.Home.loadBuiltin(), G.RelLib.load()]);
             const st = decoded.state;
-            G.Config.validateState(st);
+            G.Config.validateState(st, 'snapshot');
             if (preview !== await importIdentity(st)) throw Error('世界代码组合与预判不符');
             const key = String(G.Config.encode(st));
             const earthReference = st['earthReference'] ? await G.BuiltinEarth.load() : undefined;
@@ -1531,7 +1894,7 @@ interface Window {
                 throw Error('旧数据包未记录地球底图标识。请在原版本导出普通地球存档，使用相同底图导入。');
             if (st['earthReference'] && earthReference.identity !== decoded.record?.earthIdentity)
                 throw Error('本机底图与完整包不符，导入不能替换默认底图');
-            const cfg = G.Config.toCfg(st) as Record<string, unknown>;
+            const cfg: SnapshotConfigMain = G.Config.toCfg(st);
             const snapshotSignature = snapshotSignatureFor(st, cfg);
             const expectedSignature = snapshotSignature ?? [key, VER, G.HumanRules.VERSION].join('\0');
             if (st['codeMount'] && (!decoded.record?.worldKey || !decoded.manifest.signature)) throw Error('代码世界缺少记录键或签名');
@@ -1604,8 +1967,13 @@ interface Window {
                 genCfg = cfg;
                 map.cancelTiles();
 
-                const editRef = (st['humanEdit'] as { partial?: boolean } | undefined)?.partial ? st['humanEdit'] : undefined;
-                const earthCacheKey = st['earthReference'] ? G.Config.encode({ ...st, earthReference: false, soloRolls: {}, humanEdit: editRef }) : undefined;
+                const edit = st['humanEdit'] as { partial?: boolean; pack: { hash: string } } | undefined;
+                const editRef = edit?.partial ? edit : undefined;
+                const draft = editRef ?? (st['creation'] as { pack: { hash: string } } | undefined);
+                if (draft) {
+                    const doc = await G.Studio.docFromAsset(draft.pack);
+                    if (doc.geoEditMeta) cfg.geoEditRev = doc.geoEditMeta.rev;
+                }
                 if (pendingGeneration !== importJob) throw Error('当前导入任务已取消');
                 onProgress({ stage: '数据包 · 免推演装载世界', f: 0.9 });
                 const tokenToCommit = stagedToken;
@@ -1613,10 +1981,7 @@ interface Window {
                     token: tokenToCommit, importTask: importSequence,
                     cfg,
                     earthReference,
-                    earthCacheKey,
-                    snapshotSignature,
                 }));
-                postMain({type:'confirmWorldPack',token:tokenToCommit});
                 stagedToken = 0;
             }));
         } catch (err: unknown) {
@@ -1646,7 +2011,12 @@ interface Window {
         }
     }
     async function importWorld(fileObj: File, handle?: unknown) {
-        if (pendingGeneration || importReading || importingWorld) return toastMain('当前世界仍在处理，请等待完成');
+        if (pendingGeneration || committingWorld || importReading || importingWorld) {
+            const busyMsg = '当前世界仍在处理，请等待完成';
+            importStatus('', busyMsg);
+            toastMain(busyMsg);
+            return;
+        }
         importReading = true;
         importSequence++;
         let failure = '';
@@ -1678,7 +2048,7 @@ interface Window {
                 const f = await G.WorldPackage.decode(fileObj, { engineVersion: VER, rulesVersion: G.HumanRules.VERSION,
                     validateState: async (st: Record<string, unknown>) => {
                         if (!st['libs'] || !st['rlibs'] || !st['slibs']) throw Error('旧存档缺少完整资料库，不能用当前资料库替代，请用原版本重新导出');
-                        G.Config.validateState(st);
+                        G.Config.validateState(st, 'snapshot');
                         await recoverWorld(G.Config.encode(st));
                         if (preview !== await importIdentity(st)) throw Error('存档组合与预判不一致');
                     }, validatePeople: (people: {worldKey?: string}[], state: Record<string, unknown>, upgradedFrom: string | null) => {
@@ -1703,9 +2073,11 @@ interface Window {
                     validateEarth: async (earth: {identity?:string}) => {
                         if (!earth.identity || earth.identity !== (await G.BuiltinEarth.load()).identity) throw Error('实测底图不一致，已保留个人地球');
                     } });
-                if (pendingGeneration) return toastMain('当前世界仍在推演，请等待完成');
+                if (pendingGeneration || committingWorld) throw new Error('当前世界仍在推演，请等待完成');
                 if (f.earthReference) {
-                    const earth = recordOf(G.BuiltinEarth.record.key);
+                    const earth = recordOf(G.BuiltinEarth.record.key)
+                        || (await G.WorldStore.get?.(G.BuiltinEarth.record.key))
+                        || { ...G.BuiltinEarth.record };
                     await recoverWorld(earth.key);
                     delete earth.importId;
                     mainDollar('savedPanel').hidden = true;
@@ -1716,7 +2088,7 @@ interface Window {
                     return;
                 }
                 const st = f.state, key = G.Config.encode(st), name = f.name || '导入的世界';
-                const terrainRaster = st.terrainInput && !st.creation ? await G.MapImport.prepare(st.terrainInput) : undefined;
+                const terrainRaster = st.terrainInput && (!st.creation || st.creation.overlayTerrain) ? await G.MapImport.prepare(st.terrainInput) : undefined;
                 if (G.Evidence && f.evidencePhotos && typeof f.evidencePhotos === 'object' && !Array.isArray(f.evidencePhotos)) {
                     await G.WorldRepository.assertWritable();
                     await G.Evidence.importPhotos(f.evidencePhotos, f.evidence);
@@ -1832,14 +2204,13 @@ interface Window {
             ? `（发现 ${lastOrphanReportMain.totalCount} 项 · 约 ${formatOrphanBytesMain(lastOrphanReportMain.totalBytes)}）`
             : '';
         mainDollar('savedBody').innerHTML = (list.length ? list.map((w: any, i: any) => `<div class="saved-item"><img src="${escMain(w.builtin || /^data:image\/(jpeg|png);base64,/.test(w.thumb || '') ? w.thumb : '')}" alt=""><div><b>${escMain(w.name)}</b><small>${escMain(w.summary || '')}<br>种子 ${w.state.seed}${w.builtin ? (w.updated ? ' · 本机个人地球' : ' · 待推演') : ' · 保存于 ' + new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}</small>
-      <small class="file-info" data-fileinfo="${escMain(w.key)}" data-filever="${escMain(fileHandleKey(w))}" hidden>世界文件：<b></b></small>
+      <small class="file-info" data-fileinfo="${escMain(w.key)}" data-filever="${escMain(encodeURIComponent(fileHandleKey(w)))}" hidden>世界文件：<b></b></small>
       <div class="row"><button class="chip primary" data-open="${i}">打开</button>${w.builtin ? `<button class="chip" data-export="${i}">导出地球存档</button>` : `<button class="chip" data-rename="${i}">改名</button><button class="chip" data-export="${i}">保存到文件</button><button class="chip" data-saveas="${i}">另存为…</button><button class="chip" data-delete="${i}">删除</button>`}</div></div></div>`).join('')
             : '<p class="saved-empty">还没有保存的世界。每次推演完成都会自动保存在这个浏览器里；也可以从菜单导入之前导出的世界文件。</p>')
             + '<p class="saved-note">世界文件包含生成设置、原始地图、人物、改名与标记；打开时按当前规则重新推演世界。保存到文件时可以自选位置。换端口或换浏览器看不到旧世界时，请先回到旧端口导出 .planet.zip 再导入。</p>'
             + `<div class="row" style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button class="btn ghost" id="savedImport">导入世界文件…</button><button class="btn ghost" id="savedCleanOrphans" type="button">清理无引用数据${orphanNote}</button></div>`;
         renderFileInfo();
     }
-    function openSaved() { G.Home.show(); }
     async function deleteWorldRecord(w: {key:string; builtin?:boolean; engineVersion?:string; rulesVersion?:string}) {
         try {
             return await withWorldLocks(async () => {
@@ -1847,7 +2218,7 @@ interface Window {
                 await recoverWorld(w.key);
                 const all = loadSaved();
                 const nextList = all.filter((x: {key:string; engineVersion?:string; rulesVersion?:string}) => !(x.key === w.key && x.engineVersion === w.engineVersion && (w.rulesVersion === undefined || x.rulesVersion === w.rulesVersion)));
-                const ok = await storeSaved(nextList);
+                const ok = await storeSaved(nextList, true);
                 if (!ok) return false;
                 await files.del(w, nextList.some((x: {key:string; engineVersion?:string; rulesVersion?:string}) => x.key === w.key));
                 if (G.WorldRepository) {
@@ -1857,9 +2228,40 @@ interface Window {
                         await G.WorldRepository.executeDeletion(plan);
                     } catch (e) { console.warn('世界关联数据清理不完整，已记录待续跑：', e); }
                 }
+                // R3-01: 若删除的是当前正在展示的世界，立即清理内存态并切回首页，防止后续随手编辑复活资产已被销毁的僵尸档。
+                const viewingCurrent = appMain.state && !G.Config.isPersonalEarthSlot(appMain.state) && G.Config.encode(appMain.state) === w.key
+                    && !recordOf(w.key, nextList);
+                if (viewingCurrent) {
+                    try {
+                        if (nameEditor) {
+                            if (typeof nameEditor._cancelRename === 'function') nameEditor._cancelRename();
+                            else { nameEditor.remove(); nameEditor = null; }
+                        }
+                        const rollElDel = document.getElementById('rollDialog');
+                        if (rollElDel) rollElDel.hidden = true;
+                        clearWorkerWorld();
+                        G.NativeMods?.apply?.({});
+                        const qElDel = mainDollar('q') as HTMLInputElement | null;
+                        if (qElDel) qElDel.value = '';
+                        const resElDel = mainDollar('results');
+                        if (resElDel) resElDel.hidden = true;
+                    } catch { /* 清理旧视图异常不阻断状态归零 */ }
+                    appMain.state = null;
+                    activeSaveSource = undefined;
+                    appMain.data = null;
+                    appMain.name = '';
+                    appMain.names = {};
+                    appMain.customLabels = [];
+                    tools.markers = [];
+                    map.d = null;
+                    if (G.Home?.show) G.Home.show();
+                }
+                // 同一分享键可有不同规则版本，删除旧记录不能把仍在使用的当前版本一起从外壳移除。
+                if (!recordOf(w.key, nextList))
+                    window.dispatchEvent(new CustomEvent('planet-world-deleted', { detail: { key: w.key } }));
                 return ok;
             });
-        } catch (error) { toastMain(String(error), 9000); return false; }
+        } catch (error) { toastMain(String(error), 9000); throw error; }
     }
 
     async function renameSavedWorld(w: { key: string; engineVersion?: string; rulesVersion?: number }, name: string) {
@@ -1873,7 +2275,7 @@ interface Window {
         stateOf(record);
         record.name = name;
         record.names = { ...record.names, world: name };
-        if (G.Config.isPersonalEarthSlot(record.state) ? !await G.WorldStore.saveEarth(record) : !await storeSaved(list))
+        if (G.Config.isPersonalEarthSlot(record.state) ? !await G.WorldStore.saveEarth(record, undefined, { lockHeld: true }) : !await storeSaved(list, true, activeSaveSource?.key === w.key ? activeSaveSource : undefined))
             return;
         if (G.WorldRepository) {
             try {
@@ -1881,6 +2283,7 @@ interface Window {
             } catch (e) { console.warn('世界重命名镜像到统一仓库失败：', e); }
         }
         if (appMain.state && G.Config.encode(appMain.state) === w.key && currentRecord(record)) {
+            if (activeSaveSource?.key === w.key) activeSaveSource = recordOf(w.key);
             appMain.names.world = name;
             mainDollar('worldName').textContent = name;
         }
@@ -1910,22 +2313,36 @@ interface Window {
         if (!w.builtin && b.dataset['rename'] !== undefined) {
             const n = prompt('新的名称', w.name);
             if (n?.trim()) {
-                await renameSavedWorld(w, n.trim());
-                renderSaved();
+                try {
+                    await renameSavedWorld(w, n.trim());
+                    renderSaved();
+                }
+                catch (err: unknown) {
+                    alert('改名失败：' + (err instanceof Error ? err.message : String(err)));
+                }
             }
         }
         if (b.dataset['export'] !== undefined)
             exportWorld(w);
         if (b.dataset['saveas'] !== undefined)
             exportWorld(w, 'saveAs');
-        if (!w.builtin && b.dataset['delete'] !== undefined && confirm(`删除「${w.name}」？该世界关联的原图、草稿、照片和城市布局也会一并清理，共享资源会保留。`)) {
-            await deleteWorldRecord(w);
-            renderSaved();
+        if (!w.builtin && b.dataset['delete'] !== undefined) {
+            if (b.disabled) return;
+            if (!confirm(`删除「${w.name}」？该世界关联的原图、草稿、照片和城市布局也会一并清理，共享资源会保留。`)) return;
+            b.disabled = true;
+            try {
+                await deleteWorldRecord(w);
+                renderSaved();
+            }
+            catch (err: unknown) {
+                b.disabled = false;
+                alert('删除世界失败：' + (err instanceof Error ? err.message : String(err)));
+            }
         }
     });
-    mainDollar('importFile').addEventListener('change', (e: any) => { const f = e.target.files[0]; if (f)
-        importWorld(f); e.target.value = ''; });
-    mainDollar('wizSaved').addEventListener('click', openSaved);
+    mainDollar('importFile').addEventListener('change', (e: Event) => { const input = e.target as HTMLInputElement | null; const f = input?.files?.[0]; if (f)
+        importWorld(f); if (input) input.value = ''; });
+    mainDollar('wizSaved').addEventListener('click', () => mainDollar('wizClose').click());
     // ---------- 菜单 ----------
     mainDollar('menu').addEventListener('click', async (e: any) => {
         const b = e.target.closest('[data-act]');
@@ -1947,8 +2364,14 @@ interface Window {
             G.RelLib.show();
         if (act === 'species')
             G.SpeciesLib.show();
+        if (act === 'resources')
+            G.ResourceLib.show();
         if ((act === 'export' || act === 'saveAs') && appMain.data) {
-            const rec: any = await saveWorld();
+            let rec: any = await saveWorld();
+            if (!rec) {
+                rec = buildMemoryWorldRecord();
+                if (rec) toastMain('当前存档目录处于只读/切换状态，已直接从当前页面内存导出备份', 6500);
+            }
             if (rec)
                 exportWorld(rec, act === 'saveAs' ? 'saveAs' : undefined);
         }
@@ -1959,19 +2382,26 @@ interface Window {
         if (act === 'import')
             pickImport();
         if (act === 'wizard')
-            G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true, false, G.NativeMods?.selection?.());
+            G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(!!st.magic); generate(st); }, true, false, G.NativeMods?.selection?.());
         if (act === 'reseed' && appMain.state) {
             if (appMain.isBuiltinEarth()) {
                 const record = recordOf(G.Config.encode(appMain.state));
-                const st = stateOf(record);
+                const st = record ? stateOf(record) : JSON.parse(JSON.stringify(appMain.state));
                 st.seed = G.BuiltinEarth.newSeed();
-                rebuildEarth(record, st);
+                if (record) rebuildEarth(record, st);
+                else generate(st);
                 return;
             }
             const st = freshRules(JSON.parse(JSON.stringify(appMain.state)));
             st.seed = (Math.random() * 1e9) | 0;
             delete st.rolls;
             delete st.soloRolls;
+            delete st.humanEdit;
+            delete st.rivers;
+            if (st.creation) {
+                delete st.creation;
+                delete st.terrainInput;
+            }
             generate(st);
         }
         if (act === 'png' && appMain.data) {
@@ -1995,7 +2425,11 @@ interface Window {
             }
         }
         if (act === 'share' && appMain.data) {
-            const rec = await saveWorld();
+            let rec: Record<string, unknown> | null | undefined = await saveWorld();
+            if (!rec) {
+                rec = buildMemoryWorldRecord();
+                if (rec) toastMain('当前存档目录处于只读/切换状态，已直接从当前页面内存导出备份', 6500);
+            }
             if (rec)
                 exportWorld(rec, 'saveAs');
         }
@@ -2006,7 +2440,7 @@ interface Window {
     appMain.loadSaved = () => loadSaved();
     appMain.recordOf = recordOf;
     let applyingHuman = false;
-    appMain.applyCreationCurrent = async (st: any, input: any, worldName: any) => {
+    appMain.applyCreationCurrent = async (st: Record<string, unknown>, input: Record<string, unknown>, worldName: string | undefined, opts?: { deferRefresh?: boolean }) => {
         if (appMain.importReadOnly || applyingHuman || pendingGeneration || importReading || !appMain.data)
             throw new Error('当前无法应用人文修改');
         G.Config.validateState(st);
@@ -2014,8 +2448,10 @@ interface Window {
         if (await importIdentity(appMain.state) !== await importIdentity(st)) throw Error('草稿与当前世界的代码组合不一致');
         applyingHuman = true;
         const oldState = appMain.state, oldNames = appMain.names, oldPeople = appMain.people, oldData = appMain.data, oldView = { ...map.view };
-        let committed: any = false;
-        const install = (m: any, state: any, names: any, people: any, worldKey: any, pending: any = false) => {
+        let committed = false;
+        let persisted = false;
+        let succeeded = false;
+        const install = (m: any, state: any, names: any, people: any, worldKey: string, pending = false) => {
             if (m.worldGen !== undefined)
                 appMain._worldGen = m.worldGen;
             appMain.state = state;
@@ -2037,7 +2473,7 @@ interface Window {
             map.scheduleFrame();
             const s = m.stats;
             mainDollar('worldStats').textContent = `${s.countries} 个国家${s.looseCountries ? `（含 ${s.looseCountries} 个游牧与部落政体）` : ''} · ${s.provinces} 个省份 · ${s.settlements} 处聚落`;
-            globeSent = false;
+            discardGlobeMain();
             appMain.thumbs = {};
             renderPanelMain();
             renderLegendMain();
@@ -2046,8 +2482,10 @@ interface Window {
             if (!pending) appMain.loadEditInfo().then(syncRollBtn, console.warn);
             syncRollBtn();
         };
+        let nextKey = '', oldKey = '';
         try {
-            const key = G.Config.encode(st), people = oldPeople.map((person: any) => bindPersonToWorld(person, key));
+            nextKey = G.Config.encode(st);
+            const people = oldPeople.map((person: any) => bindPersonToWorld(person, nextKey));
             const prepared = G.PlayTrace?.begin('world.prepare');
             await call('creationPrepareCurrent', { input });
             prepared?.();
@@ -2065,66 +2503,187 @@ interface Window {
             const names = Object.fromEntries(Object.entries(oldNames).filter(([k]: any) => !/^(country|province|city|culture|language|religion):/.test(k)));
             if (worldName)
                 names['world'] = worldName;
-            const oldKey = G.Config.encode(oldState);
+            oldKey = G.Config.encode(oldState);
             const installed = G.PlayTrace?.begin('world.install');
-            install(m, st, names, people, key, true);
+            install(m, st, names, people, nextKey, true);
             installed?.();
             const saved = G.PlayTrace?.begin('world.save');
             const rec: any = await saveWorld(true, oldKey);
             saved?.();
             if (!rec || !appMain._lastSaveSucceeded)
                 throw new Error('世界未能保存，已撤回人文修改');
+            persisted = true;
             const confirmed = G.PlayTrace?.begin('world.confirm');
-            await call('creationConfirmCurrent', {});
+            // 只有存档成功且历史输入没变，才能把既有历史快照转给新世界。重开后仍须重放新底稿。
+            const sameHistory = G.Config.encode({ ...oldState, humanEdit: undefined }) === G.Config.encode({ ...st, humanEdit: undefined });
+            const fromSignature = sameHistory ? snapshotSignatureFor(oldState, oldData.cfg, true) : undefined;
+            const signature = fromSignature ? snapshotSignatureFor(st, appMain.data.cfg, true) : undefined;
+            await call('creationConfirmCurrent', { fromSignature, signature });
             committed = false;
             confirmed?.();
-            map.deferRaster = false;
-            map.refreshRaster();
-            map.draw();
-            map.scheduleFrame();
+            succeeded = true;
+            if (!opts?.deferRefresh) {
+                map.deferRaster = false;
+                map.refreshRaster();
+                map.draw();
+                map.scheduleFrame();
+            }
             appMain.loadEditInfo().then(syncRollBtn, console.warn);
-            if (oldKey !== key)
-                await files.transfer(oldKey, key);
-            history.replaceState(null, '', '#' + key);
+            if (oldKey && nextKey && oldKey !== nextKey) {
+                try { await files.transfer(oldKey, nextKey); }
+                catch (transferErr: unknown) { console.warn('文件关联转移失败', transferErr); }
+            }
+            syncMapUrl();
             return rec;
         }
-        catch (error: any) {
+        catch (error: unknown) {
             map.deferRaster = false;
-            if (committed) {
+            const errMsg = error instanceof Error ? error.message : String(error);
+            if (committed && !persisted) {
                 try {
                     const m = await call('creationRollbackCurrent', {});
                     install(m, oldState, oldNames, oldPeople, G.Config.encode(oldState));
                 }
-                catch (rollbackError: any) {
-                    throw new Error(error.message + '；恢复原地图失败：' + rollbackError.message);
+                catch (rollbackError: unknown) {
+                    throw new Error(errMsg + '；恢复原地图失败：' + (rollbackError instanceof Error ? rollbackError.message : String(rollbackError)));
                 }
             }
-            else {
+            else if (!persisted) {
                 try {
                     await call('creationCancelCurrent', {});
                 }
-                catch (_: any) { }
+                catch (_: unknown) { }
+            }
+            else {
+                // 存档已落盘但工作线程确认异常：仍须退出延迟渲染态并同步 URL，避免地图停在半刷新状态。
+                map.refreshRaster();
+                map.draw();
+                map.scheduleFrame();
+                appMain.loadEditInfo().then(syncRollBtn, console.warn);
+                if (oldKey && nextKey && oldKey !== nextKey) {
+                    try { await files.transfer(oldKey, nextKey); }
+                    catch (transferErr: unknown) { console.warn('文件关联转移失败', transferErr); }
+                }
+                syncMapUrl();
+                throw new Error('人文修改已保存到存档，但工作线程确认异常（' + errMsg + '），建议重新打开世界以同步状态');
             }
             throw error;
         }
         finally {
-            map.deferRaster = false;
+            if (!opts?.deferRefresh || !succeeded)
+                map.deferRaster = false;
             applyingHuman = false;
+            if (workerLostDuringCommit) {
+                workerLostDuringCommit = false;
+                leaveLostWorld();
+            }
         }
     };
     appMain.startCreationBuild = (st: any, cb: any) => generate(st, null, null, { creationBuild: cb });
-    appMain.openWorldKey = (key: any, opts: any) => {
+    function upgradeLegacyState(rec: WorldStoreRecord): Record<string, unknown> {
+        const raw = rec.state && typeof rec.state === 'object' && !Array.isArray(rec.state)
+            ? rec.state as Record<string, unknown>
+            : null;
+        if (!raw) throw Error('旧存档缺少世界设定，无法按当前规则重新推演');
+        if (raw['codeMount'] !== undefined) throw Error('此世界绑定了代码模组组合，请在原版本或对应代码组合中打开');
+        const next: Record<string, unknown> = G.Config.defaults();
+        if (typeof raw['seed'] === 'number' && Number.isInteger(raw['seed']) && raw['seed'] >= 0) next['seed'] = raw['seed'];
+        if (typeof raw['res'] === 'number' && Array.isArray(G.Config.GRID_WIDTHS) && G.Config.GRID_WIDTHS.includes(raw['res'])) next['res'] = raw['res'];
+        if (typeof raw['worldName'] === 'string' && raw['worldName'].trim()) next['worldName'] = raw['worldName'].trim();
+        else if (typeof rec['name'] === 'string' && rec['name'].trim()) next['worldName'] = rec['name'].trim().replace(/星$/, '');
+        const rawA = raw['a'] && typeof raw['a'] === 'object' ? raw['a'] as Record<string, unknown> : null;
+        const nextA = next['a'] as Record<string, string>;
+        if (rawA) {
+            for (const q of G.Config.Q as { id: string; o: string[][] }[]) {
+                const v = rawA[q.id];
+                if (typeof v === 'string' && G.Config.optOf(q, v)) nextA[q.id] = v;
+            }
+        }
+        if (raw['custom'] && typeof raw['custom'] === 'object' && !Array.isArray(raw['custom'])) {
+            next['custom'] = JSON.parse(JSON.stringify(raw['custom']));
+        }
+        if (raw['poi'] && typeof raw['poi'] === 'object') next['poi'] = G.Config.normalizePoi(raw['poi']);
+        if (typeof raw['climateCustom'] === 'boolean') next['climateCustom'] = raw['climateCustom'];
+        if (typeof raw['tempBias'] === 'number' && Number.isFinite(raw['tempBias'])) next['tempBias'] = raw['tempBias'];
+        if (typeof raw['moisture'] === 'number' && Number.isFinite(raw['moisture'])) next['moisture'] = raw['moisture'];
+        if (raw['popMode'] === 'env' || raw['popMode'] === 'range') next['popMode'] = raw['popMode'];
+        if (typeof raw['popLo'] === 'number' && Number.isFinite(raw['popLo'])) next['popLo'] = raw['popLo'];
+        if (typeof raw['popHi'] === 'number' && Number.isFinite(raw['popHi'])) next['popHi'] = raw['popHi'];
+        if (raw['magic'] === false) {
+            next['magic'] = false;
+        } else if (raw['magic'] && typeof raw['magic'] === 'object' && (raw['magic'] as { enabled?: boolean }).enabled !== false) {
+            try { next['magic'] = G.MagicSettings.validate(JSON.parse(JSON.stringify(raw['magic']))); }
+            catch { next['magic'] = G.MagicSettings.defaults(); }
+        }
+        if (Array.isArray(raw['modSnapshot']) && raw['modSnapshot'].length) {
+            next['modSnapshot'] = JSON.parse(JSON.stringify(raw['modSnapshot']));
+        }
+        freshRules(next);
+        delete next['rolls'];
+        delete next['soloRolls'];
+        delete next['earthReference'];
+        if (G.Home?.snapshot) next['libs'] = G.Home.snapshot();
+        if (G.RelLib?.snapshot) next['rlibs'] = G.RelLib.snapshot();
+        if (G.SpeciesLib?.snapshot) next['slibs'] = G.SpeciesLib.snapshot(!!next['magic']);
+        if (G.ResourceLib?.snapshot) next['resourceLib'] = G.ResourceLib.snapshot();
+        if (G.Military?.validateRules) next['militaryRules'] = G.Military.validateRules();
+        try {
+            return G.Config.validateState(next, 'snapshot');
+        } catch {
+            // 若旧档自定义数值字段结构已变更，回退自定义覆盖项后保留其余问卷和种子再校验。
+            next['custom'] = {};
+            return G.Config.validateState(next, 'snapshot');
+        }
+    }
+    appMain.resimulateWorldKey = (key: string) => {
         if (G.parent?.__modExpired) {
             toastMain('模组会话失效，请先备份并返回原版重新启动');
             return false;
         }
-        const rec = recordOf(key);
+        const list = loadSaved();
+        const rec = list.find((row: WorldStoreRecord) => row.key === key && !currentRecord(row))
+            || list.find((row: WorldStoreRecord) => row.key === key);
         if (!rec) {
-            toastMain('找不到这版世界的存档');
+            toastMain('本机没有这份存档，请先导入世界文件');
             return false;
         }
-        if (pendingGeneration) {
-            toastMain('请等当前世界推演完成后再打开草稿');
+        if (pendingGeneration || committingWorld || importReading || applyingHuman) {
+            toastMain('请等当前世界推演或应用完成后再重新推演');
+            return false;
+        }
+        if (rec.builtin) {
+            try {
+                const surveyed = G.BuiltinEarth.survey(rec);
+                rebuildEarth(rec, surveyed.state);
+                return true;
+            } catch (e) {
+                toastMain(e instanceof Error ? e.message : String(e), 8000);
+                return false;
+            }
+        }
+        if (currentRecord(rec)) return appMain.openWorldKey(key);
+        try {
+            const st = upgradeLegacyState(rec);
+            generate(st, { name: rec['name'], ms: rec['ms'], upgradedFrom: rec.rulesVersion || rec.engineVersion || '旧版规则' });
+            return true;
+        } catch (e) {
+            toastMain(e instanceof Error ? e.message : String(e), 8000);
+            return false;
+        }
+    };
+    appMain.openWorldKey = (key: string, opts?: {editAfterLoad?: boolean}) => {
+        if (G.parent?.__modExpired) {
+            toastMain('模组会话失效，请先备份并返回原版重新启动');
+            return false;
+        }
+        const list = loadSaved();
+        const rec = recordOf(key, list) || list.find((row: WorldStoreRecord) => row.key === key);
+        if (!rec) {
+            toastMain('本机没有这份存档，请先导入世界文件');
+            return false;
+        }
+        if (pendingGeneration || committingWorld || importReading || applyingHuman) {
+            toastMain('请等当前世界推演或应用完成后再打开世界');
             return false;
         }
         if (!checkWorld(rec))
@@ -2132,12 +2691,15 @@ interface Window {
         generate(stateOf(rec), { name: rec.name, ms: rec.ms }, undefined, opts);
         return true;
     };
-    appMain.studioClosed = () => { if (!appMain.data && !pendingGeneration)
-        G.Home.show(); };
+    appMain.studioClosed = () => {
+        if (appMain.data || pendingGeneration) return;
+        appMain.onWorldCleared?.();
+        G.Home.show();
+    };
     appMain.leaveGlobe = () => { if (!mainDollar('globeWrap').hidden) showGlobe(false); };
     function toastMain(s: string, ms?: number): void { const t = mainDollar('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms || 3200); }
     // ---------- 启动 ----------
-    async function boot() {
+    async function boot(): Promise<void> {
         await Promise.all([G.WorldStore.init(), G.Home.loadBuiltin(), G.RelLib.load()]);
         if (G.WorldRepository) {
             try { await withWorldLocks(() => G.WorldRepository.resumePackImports()); }
@@ -2146,11 +2708,14 @@ interface Window {
                 worldNotice('正在恢复布局，已暂停写入。' + (error instanceof Error ? error.message : String(error)));
             }
             try {
-                await G.WorldRepository.migrateLegacy(loadSaved());
+                // 原生库在 WorldStore.init 中已迁入并核验，不能因换端口而重写全部账本。
+                if (!G.WorldStore.isNative()) await G.WorldRepository.migrateLegacy(loadSaved());
             } catch (e) { console.warn('世界仓库迁移失败，旧库数据保持不变：', e); }
             try {
-                await G.WorldStore.withWorldSnapshot((rows: WorldStoreRecord[]) =>
-                    G.WorldRepository.resumeDeletions(rows, readDraftLinksMain()));
+                if (await G.WorldRepository.hasPendingDeletions()) {
+                    await G.WorldStore.withWorldSnapshot((rows: WorldStoreRecord[]) =>
+                        G.WorldRepository.resumeDeletions(rows, readDraftLinksMain()));
+                }
             } catch (e) { console.warn('世界仓库删除续跑失败：', e); }
         }
         startWorker();
@@ -2158,7 +2723,7 @@ interface Window {
         let transfer;
         try { transfer = await G.NativeMods?.consumeWorld?.(); }
         catch (error) { toastMain('无法读取上次切换，请重新选择世界。' + String(error), 12000); }
-        const requestedHash = transfer?.hash || location.hash;
+        const requestedHash = restoreMapView(transfer?.hash || location.hash);
         const fromHash = G.Config.decode(requestedHash);
         if (G.City)
             G.City.init(appMain);
@@ -2173,13 +2738,13 @@ interface Window {
         G.Home.init({
             loadSaved, exportWorld, pickImport, fileInfo, currentRecord, checkWorld, rebuildEarth,
             cleanupOrphans: cleanupOrphansMain,
-            openWorld: (w: any) => { if (!checkWorld(w))
+            openWorld: (w: Parameters<typeof stateOf>[0] & { name: string; ms?: unknown }) => { if (!checkWorld(w))
                 return false; generate(stateOf(w), { name: w.name, ms: w.ms }); return true; },
             recreate: (w: any) => { if (!checkWorld(w))
-                return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; delete st.soloRolls; generate(st); return true; },
+                return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; delete st.soloRolls; delete st.humanEdit; delete st.rivers; if (st.creation) { delete st.creation; delete st.terrainInput; } generate(st); return true; },
             deleteWorld: deleteWorldRecord,
             renameWorld: renameSavedWorld,
-            createWorld: () => G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true, false, G.NativeMods?.selection?.())
+            createWorld: () => G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(!!st.magic); generate(st); }, true, false, G.NativeMods?.selection?.())
         });
         // 启动后静默扫描孤儿数据（只统计不删除），不阻塞首屏。
         void scanOrphansQuietly();
@@ -2193,14 +2758,18 @@ interface Window {
             worldNotice('无法继续切换组合，请重新选择文件。' + String(error));
         }
         if (G.BuiltinEarth.matches(requestedHash.slice(1))) {
-            const rec: any = recordOf(G.BuiltinEarth.record.key);
-            await generate(stateOf(rec), { name: rec.name });
+            const rec = recordOf(G.BuiltinEarth.record.key);
+            if (rec && checkWorld(rec)) await generate(stateOf(rec), { name: rec.name });
+            else {
+                G.Home.show();
+                if (!rec) toastMain('个人地球记录与当前规则不符，原档已保留', 8000);
+            }
         }
         else if (fromHash) {
             const normalized = (key:string) => { const params = new URLSearchParams(key); params.sort(); return params.toString(); };
             const fromKey = fromHash.requiresCode ? normalized(requestedHash.slice(1)) : G.Config.encode(fromHash);
             const records = loadSaved().filter((w: {key:string}) => fromHash.requiresCode ? normalized(w.key) === fromKey : w.key === fromKey);
-            const rec: any = records.find(currentRecord) || records[0];
+            const rec = records.find(currentRecord) || records[0];
             if (rec && checkWorld(rec))
                 await generate(stateOf(rec), { name: rec.name, ms: rec.ms });
             else if (rec)

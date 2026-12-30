@@ -9,7 +9,7 @@
     var hide = false;
     function homeOn() { var h = document.getElementById('home'); return !!h && !h.hidden; }
     function apply() { var on = homeOn(); document.body.classList.toggle('home-on', on); document.body.classList.toggle('left-hide', hide && !on); }
-    function set(h: any) {
+    function set(h: boolean) {
         hide = h;
         apply();
         btn.title = h ? '展开左侧栏（\\）' : '收起左侧栏，地图铺满（\\）';
@@ -22,7 +22,9 @@
     }
     btn.addEventListener('click', function () { set(!hide); });
     addEventListener('keydown', function (e) {
-        if (e.key !== '\\' || e.ctrlKey || e.metaKey || e.altKey)
+        if (e.key !== '\\' || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.isComposing || e.keyCode === 229)
+            return;
+        if (window.parent !== window || document.querySelector('dialog[open]') || document.body.classList.contains('ed-on'))
             return;
         var t: any = e.target;
         if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))
@@ -56,7 +58,7 @@
     'use strict';
     var KEY = 'terrain-top-min';
     function nameNow() { var w = document.getElementById('worldName'); var t = w && w.textContent.trim(); return t && t !== '尚未推演' ? t : '搜索'; }
-    function set(m: any) {
+    function set(m: boolean) {
         document.body.classList.toggle('top-min', m);
         var n = document.getElementById('topExpandName');
         if (n)

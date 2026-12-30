@@ -7,8 +7,15 @@ interface RoadOutletSite {
     fbil(field: Float32Array, x: number, y: number): number;
 }
 
-  function frameOutlet(site: RoadOutletSite, x: number, y: number, dx: number, dy: number, width: number): [number, number] | null {
+  function frameOutlet(site: RoadOutletSite, x: number, y: number, dx: number, dy: number, width: number, crossings?: [number, number][]): [number, number] | null {
     const half = site.half;
+    // 寻路止于图框内两格。优先接回同一条世界道路的实际交点，不沿最后一格的折线外推。
+    if (crossings?.length) {
+      const distance = ([u, v]: [number, number]) => Math.hypot(u - x, v - y);
+      const target = crossings.reduce((a, b) => distance(a) <= distance(b) ? a : b);
+      if (distance(target) <= site.cell * 4 && site.segDry(x, y, ...target, width / 2 + 0.6, 3) &&
+          (!site.fine?.cd || site.fbil(site.fine.cd, ...target) >= width / 2 + 1)) return target;
+    }
     const distance4 = half - Math.max(Math.abs(x), Math.abs(y));
     const sides: Array<[number, number]> = [];
     if (half - Math.abs(x) <= distance4 + site.cell * 0.5) sides.push([Math.sign(x), 0]);

@@ -26,17 +26,17 @@
             return cache;
         const { P, Hy } = world, W = P.W, H = P.H, e = P.elev;
         // 归一化坡度：陆地坡度第 98 百分位（presentation._derive_grid_context）
-        const sample: any[] = [];
+        const sample: number[] = [];
         for (let i = 0; i < W * H; i += 13) {
             if (e[i] <= 0 || Hy.lake[i])
                 continue;
             sample.push(slopeRaw(e, W, H, i));
         }
-        sample.sort((a: any, b: any) => a - b);
+        sample.sort((a, b) => a - b);
         cache = { world, slope98: sample.length ? sample[M.floor(sample.length * 0.98)] || 1 : 1 };
         return cache;
     }
-    function slopeRaw(e: any, W: number, H: number, i: number) {
+    function slopeRaw(e: ArrayLike<number>, W: number, H: number, i: number) {
         const y = (i / W) | 0, x = i - y * W;
         const up = y > 0 ? e[i - W] : e[i], dn = y < H - 1 ? e[i + W] : e[i];
         const gr = (y > 0 && y < H - 1) ? (dn - up) * 0.5 : dn - up;
@@ -395,7 +395,7 @@
             }
             return { id: `city-${idx}-core-${k + 1}`, role, row: +zr.toFixed(5), column: +zc.toFixed(5), radiusKm: +M.max(0.18, radiusKm * (0.19 + 0.12 * rnd(seed, 50 + k))).toFixed(3) };
         });
-        const landmarks: any[] = [];
+        const landmarks: string[] = [];
         if (isCapital)
             landmarks.push('government-seat');
         if (siteType === 'fortress' || siteType === 'pass')
@@ -782,10 +782,18 @@
             corridors.push({ id: `city-${idx}-harbor-access`, kind: 'road', points: harbor.access });
         const country = context.fortification ? context.country : city.country >= 0 ? Cv.countries[city.country] : null, lib = context.lib || Cv.libs.find((l: any) => l.id === city.lib) || Cv.libs[0];
         const named: any[] = [];
-        (context.historical ? [] : Cv.labels || []).forEach((l: any, k: any) => { if (l.y >= sb.north && l.y <= sb.south && l.x >= sb.west && l.x <= sb.east)
-            named.push({ id: 'label-' + k, name: l.name, kind: l.type, location: { row: l.y, column: l.x } }); });
-        (context.historical ? [] : Cv.riverNames || []).forEach((l: any, k: any) => { if (l.y >= sb.north && l.y <= sb.south && l.x >= sb.west && l.x <= sb.east)
-            named.push({ id: 'river-' + k, name: l.name, kind: 'river', location: { row: l.y, column: l.x } }); });
+        const sbMidX = (sb.west + sb.east) * 0.5;
+        const alignLon = (x: number) => x + Math.round((sbMidX - x) / W) * W;
+        (context.historical ? [] : Cv.labels || []).forEach((l: any, k: any) => {
+            const lx = alignLon(l.x);
+            if (l.y >= sb.north && l.y <= sb.south && lx >= sb.west && lx <= sb.east)
+                named.push({ id: 'label-' + k, name: l.name, kind: l.type, location: { row: l.y, column: lx } });
+        });
+        (context.historical ? [] : Cv.riverNames || []).forEach((l: any, k: any) => {
+            const lx = alignLon(l.x);
+            if (l.y >= sb.north && l.y <= sb.south && lx >= sb.west && lx <= sb.east)
+                named.push({ id: 'river-' + k, name: l.name, kind: 'river', location: { row: l.y, column: lx } });
+        });
         const recipe: any = {
             id: context.id || 'city-' + idx, name: city.name, location: { row: cy, column: cx }, anchorCell: { row, column }, seed, tier: city.tier, siteType, era,
             population: { minimum: pmin, maximum: pmax, estimate },
@@ -817,7 +825,7 @@
             ifc.push('river-landing');
         if (harbor || waterKind === 'lakefront')
             ifc.push('port-quay');
-        recipe.transport.roadConnections = corridors.filter((c: any) => c.kind === 'road').length;
+        recipe.transport.roadConnections = corridors.filter((c: { kind: string }) => c.kind === 'road').length;
         const site = {
             schema: 'city-site-context-v2', bounds: sb, rows: N17, columns: N17, elevationMetres: elev17, water: water17, shorelineClearanceNativeCells: clear17, waterBodies: bodies, riverOrder: rord17, rivers: riversOut,
             radiusKm: +siteRadius.toFixed(3), latitudeDegrees: 90 - cy / H * 180, gridCellKilometres: { row: g.rowKm, column: g.colKm }, source, namedFeatures: named
@@ -828,7 +836,7 @@
     }
     // marching squares（值 >0 为水），返回闭合环 [[x,y],...]
     function rings(v: any, n: any, X: any, Y: any) {
-        const segs: any[] = [], key = (x: any, y: any) => M.round(x * 1e6) + ',' + M.round(y * 1e6);
+        const segs: any[] = [], key = (x: number, y: number) => M.round(x * 1e6) + ',' + M.round(y * 1e6);
         const ip = (a: any, b: any, va: any, vb: any) => { const t = va / (va - vb); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
         for (let r = 0; r < n - 1; r++)
             for (let c = 0; c < n - 1; c++) {
@@ -912,5 +920,47 @@
         }
         return out;
     }
-    G.CitySite = { fortPayload };
+    /** 把真实港池与泉眼对齐到 2×2 人文格，保留精确落点。矿区只奖励近旁可建城的陆地。 */
+    function geographicSites(geo: GeoWorldData, coarse: (i: number) => number, domain: Uint8Array, nb: Int32Array, stage: number, supply: GeoWaterAccess, items?: readonly ResourceItem[]): GeoSettlementSites | undefined {
+        if (geo.geoV < 2) return;
+        const { ports, deposits, springs } = geo;
+        const portScores = new Uint8Array(domain.length), portCell = new Map<number, number>();
+        for (let p = 0; p < ports.count; p++) {
+            const i = coarse(ports.cell[p]);
+            if (!domain[i]) continue;
+            // NaturalPorts 已含避风、泥沙、进港最浅水深及冻期，另对礁盘与险潮入港作折减。
+            const reef = geo.surface.marineClass[ports.waterCell[p]] & 15;
+            const score = Math.round(ports.score[p] * (reef === 3 || reef === 7 ? 0.65 : 1));
+            if (score <= portScores[i]) continue;
+            portScores[i] = score;
+            portCell.set(i, ports.cell[p]);
+        }
+        const springIndex = new Map<number, number>(), springSupply = new Map<number, number>();
+        for (let p = 0; p < springs.count; p++) {
+            const f = springs.cell[p], i = coarse(f);
+            const flow = supply.spring(f);
+            if (!domain[i] || flow < 0.08) continue;
+            springIndex.set(f, p);
+            springSupply.set(i, Math.max(springSupply.get(i) ?? 0, flow));
+        }
+        const mine = new Map<number, number>();
+        const prospects = items && ResourceRules.miningPlan(geo, items, 'prospect', ResourceRules.eraFor(geo.identity.endYear));
+        for (let k = 0; k < deposits.count; k++) {
+            const key = Geology.resources[deposits.resource[k]];
+            if (key === 'stone' || key === 'clay') continue;
+            if (deposits.grade[k] < 165 && !(key === 'salt' && deposits.reserveClass[k] >= 4)) continue;
+            // 时代、井深、洗矿供水和风险共同约束工矿城址。隔海的水源不能给矿井供水。
+            const head = deposits.headCell[k], i = coarse(head);
+            const value = Geology.extractable(geo, k, stage, supply.localWater(head)) * (prospects?.shares[k] ?? 1);
+            if (!value) continue;
+            if (!domain[i]) continue;
+            mine.set(i, Math.max(value, mine.get(i) || 0));
+            for (const d of [1, 3, 4, 6]) {
+                const j = nb[i * 8 + d];
+                if (domain[j]) mine.set(j, Math.max(0.57 * value, mine.get(j) || 0));
+            }
+        }
+        return { portScores, portCell, springIndex, springSupply, mine };
+    }
+    G.CitySite = { fortPayload, geographicSites };
 })(typeof self !== 'undefined' ? self : this);

@@ -20,7 +20,7 @@
         const { W, H } = world.P, radius = world.cfg?.radius || 6371;
         const kmY = Math.PI * radius / H;
         const kmX = 2 * Math.PI * radius / W * Math.max(0.05, Math.cos((0.5 - y / H) * Math.PI));
-        const wrapD = (d: any) => d - Math.round(d / W) * W;
+        const wrapD = (d: number) => d - Math.round(d / W) * W;
         let best = null, bestD = maxKm * maxKm;
         const pts = rv.pts;
         for (let k = 0; k < rv.offs.length - 1; k++) {
@@ -101,16 +101,16 @@
     function geography(P: any, cfg: any) {
         const { W, H } = P;
         const Rkm = (cfg && cfg.radius) || 6371;
-        const wrapX = (x: any): any => ((x % W) + W) % W;
-        const wrapD = (d: any): any => d > W / 2 ? d - W : d < -W / 2 ? d + W : d;
-        const km = (ax: any, ay: any, bx: any, by: any) => {
+        const wrapX = (x: number) => ((x % W) + W) % W;
+        const wrapD = (d: number) => d > W / 2 ? d - W : d < -W / 2 ? d + W : d;
+        const km = (ax: number, ay: number, bx: number, by: number) => {
             const la = (0.5 - ay / H) * Math.PI, lb = (0.5 - by / H) * Math.PI;
             const dl = wrapD(bx - ax) * 2 * Math.PI / W;
             const s = Math.sin((lb - la) / 2) ** 2 + Math.cos(la) * Math.cos(lb) * Math.sin(dl / 2) ** 2;
             return 2 * Rkm * Math.asin(Math.sqrt(Math.max(0, Math.min(1, s))));
         };
         const scale = Math.max(0.55, Math.min(1.6, Rkm / 6371));
-        const qScale = (v: any): any => Math.max(1, Math.round(v * scale));
+        const qScale = (v: number) => Math.max(1, Math.round(v * scale));
         const out: any[] = [];
         const canPlace = (x: any, y: any, proto: any) => {
             for (const o of out) {
@@ -122,10 +122,343 @@
         return { W, H, Rkm, wrapX, wrapD, km, qScale, out, canPlace };
     }
 
+    interface MagicHabitat {
+      f: number;
+      cW: number;
+      mana: ArrayLike<number>;
+      U: ArrayLike<number>;
+      V: ArrayLike<number>;
+      surface: { zone: ArrayLike<number> };
+      seed:number;
+      settings: { terrain:boolean; places?:unknown[]; intensity:number; ancient:string; ancientKinds?:string[]; ancientCount?:number };
+      sites: { x: number; y: number; metrics: { radius?: number } }[];
+    }
+
+    // 同一小片地只保留一个候选点。普通地貌和魔法带共查一次岩层、地形和水文。
+    function landscapeSites(
+      P: { W: number; H: number; elev: ArrayLike<number>; ancient?:object },
+      Cl: {
+        Tann: ArrayLike<number>;
+        Pann: ArrayLike<number>;
+        frost: ArrayLike<number>;
+        snow: ArrayLike<number>;
+      },
+      Hy: { lake: ArrayLike<number>; q: ArrayLike<number>; qth: number },
+      geo: GeoWorldData,
+      magic: MagicHabitat | undefined,
+      space: ReturnType<typeof geography>,
+    ) {
+      const { W, H, elev } = P,
+        { out, canPlace, wrapX, wrapD, qScale, km, Rkm } = space;
+      const { rockDisplay: rock, regolithAndConfidence: cover } = geo.surface;
+      const { hazard, res, gwRecharge } = geo.coarse;
+      const { cW, cH } = geo.identity;
+      const M =
+        magic?.settings.terrain && !magic.settings.places ? magic : undefined;
+      const pitch = Math.max(5, Math.round(W / 52)),
+        columns = Math.ceil(W / pitch);
+      const candidates = new Map<
+        string,
+        Map<number, { cell: number; score: number }>
+      >();
+      const propose = (key: string, i: number, score: number) => {
+        let areas = candidates.get(key);
+        if (!areas) candidates.set(key, (areas = new Map()));
+        const tile =
+          Math.floor(i / (W * pitch)) * columns + Math.floor((i % W) / pitch);
+        if ((areas.get(tile)?.score ?? -1) < score)
+          areas.set(tile, { cell: i, score });
+      };
+      const springs = new Map<number, number>();
+      for (let n = 0; n < geo.springs.count; n++) {
+        if (geo.springs.kind[n] === 4 && geo.springs.flow[n] > 0)
+          springs.set(geo.springs.cell[n], geo.springs.flow[n]);
+      }
+      const habitats = M && new Uint8Array(W * H);
+      const belts = [
+        "",
+        "magic-skysteps",
+        "magic-risesnow",
+        "magic-candles",
+        "magic-saltglass",
+        "magic-tidemeadow",
+        "magic-mistflowers",
+      ];
+      for (let y = 2; y < H - 2; y++) {
+        const row = Math.floor((y * cH) / H) * cW;
+        const mrow = M && Math.floor(y / M.f) * M.cW;
+        for (let x = 0; x < W; x++) {
+          const i = y * W + x,
+            z = elev[i];
+          if (Hy.lake[i]) continue;
+          const j = row + Math.floor((x * cW) / W),
+            lava = hazard.volcano[j];
+          const west = x ? i - 1 : i + W - 1,
+            east = x === W - 1 ? i - W + 1 : i + 1;
+          const a = elev[west],
+            b = elev[east],
+            c = elev[i - W],
+            d = elev[i + W];
+          const high = Math.max(a, b, c, d),
+            low = Math.min(a, b, c, d);
+          const m = M && mrow !== undefined ? mrow + Math.floor(x / M.f) : 0;
+          const mana = M && !M.surface.zone[i] ? M.mana[m] : 0;
+          if (z <= 0) {
+            if (z < -1000 && lava > 34 && hazard.quake[j] > 22)
+              propose(
+                "nat-smokers",
+                i,
+                lava + hazard.quake[j] + Math.min(120, -z / 30),
+              );
+            if (mana > 48 && high < 0 && z > -180 && low > -350 && Cl.Tann[i] > 4)
+              propose("magic-tortoise", i, mana * 2 - Math.abs(z + 85) / 4);
+            if (mana > 55 && high < -600 && low < -1900 && M)
+              propose(
+                "magic-tidewall",
+                i,
+                mana + Math.hypot(M.U[m], M.V[m]) * 2 - z / 700,
+              );
+            continue;
+          }
+          const rockId = rock[i] & 15,
+            salt = rockId === 7 || !!(cover[i] & 8);
+          const rain = Cl.Pann[i],
+            t = Cl.Tann[i],
+            q = Hy.q[i] / Math.max(1, Hy.qth);
+          const rise = high - Math.max(0, low),
+            coast = low <= 0;
+          if (rockId === 6 && rain > 430) {
+            const adjoining =
+              Number((rock[west] & 15) === 6) +
+              Number((rock[east] & 15) === 6) +
+              Number((rock[i - W] & 15) === 6) +
+              Number((rock[i + W] & 15) === 6);
+            if (adjoining >= 3 && rise > 85 && low > 0)
+              propose(
+                "nat-pinnacles",
+                i,
+                adjoining * 100 + Math.min(600, rise) + Math.min(240, rain / 6),
+              );
+            const spring = springs.get(i);
+            if (spring && rise > 20 && (lava > 9 || t > 15))
+              propose("nat-travertine", i, spring + lava + rise / 25);
+            if (spring && adjoining >= 2 && (q > 0.05 || gwRecharge[j] > 55))
+              propose("nat-sinkholes", i, spring + adjoining * 20 + gwRecharge[j]);
+          }
+          if (coast) {
+            const sea =
+              Number(a <= 0 && !Hy.lake[west]) +
+              Number(b <= 0 && !Hy.lake[east]) +
+              Number(c <= 0 && !Hy.lake[i - W]) +
+              Number(d <= 0 && !Hy.lake[i + W]);
+            if (
+              sea >= 2 &&
+              z > 35 &&
+              low > -450 &&
+              rockId >= 2 &&
+              rockId <= 6 &&
+              rockId !== 5
+            )
+              propose("nat-arches", i, sea * 120 + Math.min(z, 240) + low / 6);
+            if (
+              sea &&
+              sea <= 2 &&
+              z < 50 &&
+              rise < 120 &&
+              t > 18 &&
+              !Cl.frost[i] &&
+              q > 0.12
+            )
+              propose("nat-mangrove", i, Math.log1p(q) * 100 + rain / 20 - z);
+            if (
+              sea &&
+              low < -110 &&
+              (Cl.snow[i] || t < -4) &&
+              high > 180 &&
+              t > -24
+            )
+              propose("nat-icefjord", i, rise - low - z / 2);
+          }
+          if (
+            !salt &&
+            rockId === 5 &&
+            !coast &&
+            rain < 235 &&
+            t > 9 &&
+            rise < 105 &&
+            !(cover[i] & 5)
+          )
+            propose("nat-dunes", i, 310 - rain - 1.5 * rise + t);
+          if (!M || !habitats || mana < 32) continue;
+          const wind = Math.hypot(M.U[m], M.V[m]);
+          const edge =
+            Math.max(Cl.Pann[west], Cl.Pann[east], Cl.Pann[i - W], Cl.Pann[i + W]) -
+            rain;
+          if (mana > 47) {
+            if (rise > 200 && rain > 900 && wind > 1.2 && high > 450)
+              propose("magic-skywater", i, wind * 5 + mana + rain / 60);
+            if (rain > 1150 && t > 6 && !Cl.frost[i] && gwRecharge[j] > 30)
+              propose("magic-amber", i, mana + rain / 34);
+            if (Math.abs(y / H - 0.5) > 0.32 && wind > 1)
+              propose("magic-veil", i, wind * 7 + mana);
+            const saddle = Math.max(Math.min(a, b), Math.min(c, d)) - z;
+            if (saddle > 145 && low > 0)
+              propose("magic-belfry", i, mana + saddle / 6);
+          }
+          // 同一山腰可以适宜多种地貌。边缘可沿坡面、盐层、河滩接续，入口仍须满足核心条件。
+          const volcanic = rockId === 4 || !!(cover[i] & 4);
+          if (rise > 65 && wind > 0.6) habitats[i] |= 1 << 1;
+          if (z > 360 && t >= -9 && t <= 7 && rain > 180) habitats[i] |= 1 << 2;
+          if (lava > 12 && volcanic) habitats[i] |= 1 << 3;
+          if (rain < 550 && (salt || res.salt[j] > 52)) habitats[i] |= 1 << 4;
+          if (z < 140 && t > 3 && (coast || q > 0.09 || (rain > 450 && z < 55 && low < 25))) habitats[i] |= 1 << 5;
+          if (rise > 55 && rain > 160 && edge > 24) habitats[i] |= 1 << 6;
+          const zone =
+            lava > 18 && volcanic
+              ? 3
+              : rain < 500 && (salt || res.salt[j] > 68)
+                ? 4
+                : z < 130 && (coast || q > 0.25) && t > 3
+                  ? 5
+                  : z > 450 && t >= -7 && t <= 5 && rain > 220
+                    ? 2
+                    : rise > 85 && rain > 180 && edge > 65
+                      ? 6
+                      : rise > 105 && wind > 0.8
+                        ? 1
+                        : 0;
+          if (!zone) continue;
+          const score =
+            zone === 1
+              ? rise / 5 + wind * 6
+              : zone === 2
+                ? 80 - Math.abs(t) * 10
+                : zone === 3
+                  ? lava
+                  : zone === 4
+                    ? res.salt[j]
+                    : zone === 5
+                      ? coast && q > 0.05
+                        ? 160
+                        : 0
+                      : edge / 4;
+          if ((zone !== 5 || score > 0) && mana >= 41)
+            propose(belts[zone], i, mana + score);
+        }
+      }
+      const cellKm = (2 * Math.PI * Rkm) / W;
+      const warp = M && G.Noise.simplex3(M.seed ^ 0x5c882189);
+      // 四邻接续。尺度受原型的公里半径约束，边缘沿当地适生带起伏，不能借缓冲格穿越海陆或已占地貌。
+      function footprint(start: number, mask: number, reach: number, limit: number) {
+        if (!habitats || !(habitats[start] & mask)) return [];
+        const x0 = start % W, y0 = Math.floor(start / W);
+        const scaleX = Math.max(0.45, Math.sin((Math.PI * (y0 + 0.5)) / H));
+        const seen = new Set([start]), front = [start];
+        for (const i of front) {
+          const x = i % W;
+          for (const j of [i - W, i + W, x ? i - 1 : i + W - 1, x === W - 1 ? i - W + 1 : i + 1]) {
+            if (!(habitats[j] & mask) || seen.has(j)) continue;
+            seen.add(j);
+            const u = (wrapD((j % W) - x0) * scaleX) / reach, v = (Math.floor(j / W) - y0) / reach;
+            const edge = 1 + 0.28 * warp(u * 1.7, v * 1.7, start / W);
+            if (u * u + v * v > edge * edge) continue;
+            front.push(j);
+            if (front.length >= limit) return front;
+          }
+        }
+        return front;
+      }
+
+      // 按纬度折算面积，以相隔最远的两端估算跨度，跨经度接缝时同样成立。
+      function measure(cells: readonly number[]) {
+        let area = 0, tip = cells[0], span = 0;
+        for (let pass = 0; pass < 2; pass++) {
+          const x = (tip % W) + 0.5, y = Math.floor(tip / W) + 0.5;
+          for (const i of cells) {
+            const row = Math.floor(i / W) + 0.5;
+            if (pass === 0) area += Math.sin((Math.PI * row) / H);
+            const distance = km(x, y, (i % W) + 0.5, row);
+            if (distance > span) {
+              span = distance;
+              tip = i;
+            }
+          }
+        }
+        return { areaKm2: Math.round(area * cellKm * Math.PI * Rkm / H), spanKm: Math.round(span + cellKm) };
+      }
+      // 只有原始地形生成器改写海陆。后置的六种巨景从可行点抽取，尊重明确的指定组合。
+      const giants = new Set<string>();
+      if (M) {
+        const settings = M.settings;
+        const eligible = [...candidates.keys()].filter(id=>G.DataNaturals.BY_ID[id].kit === 'giant');
+        if(settings.ancient==='custom'){
+          for(const kind of settings.ancientKinds!)giants.add('magic-'+kind);
+        }else if(eligible.length && !settings.ancientCount){
+          const rng = G.Noise.mulberry32(M.seed ^ 0x691ccb72);
+          const rare = settings.ancient==='rare' && !P.ancient && rng()<.17*settings.intensity;
+          if(rare || settings.ancient==='mixed')giants.add(eligible[Math.floor(rng()*eligible.length)]);
+        }
+      }
+      for (const [id, areas] of candidates) {
+        const proto = G.DataNaturals.BY_ID[id],
+          giant = proto.kit === "giant",
+          terrain = proto.kit === "terrain";
+        if (giant && !giants.has(id)) continue;
+        const mask = terrain ? 1 << belts.indexOf(id) : 0;
+        const reach = terrain ? Math.max(3, Math.min(11, proto.effect.radius / cellKm)) : 0;
+        // 先比较入口周围能否形成连片地貌。达到规模后仍按地貌特征和魔力强弱选址。
+        const target = Math.round(3.5 * reach);
+        const ranked = [...areas.values()].map(({ cell, score }) => ({
+          cell, score, size: terrain ? footprint(cell, mask, reach, target).length : 0,
+        }));
+        ranked.sort((a, b) => b.size - a.size || b.score - a.score);
+        let count = 0;
+        for (const { cell: i } of ranked) {
+          const x = (i % W) + 0.5,
+            y = Math.floor(i / W) + 0.5;
+          const radius = giant
+            ? Math.max(6, Math.min(W * 0.024, 580 / cellKm))
+            : 2.5;
+          if (
+            !canPlace(x, y, proto) ||
+            M?.sites.some(
+              (s) =>
+                km(s.x, s.y, x, y) < cellKm * ((s.metrics.radius || 3) + radius),
+            )
+          )
+            continue;
+          const cells = terrain ? footprint(i, mask, reach, 420) : undefined;
+          if (cells && cells.length < 5) continue;
+          if (out.some((other:{x:number; y:number; metrics:{radius?:number;giant?:boolean}})=>
+                (giant || other.metrics.giant) && km(other.x,other.y,x,y)<cellKm*((other.metrics.radius||3)+radius))) continue;
+          const heading =
+            Math.atan2(
+              elev[i + W] - elev[i - W],
+              elev[i - (i % W) + wrapX((i % W) + 1)] -
+                elev[i - (i % W) + wrapX((i % W) - 1)],
+            ) +
+            Math.PI / 2;
+          const dimensions = cells ? measure(cells) : undefined;
+          const metrics = {
+            elev: elev[i],
+            radius: dimensions ? dimensions.spanKm / (2 * cellKm) : radius,
+            score: 0.78,
+            ...(dimensions || { spanKm: Math.round(radius * cellKm * 2) }),
+            giant,
+            cells,
+          };
+          if (habitats && cells) for (const n of cells) habitats[n] = 0;
+          out.push({ proto: id, x, y, metrics, heading });
+          if (++count >= (giant ? 1 : qScale(proto.quota[1]))) break;
+        }
+      }
+    }
+
     // 地貌在城市选址之前测量，历史和地图沿用这些场址。
-    function survey(P: any, Cl: any, Hy: any, cfg: any, labels: any) {
+    function survey(P: any, Cl: any, Hy: any, cfg: any, labels: readonly { type: string; x: number; y: number; h: number }[], geo?: GeoWorldData, M?: MagicHabitat) {
         const D = G.DataNaturals;
-        const { W, H, Rkm, wrapX, wrapD, qScale, out, canPlace } = geography(P, cfg);
+        const space = geography(P, cfg);
+        const { W, H, Rkm, wrapX, wrapD, qScale, out, canPlace } = space;
         const N = W * H, elev = P.elev, lake = Hy.lake, q = Hy.q;
         const halfIdx = (x: number, y: number) => (y >> 1) * (W >> 1) + (x >> 1);
         function addNat(proto: any, x: any, y: any, metrics: any, heading?: any): any {
@@ -379,6 +712,7 @@
                 cf++;
             }
         }
+        if (geo && geo.geoV>=2) landscapeSites(P, Cl, Hy, geo, M, space);
         return out;
     }
 
@@ -503,7 +837,7 @@
             return item;
         };
 
-        const sites = Cv.hist?.terrainSites || survey(P, Cl, Hy, cfg, labels);
+        const sites = Cv.hist?.terrainSites || survey(P, Cl, Hy, cfg, labels, world.Geo, world.M);
         const riverNamesByType: any = {
             'nat-delta': [400, '三角洲'], 'nat-waterfall': [450, '瀑布'], 'nat-canyon': [500, '峡谷']
         };
@@ -521,7 +855,7 @@
             if (site.shore) item.shore = site.shore;
             if (metrics.isIce) {
                 item.col = '#4a7d94';
-                item.text = `${item.name}绵延于高峻极境，万载蓝冰倾泻山谷，海拔约 ${Math.round(metrics.elev).toLocaleString('zh-CN')} 米，是罕有人迹的冰原奇观。`;
+                item.text = `${item.name}盘踞于高寒极境，万年蓝冰顺山谷缓缓推移，海拔约 ${Math.round(metrics.elev).toLocaleString('zh-CN')} 米，罕有人迹。`;
             }
         }
 
@@ -541,7 +875,7 @@
                 const widthM = km(x,y,x + Math.sin(heading)*width,y + Math.cos(heading)*width)*1000;
                 const passage = addNat(p, x, y, { score: .7 }, nl?.name, { heading, widthM });
                 passage.geoMeta.banks = banks;
-                passage.text = passage.name + '两岸各有港城。往来商船在岬角间收帆转向，沿岸船只在两港间接驳客货。';
+                passage.text = passage.name + '两岸各据一座港城。过往商船在岬角之间收帆转向，两港之间另有短程船只往返接驳客货。';
                 count++;
             }
         }
@@ -610,6 +944,16 @@
         }
     }
 
+    // 地表原格到聚落格的投影与选址、通路和历史共用。相邻的四格只结算一次。
+    function terrainFootprint(cells: readonly number[], width: number): Set<number> {
+        const local = new Set<number>();
+        const full = 2 * width;
+        for (const cell of cells) {
+            local.add(Math.floor(cell / (2 * full)) * width + Math.floor((cell % full) / 2));
+        }
+        return local;
+    }
+
     // 地貌只提取一次。历史使用同一组位置，终局再关联实际存续的城镇与圣山。
     function prepare(world: any, R: any) {
         const sites = build(world), h = world.Cv.hist;
@@ -618,12 +962,14 @@
         R.nature = { carry: factors(), drought: factors(), flood: factors(), oasisTowns: [] };
         for (const site of sites) {
             const effect = influence(site);
-            const areas = new Set<any>();
-            const add = (cell: any): any => {
+            const areas = new Set<number>();
+            const add = (cell: number) => {
                 const r = R.regionOf[cell];
                 if (r > 0 && R.weight[r] > 0) areas.add(r);
             };
-            if (site.shore) {
+            if (site.metrics.cells) {
+                for (const cell of terrainFootprint(site.metrics.cells, W)) if (h.land[cell]) add(cell);
+            } else if (site.shore) {
                 site.shore.forEach(add);
                 delete site.shore;
             } else if (site.geoMeta.banks) {
@@ -633,7 +979,7 @@
                 R.nature.oasisTowns.push(site.city);
             } else {
                 const x = site.x / 2, y = site.y / 2;
-                const radius = Math.max(1, effect.radius / cellKm);
+                const radius = G.DataNaturals.BY_ID[site.proto]?.kit ? effect.radius / cellKm : Math.max(1, effect.radius / cellKm);
                 const cos = Math.max(.15, Math.sin(y * Math.PI / H));
                 for (let j = Math.max(0, Math.floor(y-radius)); j < H && j <= y+radius; j++) {
                     for (let i = Math.floor(x-radius/cos); i <= x+radius/cos; i++) {
@@ -651,14 +997,14 @@
                 }
             }
             if (areas.size) {
-                const changes: any[] = [];
+                const changes: string[] = [];
                 for (const [key, label] of [['carry','人口承载'], ['drought','旱灾损失'], ['flood','洪灾损失']]) {
                     const v = effect[key];
                     if (v) changes.push(label + (v > 0 ? '增加' : '减少') + Math.abs(v) + '%');
                 }
-                site.impact = effect.reason + '，' + changes.join('，') + '。';
+                site.impact = [effect.reason, ...changes].join('，') + '。';
             } else {
-                site.impact = '附近没有可供定居的区域。';
+                site.impact = '周边没有可供定居的地方。';
             }
         }
         return sites;
@@ -671,9 +1017,10 @@
         const roads = new Float32Array(W * H).fill(1);
         for (const site of sites) {
             const effect = influence(site);
-            const radius = Math.max(effect.radius || 0, 1.65 * cellKm);
+            // 新增的局部胜景按千米范围计算，粗略世界中的一个格子可能比整个海湾还大。
+            const radius = G.DataNaturals.BY_ID[site.proto]?.kit ? effect.radius : Math.max(effect.radius || 0, 1.65 * cellKm);
             const cx = site.x / 2, cy = site.y / 2;
-            function weigh(i: any, dist: any) {
+            function weigh(i: number, dist: number) {
                 if (!land[i]) return;
                 const near = 1 - dist / radius;
                 const steep = Math.min(1, slopeN[i] / .055);
@@ -720,6 +1067,27 @@
                         road = site.metrics.isIce ? 4 : core ? 2.3 : .86;
                         farmland = site.metrics.isIce ? .1 : .62;
                         break;
+                    case 'nat-pinnacles':
+                    case 'nat-sinkholes':
+                    case 'nat-dunes':
+                    case 'magic-skysteps':
+                    case 'magic-amber':
+                    case 'magic-saltglass':
+                        road = core ? 1.8 : 1.15;
+                        farmland = core ? .68 : .86;
+                        town = core ? -.21 : -.03;
+                        break;
+                    case 'nat-mangrove':
+                    case 'magic-tidemeadow':
+                        road = 1.23;
+                        town = core ? -.15 : .11;
+                        farmland = core ? .75 : 1;
+                        break;
+                    case 'nat-travertine':
+                    case 'magic-mistflowers':
+                    case 'magic-skywater':
+                        town = .12 * flat;
+                        break;
                     case 'nat-summit':
                         town = -.36 * steep;
                         road = 1.15 + 2.6 * steep;
@@ -729,6 +1097,10 @@
                 towns[i] += near * town;
                 roads[i] *= 1 + near * (road - 1);
                 pot[i] = Math.min(1, pot[i] * (1 + near * (farmland - 1)));
+            }
+            if (site.metrics.cells) {
+                for (const i of terrainFootprint(site.metrics.cells, W)) weigh(i, 0);
+                continue;
             }
             if (site.shore) {
                 for (const i of site.shore) weigh(i, 0);
@@ -747,6 +1119,8 @@
     }
 
     function influence(site: any) {
+        const proto = G.DataNaturals.BY_ID[site.proto];
+        if (proto?.kit) return proto.effect;
         if (site.cat === 'magic') {
             const effect=G.DataNaturals.BY_ID[site.proto].effect;
             if (site.metrics.manual) return {...effect,radius:site.metrics.radiusKm};
@@ -756,18 +1130,18 @@
         return EFFECTS[site.proto];
     }
     const EFFECTS: any = {
-        'nat-oasis': { carry: 24, drought: -32, reason: '泉水供养绿洲城和沿途商队' },
-        'nat-strait': { carry: 12, reason: '两岸港城靠商船转运维生' },
-        'nat-greatlake': { carry: 12, drought: -18, reason: '湖滨渔场和灌溉水源支撑沿岸聚落' },
-        'nat-delta': { radius: 100, carry: 18, flood: 16, reason: '冲积沃土适宜耕作，低地容易受淹' },
-        'nat-reef': { radius: 130, carry: 8, flood: -10, reason: '近岸礁群提供渔场，削弱风浪' },
-        'nat-waterfall': { radius: 75, carry: 6, drought: -10, reason: '常流河水为沿岸村镇提供水力和灌溉' },
-        'nat-summit': { radius: 125, carry: -12, reason: '高寒山岭压缩可耕地' },
-        'nat-volcano': { radius: 90, carry: 9, reason: '火山灰形成肥沃的山麓农田' },
-        'nat-mesa': { radius: 75, carry: -7, reason: '陡崖分隔台地，可耕地零散' },
-        'nat-canyon': { radius: 85, carry: -9, flood: 12, reason: '狭窄谷底限制耕地，山洪集中' },
-        'nat-rift': { radius: 100, carry: 8, drought: -8, reason: '谷底聚水，冲积地适合垦殖' },
-        'nat-forest': { radius: 95, carry: -6, flood: -18, reason: '密林限制开垦，林地蓄水减缓洪峰' }
+        'nat-oasis': { carry: 24, drought: -32, reason: '泉水供养绿洲城与往来商队' },
+        'nat-strait': { carry: 12, reason: '两岸港城以商船转运为生' },
+        'nat-greatlake': { carry: 12, drought: -18, reason: '湖滨渔场与灌溉水源养活沿岸聚落' },
+        'nat-delta': { radius: 100, carry: 18, flood: 16, reason: '冲积沃土宜耕，低地易受水淹' },
+        'nat-reef': { radius: 130, carry: 8, flood: -10, reason: '近岸礁群供给渔场，并消减风浪' },
+        'nat-waterfall': { radius: 75, carry: 6, drought: -10, reason: '长流河水为沿岸村镇提供水力与灌溉' },
+        'nat-summit': { radius: 125, carry: -12, reason: '高寒山岭压缩了可耕地' },
+        'nat-volcano': { radius: 90, carry: 9, reason: '火山灰风化成肥沃的山麓农田' },
+        'nat-mesa': { radius: 75, carry: -7, reason: '陡崖分隔台地，耕地零散' },
+        'nat-canyon': { radius: 85, carry: -9, flood: 12, reason: '谷底狭窄，耕地有限，山洪易聚' },
+        'nat-rift': { radius: 100, carry: 8, drought: -8, reason: '谷底聚水，冲积地宜于垦殖' },
+        'nat-forest': { radius: 95, carry: -6, flood: -18, reason: '密林难以开垦，林地蓄水可减缓洪峰' }
     };
 
     G.NaturalWonders = { project, survey, siting, build, linkAncientCities, prepare, influence, hashHex, nearestRiverSegment, riverSite };

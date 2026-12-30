@@ -9,14 +9,14 @@
             const fqth = qth;
             const eastWidth = Float64Array.from({ length: FH }, (_: any, y: any) =>
                 Math.max(.12, Math.cos(Math.PI * ((y + .5) / FH - .5))));
-            const segDry = (ax: any, ay: any, bx: any, by: any) => routeSurface.segment(ax, ay, bx, by, 0);
-            const ptWet = (x: any, y: any) => routeSurface.medium(x, y) !== 0;
-            const fullCenter = (j: any) => [j % FW + .5, Math.floor(j / FW) + .5];
+            const segDry = (ax: number, ay: number, bx: number, by: number): boolean => routeSurface.segment(ax, ay, bx, by, 0);
+            const ptWet = (x: number, y: number) => routeSurface.medium(x, y) !== 0;
+            const fullCenter = (j: number): [number, number] => [j % FW + .5, Math.floor(j / FW) + .5];
             const mediumAtCenter = new Int8Array(FN).fill(-2);
-            const centerMedium = (j: any) => mediumAtCenter[j] === -2 ? (mediumAtCenter[j] = routeSurface.medium(...fullCenter(j))) : mediumAtCenter[j];
-            const cWet = (j: any) => centerMedium(j) !== 0;
+            const centerMedium = (j: number) => mediumAtCenter[j] === -2 ? (mediumAtCenter[j] = routeSurface.medium(...fullCenter(j))) : mediumAtCenter[j];
+            const cWet = (j: number) => centerMedium(j) !== 0;
             const edgeSeen = new Uint8Array(FN), edgeOpen = new Uint8Array(FN);
-            function clearEdge(i: any, j: any, d: any, medium: any) {
+            function clearEdge(i: number, j: number, d: number, medium: number) {
                 if (centerMedium(i) !== medium || centerMedium(j) !== medium) return false;
                 const bit = 1 << d;
                 if (!(edgeSeen[i] & bit)) {
@@ -141,6 +141,8 @@
             // 搜索串行执行。Heap 只读取 n 以内的元素，pop 会重写 top。
             const hp: { n: number; top: number; push(key: number, value: number): void; pop(): number } =
                 Reflect.construct(Heap, [4096]);
+            // 城址到格心的接入只取决于地表与水陆类型。仅在本轮细化内复用，同一城的海港和湖港分开。
+            const terminalCells = new Map<string, number>();
             function refine(cells: any, pa: any, pb: any, imp: any, water: any, toNet?: any) {
                 if (!cells.length)
                     return null;
@@ -166,7 +168,12 @@
                     pts.unshift(pa);
                 if (pb)
                     pts.push(pb);
-                function endpoint(point: any, terminal: any) {
+                function endpoint(point: [number, number], terminal: readonly number[] | null | undefined) {
+                    const key = terminal ? medium + '/' + point[0] + '/' + point[1] : null;
+                    if (key !== null) {
+                        const known = terminalCells.get(key);
+                        if (known !== undefined) return known;
+                    }
                     const base = cellAtF(point), cx = base % FW, cy = Math.floor(base / FW);
                     let best = -1, distance = Infinity;
                     for (let dy = -3; dy <= 3; dy++)
@@ -183,6 +190,7 @@
                             distance = d;
                             best = j;
                         }
+                    if (key !== null) terminalCells.set(key, best);
                     return best;
                 }
                 const start = endpoint(pts[0], pa), goal = endpoint(pts[pts.length - 1], pb);
@@ -683,10 +691,28 @@
                     if (r.imp === 'trunk')
                         roadOut.seaTrunk.push(l);
                 }
-                const sheltered = r.lake || (r.km <= 840 && r.cells.every((c: any) => dCoast[c] * cellKm <= 120));
+                const sheltered = r.lake || (r.km <= 840 && r.cells.every((c: number) => dCoast[c] * cellKm <= 120));
                 connectedPorts.add(r.a);
                 connectedPorts.add(r.b);
-                seaLanes.push({ sheltered, imp: r.imp, sa: r.a, sb: r.b, km: Math.round(r.km), flow: r.flow || 'coastal', oneWay: !!r.oneWay, season: r.season || 0, lines });
+                // 通航窗口与最有利风季分开。春分是 0，全年无偏好的湖线、动力线记 -1。
+                let open = 4095;
+                if (geoSoc && !r.lake) {
+                    const { cW, cH } = geoSoc.identity;
+                    for (const line of lines) for (let k = 0; k < line.length; k += 2) {
+                        const x = (Math.floor(line[k]) % FW + FW) % FW;
+                        const y = Math.max(0, Math.min(FH - 1, Math.floor(line[k + 1])));
+                        if (!geoSoc.surface.marineClass[y * FW + x]) continue;
+                        const ci = Math.floor(y * cH / FH) * cW + Math.floor(x * cW / FW);
+                        open &= ~geoSoc.coarse.iceMonthMask[ci];
+                    }
+                }
+                const seasonMask = (open & 14 ? 1 : 0) | (open & 112 ? 2 : 0) |
+                    (open & 896 ? 4 : 0) | (open & 3073 ? 8 : 0);
+                const neutral = r.lake || (cfg.endYear || 0) >= 4780;
+                seaLanes.push({ sheltered, imp: r.imp, sa: r.a, sb: r.b, km: Math.round(r.km),
+                    flow: r.flow || 'coastal', oneWay: !!r.oneWay,
+                    ...(cfg.geoV >= 2 ? { season: neutral ? -1 : r.season ?? -1, seasonMask, allYear: open === 4095 }
+                        : { season: r.season || 0 }), lines });
                 builtSea.push(r);
             }
             for (const r of seaRoutes) publishLane(r);

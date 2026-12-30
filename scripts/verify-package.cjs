@@ -64,6 +64,10 @@ for (const rel of KEY_FILES) {
 // 2. 版本单一来源全位点一致性
 const version = readVersion(root);
 const expectBuild = versionBuild(version);
+const pkg = require("../package.json");
+const lock = require("../package-lock.json");
+if ([pkg.version, lock.version, lock.packages?.[""]?.version].every(v => v === version)) ok(`npm 项目版本 ${version}`);
+else fail("package.json 或 package-lock.json 的项目版本与 APP_VERSION 不一致");
 const py = fs.readFileSync(path.join(root, "windows/server.py"), "utf8");
 const pyVer = py.match(/APP_VERSION\s*=\s*'([^']+)'/);
 const pyBuild = py.match(/BUILD\s*=\s*b'([^']+)'/);
@@ -101,6 +105,14 @@ if (fs.existsSync(engineIndex)) {
 }
 
 // 3. 全 5 个 HTML 入口引用的本地资源必须存在
+const htmlAll = readIf("engine/index.html");
+const stampInHtml = (rel) => {
+  const m = htmlAll.match(new RegExp('src="' + rel.replace(/\//g, "\\/").replace(/\./g, "\\.") + '\\?build=([^"]+)"'));
+  return m ? m[1] : null;
+};
+
+const cfgStamp = stampInHtml("app/config.js");
+const globalStampMap = new Map(); // siteRelPath -> Map<sourceLabel, stamp>
 const HTML_ENTRIES = [
   "index.html",
   "engine/index.html",
@@ -116,11 +128,13 @@ for (const entryRel of HTML_ENTRIES) {
   }
   const html = fs.readFileSync(entryPath, "utf8");
   const entryDir = path.dirname(entryPath);
-  const refs = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|wasm))[^"]*"/g)].map((m) => m[1]);
+  const refs = html.matchAll(/\b(?:src|href)\s*=\s*["']([^"']+\.(?:js|css|wasm)(?:\?[^"']*)?)["']/gi);
   let checked = 0;
   let missing = 0;
-  for (const ref of refs) {
-    if (/^(https?:|data:)/.test(ref)) continue;
+  for (const [, rawRef] of refs) {
+    if (/^(https?:|data:)/.test(rawRef)) continue;
+    recordStamp(entryRel, entryDir, rawRef, null);
+    const ref = rawRef.split("?")[0];
     const target = path.resolve(entryDir, ref);
     checked++;
     if (!fs.existsSync(target)) { fail(`${entryRel} 引用缺失: ${ref}`); missing++; }
@@ -129,7 +143,6 @@ for (const entryRel of HTML_ENTRIES) {
 }
 
 // 4. 全部 8 个 Worker 入口存在性与 importScripts 依赖校验
-const globalStampMap = new Map(); // siteRelPath -> Map<sourceLabel, stamp>
 function recordStamp(sourceLabel, baseDir, rawRef, explicitStamp) {
   if (!rawRef || /^(https?:|data:)/.test(rawRef)) return;
   const [cleanRef, q] = rawRef.split("?");
@@ -137,6 +150,9 @@ function recordStamp(sourceLabel, baseDir, rawRef, explicitStamp) {
   if (!st && q) {
     const m = q.match(/(?:^|&)(?:build|v)=([^&]+)/);
     if (m) st = m[1];
+  }
+  if (HTML_ENTRIES.includes(sourceLabel) && (!st || st !== cfgStamp)) {
+    fail([sourceLabel, cleanRef, "缓存戳应为", cfgStamp, "实际为", st || "缺失"].join(" "));
   }
   if (!st) return;
   const abs = path.resolve(baseDir, cleanRef);
@@ -146,15 +162,6 @@ function recordStamp(sourceLabel, baseDir, rawRef, explicitStamp) {
   globalStampMap.get(siteRel).set(sourceLabel, st);
 }
 
-for (const entryRel of HTML_ENTRIES) {
-  const entryPath = path.join(siteDir, entryRel);
-  if (!fs.existsSync(entryPath)) continue;
-  const html = fs.readFileSync(entryPath, "utf8");
-  const entryDir = path.dirname(entryPath);
-  for (const m of html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|wasm)(?:\?[^"]*)?)"/g)) {
-    recordStamp(entryRel, entryDir, m[1], null);
-  }
-}
 
 const workerPath = path.join(siteDir, "engine/core/worker.js");
 let workerDeps = [];
@@ -162,7 +169,7 @@ if (fs.existsSync(workerPath)) {
   const src = fs.readFileSync(workerPath, "utf8");
   const rbM0 = src.match(/RESOURCE_BUILD\s*=\s*["']([^"']+)["']/);
   const rb0 = rbM0 ? rbM0[1] : null;
-  const seg = src.match(/importScripts\(\.\.\.\[([\s\S]*?)\]\.map/);
+  const seg = src.match(/importScripts\(\.\.\.\[([^\]]*)\]\.map\(\s*\(?(\w+)\)?\s*=>\s*\2\s*\+\s*['"]\?build=['"]\s*\+\s*RESOURCE_BUILD\s*\)\)/);
   if (seg) {
     workerDeps = [...seg[1].matchAll(/['"]([^'"]+\.js)['"]/g)].map((m) => m[1]);
     const coreDir = path.dirname(workerPath);
@@ -173,7 +180,7 @@ if (fs.existsSync(workerPath)) {
     }
     if (missing === 0) ok(`worker importScripts 的 ${workerDeps.length} 个依赖均存在`);
   } else {
-    fail("worker.js 中未找到 importScripts 清单段");
+    fail("worker.js 中未找到统一使用 RESOURCE_BUILD 的 importScripts 清单");
   }
 }
 
@@ -246,14 +253,7 @@ if (manifestPath) {
 
 // 6. 全链路强缓存版本戳同步检查
 {
-  const htmlAll = readIf("engine/index.html");
-  const stampInHtml = (rel) => {
-    const m = htmlAll.match(new RegExp('src="' + rel.replace(/\//g, "\\/").replace(/\./g, "\\.") + '\\?build=([^"]+)"'));
-    return m ? m[1] : null;
-  };
-
   // 6a) config / main / worker 三处同批
-  const cfgStamp = stampInHtml("app/config.js");
   const mainStamp = stampInHtml("app/main.js");
   const mainSrc = readIf("engine/app/main.js");
   const workerStampM = mainSrc.match(/core\/worker\.js\?build=([^'"]+)/);
@@ -314,8 +314,8 @@ if (manifestPath) {
     /creation-analysis-worker\.js/.test(taSrc) && /workerUrl\.search\s*=\s*scriptUrl\.search/.test(taSrc)
     || new RegExp(`creation-analysis-worker\\.js\\?build=${rb}`).test(taSrc)
   );
-  const deepAtlasExists = fs.existsSync(path.join(siteDir, "engine/core/deep-atlas.js"));
-  const deepAtlasStampOk = deepAtlasExists && /deep-atlas\.js\?build=['"]\s*\+\s*RESOURCE_BUILD/.test(workerSrc);
+  // 地表与深域在推演开始前共同分矿，和主计算依赖一起带戳载入。
+  const deepAtlasStampOk = workerDeps.filter(dep => dep === "deep-atlas.js").length === 1;
   if (rb && coastM?.[1] === rb && saveM?.[1] === rb && imgWorkerM?.[1] === rb && expWorkerM?.[1] === rb && cityWorkerM?.[1] === rb && taWorkerOk && deepAtlasStampOk)
     ok(`子 Worker 外层加载戳与 RESOURCE_BUILD 同步 (${rb}: coast/save/image-import/export/city/analysis/deep-atlas)`);
   else
@@ -383,6 +383,8 @@ if (manifestPath) {
 
 // 7. 仓库源守门（默认 site 目录且存在 src/ 时运行）：三表一致性 + Rust/ABI 导出对齐
 const isDefaultRepoSite = !skipSourceGates && !manifestPath && siteDir === path.resolve(root, "site") && fs.existsSync(path.join(root, "src"));
+const buildTsSrc = isDefaultRepoSite ? fs.readFileSync(path.join(root, "scripts/build-ts.cjs"), "utf8") : "";
+const registeredPairs = [...buildTsSrc.matchAll(/\[\s*"([^"]+\.ts)"\s*,\s*"([^"]+\.js)"\s*\]/g)];
 if (isDefaultRepoSite) {
   // 7a) src/**/*.ts ↔ scripts/build-ts.cjs ↔ .gitignore 三表守门
   const tsFiles = [];
@@ -396,8 +398,6 @@ if (isDefaultRepoSite) {
     }
   };
   walkTs(path.join(root, "src"));
-  const buildTsSrc = fs.readFileSync(path.join(root, "scripts/build-ts.cjs"), "utf8");
-  const registeredPairs = [...buildTsSrc.matchAll(/\[\s*"([^"]+\.ts)"\s*,\s*"([^"]+\.js)"\s*\]/g)];
   const registeredTs = new Set(registeredPairs.map((m) => m[1]));
   // Private imports of the registered compatibility worker are bundled, never loaded as classic scripts.
   const TS_WHITELIST = new Set(["src/world-package.ts", "src/rust-kernel/kernel-abi.ts", "src/mod-compat.ts", "src/mod-js-check.ts"]);
@@ -502,6 +502,100 @@ if (isDefaultRepoSite) {
   } else {
     fail(`发现未在运行时 TS 代码中绑定的 Rust 导出: ${orphanExports.map((e) => `${e.file}:${e.name}`).join(", ")}`);
   }
+}
+
+// 7c) 交付包和源码共用同一组地理契约。包内只读登记表，绝不执行待校验脚本。
+{
+  const before = fails.length;
+  const modules = ["geology", "ocean", "hydro-regime", "hazards"];
+  const ordered = ["hydro.js", ...modules.map(name => name + ".js")];
+  for (const [index, name] of ordered.entries()) {
+    const pos = workerDeps.indexOf(name);
+    if (pos < 0 || pos !== workerDeps.lastIndexOf(name) || (index && pos <= workerDeps.indexOf(ordered[index - 1])))
+      fail("7c 地理模块缺失、重复或加载顺序错误: " + name);
+  }
+  const core = readIf("engine/core/hazards.js");
+  const schema = core.match(/schemaVersion\s*:\s*(\d+)/)?.[1];
+  const main = readIf("engine/app/main.js");
+  const worker = readIf("engine/core/worker.js");
+  const snapshot = readIf("engine/core/world-snapshot.js");
+  const stamp = worker.match(/RESOURCE_BUILD\s*=\s*["']([^"']+)["']/)?.[1];
+  // 两种签名统一由主线程按存档身份生成，推演线程读取与导入回写必须使用同一份签名。
+  const earthSignature = main.match(/function earthSignatureFor\([^)]*\)\s*\{[\s\S]*?\n\}/)?.[0] || "";
+  const worldSignature = main.match(/function snapshotSignatureFor\([^)]*\)\s*\{[\s\S]*?\n\}/)?.[0] || "";
+  if (schema !== "4" || !earthSignature.includes("&gs=" + schema + ":") || !worldSignature.includes("&gs=" + schema + '"') ||
+      !earthSignature.includes("isPersonalEarthSlot(st)") || !earthSignature.includes("Config.encode(st)") ||
+      !worker.includes("m.earthSignature") || !worker.includes("m.snapshotSignature") ||
+      !worker.includes("EarthCache.save(earthSignature,") || !worker.includes("WorldSnapshot.save(snapshotSignature,") ||
+      !/root\[['"]Geo['"]\]\s*=\s*world\.Geo\b/.test(snapshot) ||
+      !/root\[['"]geoSchema['"]\]\s*=\s*world\.Geo\.schemaVersion\b/.test(snapshot) ||
+      !/world\.geoSchema\s*===\s*4\b/.test(snapshot))
+    fail("7c Geo、geoSchema 或普通世界与地球快照签名不一致");
+
+  const table = (source, key) => source.match(new RegExp("\\b" + key + "\\s*=\\s*([^;]+);"))?.[1] || "";
+  const shell = readIf("app/site.js");
+  const bridge = readIf("app/engine-bridge.js");
+  const render = readIf("engine/core/render.js");
+  const studio = table(readIf("engine/app/export-studio.js"), "TOPICS");
+  const globe = table(main, "globeList");
+  for (const key of ["basin", "ocean", "geology", "hazard", "regime"]) {
+    const item = new RegExp("\\[\\s*['\"]" + key + "['\"]\\s*,");
+    const topic = key === "regime" ? "basin" : key;
+    if (key === "regime") {
+      for (const [label, source] of [["左栏", shell], ["引擎", main], ["渲染器", render]]) {
+        if (!/\bbasinMode\b/.test(source) || !/\bregime\b/.test(source)) fail("7c " + label + " 缺少 A6 双模式");
+      }
+    } else {
+      const group = key === "basin" ? "TOPICS" : key === "ocean" ? "SEASON_MAPS" : "PLATE_MAPS";
+      if (!item.test(table(shell, "topicGroups"))) fail("7c 左栏未登记 " + key);
+      if (!item.test(table(main, group))) fail("7c 引擎 " + group + " 未登记 " + key);
+      if (!new RegExp("\\b" + key + "\\b").test(render)) fail("7c 渲染器未登记 " + key);
+    }
+    if (!new RegExp("\\b" + (key === "regime" ? "basinMode" : key) + "\\b").test(bridge))
+      fail("7c 外壳桥接缺少 " + key);
+    if (key === "ocean" ? !/seasonalTopics\(\s*["']ocean["']/.test(studio) : !item.test(studio))
+      fail("7c 导出台未登记 " + key);
+    if (!new RegExp("\\[\\s*['\"]" + key + "['\"]\\s*,\\s*['\"]" + topic + "['\"]").test(globe))
+      fail("7c Globe 未登记 " + key + " → " + topic);
+  }
+
+  const columns = {
+    geoRockIdx: "Int32Array", geoRockVal: "Uint8Array", geoOreIdx: "Int32Array",
+    geoOreKind: "Uint8Array", geoOreGrade: "Uint8Array", geoSpringIdx: "Int32Array",
+    geoSpringFlow: "Uint16Array", geoWadiAnchors: "Float32Array", geoWadiMode: "Uint8Array"
+  };
+  function checkColumns(source, label) {
+    const fields = [...source.matchAll(/\b(geo\w+)\s*:\s*(\w+)/g)];
+    if (fields.length !== Object.keys(columns).length ||
+        new Set(fields.map(m => m[1])).size !== fields.length ||
+        fields.some(([, key, type]) => columns[key] !== type))
+      fail("7c " + label + " 的 CreationGeoBlock v1 列或构造器非法");
+  }
+  const creation = readIf("engine/core/creation.js");
+  checkColumns(table(creation, "geoColumnsSim"), "creation.js");
+  if (!/\bgeoEditMeta\b/.test(creation)) fail("7c 缺少 geoEditMeta");
+  if (isDefaultRepoSite) {
+    const source = file => fs.readFileSync(path.join(root, file), "utf8");
+    for (const mod of modules) {
+      if (registeredPairs.filter(m => m[1] === "src/sim/" + mod + ".ts" && m[2] === "site/engine/core/" + mod + ".js").length !== 1)
+        fail("7c 地理模块构建路径不一致: " + mod);
+    }
+    const types = source("src/sim/geo-types.d.ts");
+    checkColumns(types.match(/interface\s+CreationGeoBlock\s*\{([\s\S]*?)\n\}/)?.[1] || "", "geo-types.d.ts");
+    checkColumns(table(source("src/sim/parts/creation/01-body.ts"), "geoColumnsSim"), "创作底稿源码");
+    const rootType = source("src/sim/world-snapshot.ts").match(/interface SnapshotRoot\s*\{([\s\S]*?)\n\}/)?.[1] || "";
+    if (!/\bGeo\??:\s*GeoWorldData/.test(rootType) || !/\bgeoSchema\??:/.test(rootType))
+      fail("7c world-snapshot.ts 未声明 Geo 和 geoSchema");
+    for (const [label, text, key] of [
+      ["瓦片", source("src/ui/tile-store.ts"), "TILE_REV"],
+      ["城图", readIf("engine/town/town-view.js"), "BUILD"],
+      ["城图构建", source("scripts/build-town-worker.cjs"), "TOWN_STAMP"]
+    ]) {
+      if (!stamp || !new RegExp("\\b" + key + "\\s*=\\s*['\"]" + stamp + "['\"]").test(text))
+        fail("7c " + label + " 与地理资源批次不同步");
+    }
+  }
+  if (before === fails.length) ok("7c 地理模块、四端专题、Geo 快照与 CreationGeoBlock v1 同步 (schema=" + schema + ")");
 }
 
 if (!skipSourceGates) try {

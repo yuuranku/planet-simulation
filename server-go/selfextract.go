@@ -31,7 +31,6 @@ type embeddedResolution struct {
 	siteDir        string
 	stateDir       string
 	runningPort    int    // >0：已有同版或更新版实例在跑，端口为该实例端口（不解压直接复用）
-	runningBuild   string // 运行中实例的构建号（数字串）
 	runningVersion string // 运行中实例的版本号（manifest 或引擎页标题）
 	payloadSha256  string // 本进程内嵌 payload 的哈希（供端口复用入口二次校验）
 }
@@ -75,10 +74,6 @@ func parseManifest(data []byte) (payloadManifest, error) {
 	var m payloadManifest
 	err := json.Unmarshal(data, &m)
 	return m, err
-}
-
-func embeddedIndexBytes() ([]byte, error) {
-	return fs.ReadFile(embeddedPayloadFS, "payload/index.html")
 }
 
 // payloadDirName 本版本专属目录：版本 + 内容哈希前 8 位。不同版本天然隔离，
@@ -149,6 +144,10 @@ func parseVersion(s string) parsedVersion {
 			// 兼容无短横线预发布写法（如 1.7.0.5rc1 < 1.7.0.5）。
 			prePart = p[end:]
 		}
+	}
+	// 1.7 系列的四段版用第三段表示更新批次，按 10、20、30、40 的次序比较。
+	if len(nums) == 4 && nums[0] == 1 && nums[1] == 7 {
+		nums[2] *= 10
 	}
 	return parsedVersion{nums: nums, pre: prePart}
 }
@@ -223,10 +222,18 @@ func compareVersions(a, b parsedVersion) int {
 }
 
 type runningInfo struct {
-	build       string
 	version     string
 	sha         string
 	hasManifest bool
+	directoryID string
+}
+
+func (info runningInfo) reusableFor(embedded payloadManifest, directoryID string) bool {
+	if directoryID == "" || info.directoryID != directoryID || info.version == "" {
+		return false
+	}
+	cmp := compareVersions(parseVersion(info.version), parseVersion(embedded.Version))
+	return cmp > 0 || cmp == 0 && info.hasManifest && info.sha != "" && info.sha == embedded.PayloadSha256
 }
 
 // probeInstance 探运行中实例：身份端点确认是本程序，manifest.json 给出版本与
@@ -252,8 +259,6 @@ func probeInstance(client *http.Client, port int) (runningInfo, bool) {
 			return info, false
 		}
 	}
-	info.build = b
-
 	if resp2, err := client.Get(base + "/manifest.json"); err == nil {
 		data, rerr := io.ReadAll(io.LimitReader(resp2.Body, 8192))
 		resp2.Body.Close()
@@ -266,7 +271,7 @@ func probeInstance(client *http.Client, port int) (runningInfo, bool) {
 		}
 	}
 	if info.version == "" {
-		if resp3, err := client.Get(base + "/engine/index.html"); err == nil {
+		if resp3, err := client.Get(base + "/engine/"); err == nil {
 			data, rerr := io.ReadAll(io.LimitReader(resp3.Body, 16384))
 			resp3.Body.Close()
 			if rerr == nil && resp3.StatusCode == http.StatusOK {
@@ -281,6 +286,7 @@ func probeInstance(client *http.Client, port int) (runningInfo, bool) {
 			}
 		}
 	}
+	info.directoryID = probeDirectory(client, base)
 	return info, true
 }
 
@@ -289,6 +295,11 @@ func probeInstance(client *http.Client, port int) (runningInfo, bool) {
 // 滞留 120 秒的锁（持锁进程已不在）改名接管而非直删，原持有者按锁内容 PID 核对后释放，
 // 不会误删新持有者的锁。
 func acquireExtractLock(appDir string) (func(), bool) {
+	release, ok, _ := acquireExtractLockWithErr(appDir)
+	return release, ok
+}
+
+func acquireExtractLockWithErr(appDir string) (func(), bool, error) {
 	lockPath := filepath.Join(appDir, ".extract.lock")
 	myMark := fmt.Sprintf("%d %d\n", os.Getpid(), time.Now().Unix())
 	release := func() {
@@ -302,7 +313,11 @@ func acquireExtractLock(appDir string) (func(), bool) {
 		if err == nil {
 			_, _ = f.WriteString(myMark)
 			f.Close()
-			return release, true
+			return release, true, nil
+		}
+		// 仅文件已存在表示存在并发提取进程；权限拒绝、只读目录或磁盘满等致命 I/O 错误立刻返回，绝不空等 45 秒误报冲突。
+		if !errors.Is(err, os.ErrExist) {
+			return func() {}, false, fmt.Errorf("无法创建提取锁（目录不可写或磁盘空间不足）：%w", err)
 		}
 		if st, serr := os.Stat(lockPath); serr == nil && time.Since(st.ModTime()) > 120*time.Second {
 			// 改名接管失败（Windows 文件被占）不能直接 continue：那会跳过 deadline 与 sleep 陷入忙等。失败落回下方等待。
@@ -313,7 +328,7 @@ func acquireExtractLock(appDir string) (func(), bool) {
 			}
 		}
 		if time.Now().After(deadline) {
-			return func() {}, false
+			return func() {}, false, nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -321,9 +336,9 @@ func acquireExtractLock(appDir string) (func(), bool) {
 
 // resolveEmbedded 是 §5 的步骤 2–3：先探测同版或更新版实例（同版还须内容哈希一致才复用），
 // 命中则不解压、不覆盖；再在提取锁内按版本专属目录释放或复用已释放资源。
-func resolveEmbedded() (embeddedResolution, error) {
+func resolveEmbedded(directoryID string) (embeddedResolution, error) {
 	embedded, err := parseManifest(embeddedManifest)
-	if err != nil || embedded.Version == "" {
+	if err != nil || embedded.Version == "" || !blobNameRe.MatchString(embedded.PayloadSha256) {
 		return embeddedResolution{}, errors.New("内嵌 manifest 无效")
 	}
 	appDir, err := payloadAppDir()
@@ -343,72 +358,13 @@ func resolveEmbedded() (embeddedResolution, error) {
 	// 步骤 2：探测已运行实例（上次端口优先，其次默认端口）。
 	// 同版或更新版在跑 → 打开其页面退出；只有旧版在跑 → 不抢占它，
 	// 继续走自己的版本目录并在新端口服务（旧实例在其目录里不受影响）。
-	entry, entryErr := embeddedIndexBytes()
-	client := &http.Client{
-		Timeout:   350 * time.Millisecond,
-		Transport: &http.Transport{Proxy: nil},
-	}
-	probePorts := []int{}
-	seenPort := map[int]bool{}
-	addPort := func(p int) {
-		if p > 0 && !seenPort[p] {
-			seenPort[p] = true
-			probePorts = append(probePorts, p)
-		}
-	}
-	if data, err := os.ReadFile(filepath.Join(stateDir, PortFileName)); err == nil {
-		if v, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
-			addPort(v)
-		}
-	}
-	for p := DefaultPort; p < DefaultPort+25; p++ {
-		addPort(p)
-	}
-	mineVer := parseVersion(embedded.Version)
-	for _, p := range probePorts {
+	client := probeClient()
+	defer client.CloseIdleConnections()
+	for _, p := range localPorts(filepath.Join(stateDir, PortFileName)) {
 		info, ok := probeInstance(client, p)
-		if !ok {
-			continue
-		}
-		if info.version != "" {
-			cmp := compareVersions(parseVersion(info.version), mineVer)
-			if cmp > 0 {
-				res.runningPort = p
-				res.runningBuild = info.build
-				res.runningVersion = info.version
-				return res, nil
-			}
-			if cmp == 0 {
-				if info.hasManifest {
-					if info.sha == embedded.PayloadSha256 {
-						res.runningPort = p
-						res.runningBuild = info.build
-						res.runningVersion = info.version
-						return res, nil
-					}
-					continue // 同版本不同内容：不能打开旧页面，走自己的目录
-				}
-				// 无 manifest 的旧实例无法核对内容哈希；仅当本包无哈希时才退回首页比对。
-				if embedded.PayloadSha256 == "" && entryErr == nil && sameInstance(client, p, []byte(Build), entry, "") {
-					res.runningPort = p
-					res.runningBuild = info.build
-					res.runningVersion = info.version
-					return res, nil
-				}
-			}
-			continue // 旧版在跑：不复用，走自己的目录
-		}
-		// 版本读不到时退回构建号比较（旧实例无 manifest 的兼容路径）。
-		if mine, err1 := strconv.Atoi(Build); err1 == nil {
-			if running, err2 := strconv.Atoi(info.build); err2 == nil && running > mine {
-				res.runningPort = p
-				res.runningBuild = info.build
-				return res, nil
-			}
-		}
-		if entryErr == nil && sameInstance(client, p, []byte(Build), entry, "") {
+		if ok && info.reusableFor(embedded, directoryID) {
 			res.runningPort = p
-			res.runningBuild = info.build
+			res.runningVersion = info.version
 			return res, nil
 		}
 	}
@@ -420,7 +376,10 @@ func resolveEmbedded() (embeddedResolution, error) {
 			res.siteDir = payloadDir
 			return res, nil
 		}
-		release, locked := acquireExtractLock(appDir)
+		release, locked, lockErr := acquireExtractLockWithErr(appDir)
+		if lockErr != nil {
+			return embeddedResolution{}, lockErr
+		}
 		if !locked {
 			continue
 		}

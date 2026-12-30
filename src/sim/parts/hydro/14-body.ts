@@ -4,7 +4,7 @@
         // 再把近岸陆地按岸坡包络收口到湖面高度——湖岸就是湖面那条等高线，色带、晕渲与等高线都绕湖而行，不再被湖岸截断。
         // 同生湖（湖底齐平在 1 m）不再显示成按格子描出的圆角方块。只用于显示：推演仍按 lakeSoft，同一种子的河流、城市、国名不变。
         let lakeRel: any = null, lakeLv: any = null, lakeNear: any = null;
-        if (!imported || authored && inputLakes?.some((v: any, i: any) => v && (cfgHyd.authoredPresent || PHyd.outlineLakes || eD[i] <= 0))) {
+        if (!imported || authored && inputLakes?.some((v: number, i: number) => v && (cfgHyd.authoredPresent || PHyd.outlineLakes || eD[i] <= 0))) {
             ({ lakeRel, lakeLv, lakeNear } = lakeGeometry(WHyd, HHyd, eD, dispElev, lakeHyd, lakeLevel, oceanHyd, authored ? inputLakes : null, bedShift, nbHyd));
             // 旧的 0–1 湖面场（政区、道路、通行判断按格读取）改由同一湖岸导出，与显示一致
             for (let i = 0; i < NHyd; i++) {
@@ -27,5 +27,17 @@
                     available += deficit * Math.min(1, qs[s][i] / qHyd[i]);
                 }
                 irrigationReliabilityHyd[i] = Math.round(255 * (weight > 0 ? available / weight : 1));
+            }
+        }
+        // 河段代表断面取本段年流量最大格，排除与下游共用的汇流点。用物理格而非切角后的插值流量。
+        const riverMeltShare = new Float32Array(reaches.length);
+        for (let r = 0; r < reaches.length; r++) {
+            const cells: number[] = reaches[r].cells;
+            const joined = meta[r].kind === 'conf' ? meta[r].cell : -1;
+            let peak = 0;
+            for (const cell of cells) {
+                if (cell === joined || qHyd[cell] <= peak) continue;
+                peak = qHyd[cell];
+                riverMeltShare[r] = Math.min(1, Math.max(0, qSnowHyd[cell] / peak));
             }
         }

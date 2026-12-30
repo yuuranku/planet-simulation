@@ -11,11 +11,11 @@ interface DeepReliefScope {
 const cache = new WeakMap();
 const unit = (t: number): number => Math.max(0, Math.min(1, t));
 const smooth = (t: number): number => (t=unit(t), t*t*(3-2*t));
-function rgb(hex: any) {
+function rgb(hex: string) {
     const n=parseInt(hex.slice(1),16);
     return [n>>16,n>>8&255,n&255];
 }
-function canvas(w: any,h: any) {
+function canvas(w: number,h: number) {
     const c=document.createElement('canvas');
     c.width=w; c.height=h;
     return c;
@@ -45,7 +45,7 @@ function texture(seed: any,q: any) {
     const ridge=new Float32Array(65536), rock=new Float32Array(65536);
     for(let y=0;y<256;y++) for(let x=0;x<256;x++) {
         const i=y*256+x, a=smooth((x-220)/36), b=smooth((y-220)/36);
-        function grain(scale: any,offset: any) {
+        function grain(scale: number,offset: number) {
             const s=scale/q, px=x*s+offset, py=y*s;
             const left=n(px,py);
             let value=left;
@@ -139,6 +139,7 @@ function fields(layer: any): any {
     const up=(f: any)=>spline(f,W,H);
     const out: any={claim:up(Float32Array.from(layer.seat,v=>v?1:0)),open:up(open),lake:up(pool),z:up(z),dx,dy,streams,narrow,
         hot:up(hot),crystal:up(crystal),organic:up(organic),fault:cave?null:up(fault)};
+    if(cave)out.channels=channels(streams,layer.down,layer.flow,W);
     if(!cave) {
         // 使用地表相同的七抽头水深滤波。陆地保留实测山脉，颜色压低以突出海床。
         const w=W*2,h=H*2;
@@ -155,14 +156,59 @@ function fields(layer: any): any {
     }
     return out;
 }
-// 河道在相邻格的公共边上接合。弯头用相切圆弧；支流保持真实汇合关系。
-function channel(mask: any,x: any,y: any) {
-    const a=(!!(mask&4) as unknown as number)-(!!(mask&8) as unknown as number), b=(!!(mask&2) as unknown as number)-(!!(mask&1) as unknown as number);
-    if(a && b) return Math.abs(Math.sqrt((x-.5*a)**2+(y-.5*b)**2)-.5);
-    let d=x*x+y*y;
-    if(mask&(x<0?8:4)) d=Math.min(d,y*y);
-    if(mask&(y<0?1:2)) d=Math.min(d,x*x);
-    return Math.sqrt(d);
+// 每条暗河只有一个出口。主干在格心附近转弯，支流汇入主干中点，避免十字交叉。
+type ChannelPiece = [number,number,number,number,number,number];
+function channels(masks: Uint8Array, down: Int32Array, flow: Uint8Array, W: number) {
+    const segments = new Map<number,ChannelPiece[]>();
+    // 相邻两格共同决定过边位置。连续弯道向内收，直段沿上下游走势过渡。
+    const edge = [[0,-.5],[0,.5],[.5,0],[-.5,0]];
+    const bend=(i:number,axis:number)=>Number(!!(masks[i]&(1<<axis)))-Number(!!(masks[i]&(1<<(axis^1))));
+    for (let i=0;i<masks.length;i++) {
+        if(!masks[i])continue;
+        const adj=[i-W,i+W,i%W===W-1?i+1-W:i+1,i%W?i-1:i+W-1];
+        const branches=[0,1,2,3].filter(s=>masks[i]&(1<<s)).sort((a,b)=>flow[adj[b]]-flow[adj[a]]);
+        const outlet=branches.find(s=>adj[s]===down[i]);
+        const inputs=branches.filter(s=>s!==outlet);
+        const pieces:ChannelPiece[]=[];
+        const width=(s:number)=>.042+.00105*flow[down[i]===adj[s]?i:adj[s]];
+        const port=(s:number)=>{
+            const [x,y]=edge[s],j=adj[s],axis=x?1:2;
+            const shift=.145*(bend(i,axis)+bend(j,axis));
+            return [x||shift,y||shift];
+        };
+        const curve=(s:number,x:number,y:number,w:number)=>{
+            const [u,v]=port(s),r=width(s);
+            const steps=u*y===v*x?1:6;
+            let a=u,b=v,h=r;
+            for(let n=1;n<=steps;n++){
+                const t=n/steps, m=1-t;
+                const X=m*m*u+t*t*x,Y=m*m*v+t*t*y,z=m*r+t*w;
+                pieces.push([a,b,X-a,Y-b,h,z-h]);
+                a=X;b=Y;h=z;
+            }
+        };
+        if (outlet!==undefined && inputs.length) {
+            const main=inputs[0];
+            const [u,v]=port(main),[a,b]=port(outlet);
+            curve(main,a,b,width(outlet));
+            const x=(u+a)/4,y=(v+b)/4;
+            for(const s of inputs.slice(1))curve(s,x,y,width(s));
+        } else {
+            for(const s of branches)curve(s,0,0,width(s)*.76);
+        }
+        segments.set(i,pieces);
+    }
+    return segments;
+}
+function channel(pieces:ChannelPiece[]|undefined,x:number,y:number) {
+    if(!pieces)return .077-Math.hypot(x,y);
+    let margin=-1;
+    for(const [a,b,u,v,w,dw] of pieces) {
+        const t=Math.max(0,Math.min(1,((x-a)*u+(y-b)*v)/(u*u+v*v)));
+        const dx=x-a-t*u,dy=y-b-t*v;
+        margin=Math.max(margin,w+dw*t-Math.sqrt(dx*dx+dy*dy));
+    }
+    return margin;
 }
 function mix(m: any,i: any,j: any,k: any,l: any,a: any,b: any,c: any,d: any) { return a*m[i]+b*m[j]+c*m[k]+d*m[l]; }
 // 城域的拐角也从相邻控制点插值。只在三方同属一城时圆化，不在斜角相接处搭桥。
@@ -180,7 +226,7 @@ function district(seat: any,id: any,x: any,y: any,W: any) {
 // 基础世界与高倍率视窗使用同一地质采样函数。局部制图留出西、北各一个坡度样点。
 const WIDTH=4096;
 function paint(layer: any,base: any,zoom=1,ox=0,oy=0,width=WIDTH,height=WIDTH/2) {
-    const {W,H,kind,flow,seat,terrain}=layer, cave=kind==='cave';
+    const {W,H,kind,seat,terrain}=layer, cave=kind==='cave';
     const q=WIDTH*zoom/W,w=2*W, far=zoom===1;
     const img=canvas(width,height), ctx: any=img.getContext('2d');
     const pixels=ctx.createImageData(width,height), data=pixels.data;
@@ -244,8 +290,8 @@ function paint(layer: any,base: any,zoom=1,ox=0,oy=0,width=WIDTH,height=WIDTH/2)
                     const pool=smooth((basin-.39)*q+.5);
                     let river=0;
                     if(streams[id] || terrain[id]===4) {
-                        const dist=channel(streams[id],u-xx,v-yy);
-                        river=smooth((.08+.0014*flow[id]-dist)*q*.85+.5);
+                        const margin=channel(base.f.channels.get(id),u-xx,v-yy);
+                        river=smooth(margin*q*.85+.5);
                     }
                     water=Math.max(pool,river);
                     if(water) {
@@ -436,26 +482,47 @@ function prepare(layer: any) {
     }
     return base;
 }
-// 直接使用地表的省份邻接着色规则。深层 id 从 1 开始，0 无主；地表则从 0 开始，-1 无主。
-function provinceColors(layer: any) {
-    const {W,H,province,provinces,countries}=layer;
-    return G.Render.humanPalette({
-        W,H,province:Int32Array.from(province,(n: any)=>n-1),
-        countries:countries.map((n: any)=>({color:rgb(n.color)})),
-        provinces:provinces.map((p: any)=>({country:p.country-1})),
-        cultures:[],languages:[],religions:[]
-    }).province;
+// 按名称固定色相，同一政体或信仰跨年代沿用同色。
+function categoryColor(name:string){
+    let h=0;
+    for(const ch of name)h=Math.imul(h^ch.charCodeAt(0),16777619);
+    return [0,1,2].map(k=>Math.round(146+78*Math.cos(h*.0174533+k*2.094395)));
 }
-function domains(layer: any,year: any,base: any,topic: any) {
+function domains(layer: any,year: number,base: any,topic: string) {
     const {img,seats,tones,source}=base;
     const W=img.width,H=img.height, out=canvas(W,H);
     const pixels=img.getContext('2d').getImageData(0,0,W,H), data=pixels.data;
-    const provinces=topic==='province' && (base.provinces ||= provinceColors(layer));
     const palette=new Array(layer.cities.length+1);
-    for(const c of layer.cities) if(c.year<=year && c.country) {
-        const offset=3*(c.province-1);
-        palette[c.id+1]=topic==='species'?layer.species[c.timeline.findLast((s: any)=>s.year<=year).species].color:
-            provinces?provinces.subarray(offset,offset+3):rgb(layer.countries[c.country-1].color);
+    for(const c of layer.cities) if(c.year<=year) {
+        const state=c.timeline.findLast((s:{year:number})=>s.year<=year);
+        const nation=layer.countries[state.country-1],p=layer.provinces[c.province-1];
+        const civ=layer.cultures[state.dominant];
+        let color=rgb(nation.color);
+        switch(topic){
+            case 'species': color=layer.species[state.species].color; break;
+            case 'alliance': color=G['Timeline']?.alliances?.get(state.country-1)?.group.color??[184,175,155];break;
+            case 'army': color=categoryColor(G['MilitaryUI'].msysAt(layer.history,state.country-1,year));break;
+            case 'culture': color=categoryColor(civ.name);break;
+            case 'language': color=categoryColor(civ.language);break;
+            case 'religion': color=categoryColor(civ.religion);break;
+            case 'system': color=categoryColor(nation.timeline.findLast((s:{year:number})=>s.year<=year).system);break;
+            case 'province': {
+                const shade=categoryColor(p.name);
+                color=color.map((v:number,i:number)=>.56*v+.44*shade[i]);
+                break;
+            }
+            case 'dejure': color=rgb(layer.countries[p.origin-1].color);break;
+            case 'govern': {
+                const t=state.control/100;
+                color=[227-169*t,105+80*t,70+105*t];break;
+            }
+            case 'pop': {
+                const t=Math.min(1,Math.sqrt(state.pop/48000));
+                color=[254-110*t,222-184*t,163-108*t];
+                break;
+            }
+        }
+        palette[c.id+1]=color;
     }
     for(let i=0;i<seats.length;i++) {
         const color=palette[seats[i]];
@@ -471,7 +538,7 @@ function domains(layer: any,year: any,base: any,topic: any) {
 }
 function bake(layer: any,year: any,topic: any) {
     const base=prepare(layer);
-    return topic==='terrain' || !layer.cities.length?base.img:domains(layer,year,base,topic);
+    return topic==='terrain' || topic==='trade' || !layer.cities.length?base.img:domains(layer,year,base,topic);
 }
 function path(layer: any,road: any) {
     return prepare(layer).paths.get(road);
@@ -484,8 +551,9 @@ function cell(layer: any,x: any,y: any) {
     x-=layer.W*Math.floor(x/layer.W);
     const px=Math.floor(x*q),py=Math.max(0,Math.min(WIDTH/2-1,Math.floor(y*q)));
     const offset=prepare(layer).source[py*WIDTH+px]&15;
-    const cx=Math.floor((px+.5)/q)+offset%3-1,cy=Math.floor((py+.5)/q)+Math.floor(offset/3)-1;
-    return cy*layer.W+(cx+layer.W)%layer.W;
+    const cx=Math.floor((px+.5)/q)+offset%3-1;
+    const cy=Math.max(0,Math.min(layer.H-1,Math.floor((py+.5)/q)+Math.floor(offset/3)-1));
+    return cy*layer.W+((cx%layer.W)+layer.W)%layer.W;
 }
 // 只重建视野内的近景，镜头拖动时复用已绘制的分块。
 function draw(ctx: any,layer: any,img: any,left: any,top: any,w: any,h: any) {
@@ -508,5 +576,5 @@ function draw(ctx: any,layer: any,img: any,left: any,top: any,w: any,h: any) {
         ctx.drawImage(tile,ax/dpr,ay/dpr,(bx-ax)/dpr,(by-ay)/dpr);
     }
 }
-G.DeepRelief={bake,path,draw,field,cell,legend};
+G.DeepRelief={bake,path,draw,field,cell,legend,categoryColor};
 })(globalThis as unknown as DeepReliefScope);

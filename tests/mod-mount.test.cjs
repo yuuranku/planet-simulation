@@ -117,6 +117,16 @@ function fixture() {
         }
     };
     const handlers = {};
+    // Cache Storage 和 IndexedDB 都跨 SW 重启保留，网络响应则可随时改变。
+    const catalog = { fetch: () => Response.json(index), cache: new Map() };
+    const caches = {
+        open: async () => ({
+            match: async (key) => catalog.cache.get(key.href)?.clone(),
+            put: async (key, response) => catalog.cache.set(key.href, response),
+            keys: async () => Array.from(catalog.cache.keys(), (url) => ({ url })),
+            delete: async (key) => catalog.cache.delete(key.url)
+        })
+    };
     function restart() {
         const self = {
             registration: { scope },
@@ -125,12 +135,14 @@ function fixture() {
         };
         const fetch = async (url, opts) => {
             network.push([url.href, opts]);
-            if (url.href === base + 'mod-catalog.json') return Response.json(index);
+            if (url.href === base + 'mod-catalog.json') return catalog.fetch();
             return new Response(opts.method === 'HEAD' ? null : 'original', {
                 headers: { 'Content-Encoding': 'br', 'Content-Length': '2', 'X-Tag': 'ok' }
             });
         };
-        vm.runInNewContext(script, { self, crypto: countedCrypto, TextEncoder, URL, Blob, Headers, Response, fetch, indexedDB });
+        vm.runInNewContext(script, {
+            self, crypto: countedCrypto, TextEncoder, URL, Blob, Headers, Response, fetch, indexedDB, caches
+        });
     }
     restart();
     function client(id, url, type = 'window') {
@@ -199,6 +211,7 @@ function fixture() {
         digests,
         root,
         index,
+        catalog,
         publish
     };
 }
@@ -331,6 +344,46 @@ test('恢复时拒绝目录或收据漂移、篡改脚本和越权路径', async
     }
 });
 
+test('在线目录损坏或 HTTP 请求失败时不使用旧缓存签发票据，已运行窗口不被误伤', async () => {
+    const f = await launched();
+    const updated = { version: 1, files: { ...f.index.files, 'new.css': { mime: 'text/css' } }, entries: f.index.entries };
+    for (const [fetch, reason] of [
+        [() => new Response(null, { status: 404 }), /模组资源目录.*HTTP 404/],
+        [() => new Response('{'), /模组资源目录校验失败/],
+        [() => Response.json({ ...f.index, build: hash('other') }), /模组资源目录校验失败/],
+        [() => Response.json({ ...updated, build: hash(updated) }), /模组资源目录已更新/]
+    ]) {
+        f.catalog.fetch = fetch;
+        const reply = await f.message('home', 'shell');
+        assert.match(reply.error, reason);
+        assert.equal(reply.ticket, undefined);
+        assert.equal((await f.get('mods/demo/data.txt')).status, 200);
+        assert.deepEqual(f.notices, []);
+    }
+});
+
+test('离线冷恢复只信任与收据构建一致且重新校验通过的缓存目录', async () => {
+    const f = await launched();
+    const key = scope + '__catalog__/' + f.index.build;
+    assert.ok(f.catalog.cache.has(key));
+    f.catalog.fetch = async () => {
+        throw new TypeError('offline');
+    };
+    f.restart();
+    assert.equal(await (await f.get('mods/demo/data.txt')).text(), '0123456789');
+    const other = { ...f.index, files: {} };
+    delete other.build;
+    for (const invalid of [
+        { ...f.index, files: {} },
+        { ...other, build: hash(other) }
+    ]) {
+        f.catalog.cache.set(key, Response.json(invalid));
+        f.restart();
+        assert.equal((await f.get('mods/demo/data.txt')).status, 403);
+        assert.deepEqual(f.notices.pop(), ['s', 'mod-invalid']);
+    }
+});
+
 test('长时间无请求时仅根窗口能续期，已过期的授权不能复活', async () => {
     const f = await launched();
     const { ticket } = await f.message('s', 'engine');
@@ -398,6 +451,7 @@ test('冷恢复并发只校验一轮，小范围读取仍能发现内容损坏',
     assert.ok(responses.every((r) => r.status === 200));
     assert.equal(f.network.length, 1);
     assert.equal(f.reads.filter(k => k.startsWith('mount/')).length, 1);
+    assert.equal(f.reads.filter(k => k === 'lease/client/s').length, 1);
     const file = f.files[2];
     assert.equal(f.reads.filter(k => k === 'blob/' + file.digest).length, 1);
     f.digests.length = 0;
@@ -416,16 +470,19 @@ test('冷恢复并发只校验一轮，小范围读取仍能发现内容损坏',
 test('旧服务仍激活时等待新版本安装，只有持续等待才提示关闭其他窗口', async () => {
     const nav = readFileSync(join(__dirname, '../site/app/mod-navigation.js'), 'utf8');
     const location = new URL(base);
-    const active = new Function('location','URL','window','navigator','setTimeout','clearTimeout',
+    const active = new Function('location','URL','window','navigator','document','setTimeout','clearTimeout',
         nav.slice(nav.indexOf('    const match'),nav.indexOf('    async function request(')) + '\nreturn active;');
     for (const state of ['activated','installed','redundant']) {
         const sw = new EventTarget();
         sw.state = 'installing';
         const reg = { active:{state:'activated'}, installing:sw };
-        const serviceWorker = { register:async()=>reg };
+        let registered;
+        const serviceWorker = { register: async (url) => { registered = url.href; return reg; } };
+        const document = { currentScript: { src: new URL('app/mod-navigation.js?v=123456', base).href } };
         const timers = new Map();
-        const pending = active(location, URL, {}, {serviceWorker}, (fn,n)=>{timers.set(n,fn);return n;}, n=>timers.delete(n))();
+        const pending = active(location, URL, {}, {serviceWorker}, document, (fn,n)=>{timers.set(n,fn);return n;}, n=>timers.delete(n))();
         await Promise.resolve();
+        assert.equal(registered, new URL('__mods/sw.js?v=123456', base).href);
         assert.equal(timers.has(1500), false);
         reg.installing = null;
         reg.waiting = sw;

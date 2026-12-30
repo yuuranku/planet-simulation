@@ -11,6 +11,7 @@ interface ValidateSite {
     [key: string]: any;
 }
 interface ValidateBlock {
+    terrace?: TerraceWard;
     id: number;
     poly: any;
     bbox: number[];
@@ -80,7 +81,7 @@ interface ValidateDetail {
     lotOff: any;
     lots: any;
     lotKind: any;
-    partBld: any;
+    partBld: Uint32Array;
     parts: any;
     lanes: any;
     stalls: any;
@@ -116,6 +117,25 @@ interface ValidateReport {
     if (convexClipRing(a)) return Math.abs(area(clipConvex(b, a))) > 1e-6;
     return true;
   }
+  // Test a raised dwelling against the shelf under its threshold. The
+  // seabed or cave floor can be far below the foundation.
+  function terraceSlope(ward: TerraceWard, index: number): number {
+    const home = ward.homes[index];
+    if (!home) return Infinity;
+    for (const rock of ward.rocks) {
+      const cap = rock.rings[rock.rings.length - 1];
+      if (Math.abs(cap[0].z - home.z) > .2) continue;
+      if (!pointInPoly(home.x, home.y, cap.flatMap(p => [p.x, p.y]))) continue;
+      let slope = 0;
+      for (const p of cap) {
+        const run = Math.hypot(home.x - p.x, home.y - p.y);
+        slope = Math.max(slope, Math.abs(p.z - cap[0].z) / Math.max(.01,run));
+      }
+      return slope;
+    }
+    return Infinity;
+  }
+
   function audit(st: ValidateState, details: ValidateDetail[]): ValidateReport {
     const t0 = typeof performance !== "undefined" ? performance.now() : 0;
     const g = st.graph, site = st.site, sk = st.skeleton;
@@ -249,8 +269,8 @@ interface ValidateReport {
         parts++;
         if (!site.polyDry(q, 0, 2)) bWet++;
         if (roadNear(q, 0.02)) bRoad++;
-        let sl = 0;
-        for (let i = 0; i < 8; i += 2) sl = Math.max(sl, site.slopeAt(q[i], q[i + 1]));
+        let sl = b.terrace ? terraceSlope(b.terrace, d.partBld[k]) : 0;
+        if (!b.terrace) for (let i = 0; i < 8; i += 2) sl = Math.max(sl, site.slopeAt(q[i], q[i + 1]));
         if (sl > st.params.maxSlope * 1.25 + 1e-6) steep++;
         for (let i = 0; i < 8; i += 2) if (!pointInPoly(q[i], q[i + 1], b.poly)) {
           outside++;

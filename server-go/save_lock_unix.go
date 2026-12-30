@@ -7,6 +7,10 @@ import (
 	"syscall"
 )
 
+func isSaveLink(info os.FileInfo) bool {
+	return info.Mode()&os.ModeSymlink != 0
+}
+
 func openSaveLock(name string) (*os.File, error) {
 	file, err := os.OpenFile(name, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {

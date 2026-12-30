@@ -1,7 +1,7 @@
         // ---------- 输出：每个区块的易手记录（按年份），政权表 ----------
-        const per: any[] = Array.from({ length: nR + 1 }, () => []);
+        const per: number[][] = Array.from({ length: nR + 1 }, () => []);
         for (let i = 0; i < log.length; i += 3)
-            per[(log as any)[i]].push((log as any)[i + 1], (log as any)[i + 2]);
+            per[log[i]].push(log[i + 1], log[i + 2]);
         const off = new Int32Array(nR + 2);
         for (let r = 1; r <= nR + 1; r++)
             off[r] = off[r - 1] + (r - 1 >= 1 ? per[r - 1].length / 2 : 0);
@@ -15,13 +15,16 @@
         }
         const polities: any = PPol.map(q => {
             const previous = sameRealm(q);
-            const colorParent = q.restoreOf ?? (previous && previous.short === q.short ? previous.id : -1);
-            const archive = { community:peoples.history(q.id), mageReigns:peoples.mageReigns(q.id), colorParent, short: q.short, bare: q.bare && q.bare !== q.short ? q.bare : undefined, names: q.names, rulingCulture: q.rulingCulture, titles: q.titles, titlesLog: q.titlesLog, type: q.type, nomad: !!q.nomad, civ: q.civ, theoRel: q.theoRel, born: q.born, died: q.died, parents: q.parents, children: q.children,
-                caps: q.caps.map((c: any) => [c.year, c.city, c.r]), vas: q.vas.slice(), peakN: q.peakN, peakYear: q.peakYear, heirOf: q.heirOf, ext: q.ext, restoreOf: q.restoreOf === undefined ? -1 : q.restoreOf, restoreYear: q.restoreYear, restoreRegions: q.restoreRegions || [], restoreOrigin: q.rtype === 'loyalist' && q.restoreOf !== undefined ? q.memoryRegion : -1, coreAtDeath: q.coreAtDeath || [], loose: q.loose || null, looseUntil: q.looseUntil === undefined ? null : q.looseUntil, pops: q.pops || [] };
+            // 复国与革命改制沿用旧地图色；地名国被篡权或改朝换代后虽沿用地名国名，但换新配色以示王朝更迭
+            const colorParent = q.restoreOf !== undefined && q.restoreOf >= 0
+                ? q.restoreOf
+                : (q.revolution && previous && previous.short === q.short ? previous.id : -1);
+            const archive = { community:peoples.history(q.id), mageReigns:peoples.mageReigns(q.id), colorParent, bornWhy: q.bornWhy || undefined, short: q.short, bare: q.bare && q.bare !== q.short ? q.bare : undefined, names: q.names, rulingCulture: q.rulingCulture, titles: q.titles, titlesLog: q.titlesLog, type: q.type, nomad: !!q.nomad, civ: q.civ, theoRel: q.theoRel, born: q.born, died: q.died, parents: q.parents, children: q.children,
+                caps: q.caps.map((c: { year: number; city: number; r: number }) => [c.year, c.city, c.r]), vas: q.vas.slice(), ...(q.vas.length && { subjectTerms: q.subjectTerms }), peakN: q.peakN, peakYear: q.peakYear, heirOf: q.heirOf, ext: q.ext, restoreOf: q.restoreOf === undefined ? -1 : q.restoreOf, restoreYear: q.restoreYear, restoreRegions: q.restoreRegions || [], restoreOrigin: q.rtype === 'loyalist' && q.restoreOf !== undefined ? q.memoryRegion : -1, coreAtDeath: q.coreAtDeath || [], loose: q.loose || null, looseUntil: q.looseUntil === undefined ? null : q.looseUntil, pops: q.pops || [] };
             return archive;
         });
-        const csr = (L: any) => {
-            const per: any[] = Array.from({ length: nR + 1 }, () => []);
+        const csr = (L: ArrayLike<number>) => {
+            const per: number[][] = Array.from({ length: nR + 1 }, () => []);
             for (let i = 0; i < L.length; i += 3)
                 per[L[i]].push(L[i + 1], L[i + 2]);
             const o = new Int32Array(nR + 2);
@@ -38,7 +41,7 @@
             return { off: o, year: yy, val: vv };
         };
         // 省份配色：同时代相邻的省不同色（省的色相跨朝代不变）
-        const padj: any[] = Array.from({ length: PV.length }, () => new Set());
+        const padj = Array.from({ length: PV.length }, () => new Set<number>());
         {
             const pr = new Int32Array(nR + 1).fill(-1);
             const ord = [];
@@ -84,7 +87,14 @@
             X.color = hsl(HUES[sl % 12] + ((X.id * 11) % 9) - 4, [0.42, 0.38, 0.4][Math.floor(sl / 12)], [0.76, 0.83, 0.68][Math.floor(sl / 12)]);
         }
         const provincesPol = PV.map(X => ({ name: X.name, created: X.created, abolished: X.abolished, seats: X.seats, kind: X.kind, parents: X.parents, children: X.children, hist: X.hist, present: X.present, fromState: X.fromState, color: X.color, stage: X.stage, names: X.names, why: X.abolishWhy || null }));
-        polities.forEach((q: any, i: any) => { const Q = PPol[i]; q.ideaAdopt = (Q.ideaAdopt || []).sort((a: any, b: any) => a[1] - b[1]); q.msys = Q.msys || []; q.rulers = Q.rulers; q.gov = Q.gov; q.houseName = Q.houseName; q.govStyle = Q.govStyle; q.houses = (Q.houses || []).map((x: any) => [x[4] !== undefined ? x[4] : x[0], x[2], x[3], x[5], x[1], x[6]]); if (Q.theoRel !== undefined)
+        polities.forEach((q: any, i: any) => { const Q = PPol[i]; q.ideaAdopt = (Q.ideaAdopt || []).sort((a: any, b: any) => a[1] - b[1]); q.msys = Q.msys || []; q.rulers = Q.rulers; q.gov = Q.gov; q.ethos=Q.ethos;
+            if (Q.authorityLog?.length) q.authorityLog = Q.authorityLog;
+            if (Q.electorLog?.length) q.electorLog = Q.electorLog;
+            q.houseName = Q.houseName; q.govStyle = Q.govStyle; if (Q.confedSince !== undefined) q.confedSince = Q.confedSince; if (Q.impAuthority !== undefined) q.impAuthority = +(Q.impAuthority).toFixed(2); if (Q.protectorate) q.protectorate = { ...Q.protectorate };
+            if (Q.electorOf >= 0 && Q.electorOf === Q.liege && confedMemberPol(Q) &&
+                isConfederationPolity(PPol[Q.liege]) && countConfedMembersPol(Q.liege) >= 4)
+                q.electorOf = Q.electorOf;
+            q.houses = (Q.houses || []).map((x: any) => [x[4] !== undefined ? x[4] : x[0], x[2], x[3], x[5], x[1], x[6]]); if (Q.theoRel !== undefined)
             q.theoRel = Q.theoRel; if (Q.theo !== undefined)
             q.theo = Q.theo; if (Q.settled !== undefined)
             q.settled = Q.settled; q.org = Q.org === undefined ? null : Q.org; q.lin = Q.lin; if (Q.outcome)

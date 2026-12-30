@@ -50,13 +50,23 @@
         document.documentElement.dataset.mapLoading = 'error';
         overlay.querySelector('[data-loading-retry]').focus();
     }
+    function reset() {
+        failed = false;
+        navigating = false;
+        readyTask = null;
+        show(page === 'globe' ? '正在载入球体地图' : '正在载入平面地图');
+    }
     function ready() {
+        if (failed) {
+            failed = false;
+            readyTask = null;
+        }
         if (!readyTask)
             readyTask = painted().then(() => { if (failed || navigating)
                 return; initial = false; overlay.hidden = true; delete document.documentElement.dataset.mapLoading; });
         return readyTask;
     }
-    window.WorldAtlasMapLoading = { ready, fail };
+    window.WorldAtlasMapLoading = { ready, fail, reset };
     show(page === 'globe' ? '正在载入球体地图' : '正在载入平面地图');
     overlay.querySelector('[data-loading-retry]').addEventListener('click', () => location.reload());
     overlay.querySelector('[data-loading-back]').addEventListener('click', () => {

@@ -1,15 +1,104 @@
     const CSim: any = {};
     const oceanLevel = -3200;
     CSim.VERSION = 1;
+    // 地理块用物理全分辨率坐标，空表不分配全图字段。
+    const geoColumnsSim = {
+        geoRockIdx: Int32Array, geoRockVal: Uint8Array, geoOreIdx: Int32Array, geoOreKind: Uint8Array,
+        geoOreGrade: Uint8Array, geoSpringIdx: Int32Array, geoSpringFlow: Uint16Array,
+        geoWadiAnchors: Float32Array, geoWadiMode: Uint8Array
+    };
+    const geoKeysSim = Object.keys(geoColumnsSim) as (keyof typeof geoColumnsSim)[];
+    function emptyGeoSim(W: number, H: number): CreationGeoBlock {
+        return {
+            geoEditMeta: {version: 1, W, H, rev: 0}, geoRockIdx: new Int32Array(), geoRockVal: new Uint8Array(),
+            geoOreIdx: new Int32Array(), geoOreGrade: new Uint8Array(), geoOreKind: new Uint8Array(),
+            geoSpringIdx: new Int32Array(), geoSpringFlow: new Uint16Array(),
+            geoWadiAnchors: new Float32Array(), geoWadiMode: new Uint8Array()
+        };
+    }
+    function validateGeoSim(doc: CreationGeoBlock & { W: number; H: number }) {
+        const meta = doc.geoEditMeta;
+        if (meta === undefined && !geoKeysSim.some(k => Object.hasOwn(doc, k))) return;
+        if (!meta || meta.version !== 1 || meta.W !== doc.W * 2 || meta.H !== doc.H * 2 ||
+            !Number.isSafeInteger(meta.rev) || meta.rev < 0 || meta.rev >= Number.MAX_SAFE_INTEGER ||
+            geoKeysSim.some(k => !(doc[k] instanceof geoColumnsSim[k]))) throw Error('地理底稿版本或网格无效');
+        const valid = (a: Int32Array, kinds?: Uint8Array) => a.every((v, i) =>
+            v >= 0 && v < meta.W * meta.H && (!i || v > a[i-1] || !!kinds && v === a[i-1] && kinds[i] > kinds[i-1]));
+        const max = meta.W * meta.H;
+        if (doc.geoRockIdx.length > max || doc.geoSpringIdx.length > max || doc.geoOreIdx.length > Math.min(12 * max, 262144) ||
+            doc.geoWadiMode.length > 32768 || !valid(doc.geoRockIdx) || !valid(doc.geoSpringIdx) || !valid(doc.geoOreIdx, doc.geoOreKind) ||
+            doc.geoRockIdx.length !== doc.geoRockVal.length || doc.geoRockVal.some(v => v > 8 && v !== 255) ||
+            doc.geoSpringIdx.length !== doc.geoSpringFlow.length || doc.geoOreIdx.length !== doc.geoOreGrade.length ||
+            doc.geoOreIdx.length !== doc.geoOreKind.length || doc.geoOreKind.some(v => v >= 12) ||
+            doc.geoWadiAnchors.length !== 2 * doc.geoWadiMode.length ||
+            !doc.geoWadiAnchors.every(v => v >= 0 && v <= 1) || doc.geoWadiMode.some(v => v > 2))
+            throw Error('地理底稿索引或取值无效');
+    }
+    type GeoDocSim = CreationGeoBlock & { W: number; H: number };
+    function geoInputSim(doc: GeoDocSim): CreationGeoBlock {
+        validateGeoSim(doc);
+        if (!doc.geoEditMeta) return emptyGeoSim(2 * doc.W, 2 * doc.H);
+        const block = { geoEditMeta: { ...doc.geoEditMeta } };
+        for (const k of geoKeysSim) Object.assign(block, { [k]: doc[k].slice() });
+        return block as CreationGeoBlock;
+    }
+    CSim.geoInput = geoInputSim;
+    // 只对稀疏锚点建桶，依次投影到改道后的真实线段，避免按锚点数反复扫描整张河网。
+    function snapWadiSim(block: CreationGeoBlock, field: Pick<GeoHydroChannels, 'offs' | 'pts'>): Int32Array {
+        const { W, H } = block.geoEditMeta, { offs, pts } = field;
+        const a = block.geoWadiAnchors, hits = new Int32Array(block.geoWadiMode.length).fill(-1);
+        if (!hits.length) return hits;
+        // 河道消失时保留原锚点待下次恢复，不能跨流域吸到远处的河上。
+        const radius = Math.max(5, W / 128), cols = Math.max(1, Math.floor(W / radius)), side = W / cols;
+        const best = new Float64Array(hits.length).fill(radius * radius);
+        const buckets = new Map<number, number[]>();
+        const bucket = (x: number, y: number) => y * cols + ((x % cols + cols) % cols);
+        for (let i = 0; i < hits.length; i++) {
+            const key = bucket(Math.floor(a[2*i] * cols), Math.floor(a[2*i+1] * H / side));
+            const list = buckets.get(key);
+            if (list) list.push(i);
+            else buckets.set(key, [i]);
+        }
+        for (let r = 0; r + 1 < offs.length; r++) {
+            const stop = offs[r + 1];
+            for (let v = offs[r]; v < stop; v++) {
+                if (v === stop - 1 && v !== offs[r]) break;
+                const k = v * 7, j = Math.min(v + 1, stop - 1) * 7;
+                const x = pts[k], y = pts[k + 1], dy = pts[j+1] - y;
+                const dx = pts[j] - x - Math.round((pts[j] - x) / W) * W;
+                const x0 = Math.floor((x + Math.min(dx, 0) - radius) / side);
+                const x1 = Math.floor((x + Math.max(dx, 0) + radius) / side);
+                const y0 = Math.floor((y + Math.min(dy, 0) - radius) / side);
+                const y1 = Math.floor((y + Math.max(dy, 0) + radius) / side);
+                for (let bx = x0; bx <= x1; bx++) for (let by = y0; by <= y1; by++) {
+                    const list = buckets.get(bucket(bx, by));
+                    if (!list) continue;
+                    for (const i of list) {
+                        const ax = a[2*i] * W - x, px = ax - Math.round(ax / W) * W, py = a[2*i+1] * H - y;
+                        const t = clampSim((px * dx + py * dy) / (dx * dx + dy * dy || 1), 0, 1);
+                        const d = (px - t * dx) ** 2 + (py - t * dy) ** 2;
+                        if (d < best[i]) { best[i] = d; hits[i] = r; }
+                    }
+                }
+            }
+        }
+        return hits;
+    }
+    CSim.snapWadi = snapWadiSim;
+    CSim.sameGeo = (a: Partial<CreationGeoBlock>, b: Partial<CreationGeoBlock>) =>
+        geoKeysSim.every(k => (a[k]?.length || 0) === (b[k]?.length || 0) &&
+            (!a[k] || a[k].every((v, i) => v === b[k]?.[i])));
     CSim.LABELS = ['country', 'province', 'culture', 'language', 'religion'];
     // Physical settings shared by the editor and its Worker. Individual human
     // layer counts and libraries never change the computed climate or hydrology.
-    CSim.natureConfigKey = (cfg: any) => {
+    CSim.natureConfigKey = (cfg: Record<string, unknown> & {
+        rolls?: {t?: number; c?: number; m?: number}; magic?: unknown; geoV?: number; geoEditRev?: number; geoMods?: GeoModifiers; climateV: number;
+    }) => {
         const keys = ['seed', 'W', 'H', 'rules', 'radius', 'northPole', 'southPole', 'polarArea', 'flux', 'day', 'retro',
             'yearDays', 'tilt', 'moons', 'moonCount', 'plates', 'activity', 'land', 'cores', 'coreSpread', 'coast', 'interior',
             'structIdx', 'newWorld', 'tempBias', 'moisture', 'lakeFactor'];
         // 气候规则 2 起才追加版本号，旧世界的键保持原样
-        return JSON.stringify([...keys.map(k => cfg[k]), cfg.rolls?.t || 0, cfg.rolls?.c || 0, cfg.magic, cfg.rolls?.m || 0, ...(cfg.climateV >= 2 ? [cfg.climateV] : [])]);
+        return JSON.stringify([...keys.map(k => cfg[k]), cfg.rolls?.t || 0, cfg.rolls?.c || 0, cfg.magic, cfg.rolls?.m || 0, cfg.geoV || 1, cfg.geoEditRev || 0, ...(cfg.geoMods ? [cfg.geoMods] : []), ...(cfg.climateV >= 2 ? [cfg.climateV] : [])]);
     };
     CSim.TABLE = { country: 'countries', province: 'provinces', culture: 'cultures', language: 'languages', religion: 'religions' };
     // 草稿用实体 ID，发布后的世界用各表的下标。国家属性与居民分布独立。
@@ -20,8 +109,35 @@
         ['liege', 'country', 'liege', '宗主国']
     ].map(([key,layer,field,label]) => ({key,layer,field,label,
         selected:key+'Override', current:'current'+key[0].toUpperCase()+key.slice(1)}));
-    CSim.exportCountry = (c: any) => {
+    CSim.SUBJECT_KINDS = ['submit', 'tributary', 'colony', 'satellite', 'protectorate'];
+    CSim.clearSubject = (c: { electorOverride?: boolean; vassalKindOverride?: string; isElector?: boolean; vassalKind?: string; protectorate?: object }) => {
+        delete c.electorOverride;
+        delete c.vassalKindOverride;
+        delete c.isElector;
+        delete c.vassalKind;
+        delete c.protectorate;
+    };
+    // 已生成的地名跨宗主换后缀时始终从本名出发。显式国名不走这一规则。
+    let frontierSuffixesSim: string[] | undefined;
+    CSim.frontierStem = (name: string, short?: string) => {
+        if (!frontierSuffixesSim) {
+            const families: Record<string, Record<string, { suffix: string }>> = G.CultureExt.FRONTIER_VASSAL;
+            const suffixes = Object.values(families).flatMap(group => Object.values(group).map(term => term.suffix));
+            frontierSuffixesSim = [...new Set(suffixes)].sort((a, b) => b.length - a.length);
+        }
+        let stem = short || name;
+        for (;;) {
+            const suffix = frontierSuffixesSim.find(s => s && s.length < stem.length && stem.endsWith(s));
+            if (!suffix) break;
+            stem = stem.slice(0, -suffix.length);
+        }
+        if (short && short !== name) return stem;
+        return stem.replace(/(共和国|王国|帝国|公国|联邦|汗国|王朝|城邦|国)$/, '') || stem;
+    };
+    const countryChoicesSim = ['institutionOverride', 'vassalKindOverride', 'electorOverride', 'nameOverride'];
+    CSim.exportCountry = (c: Record<string, unknown>) => {
         const result = G.AdminSys.exportRegime(c);
+        for (const key of countryChoicesSim) if (c[key] != null) result[key] = c[key];
         for (const {field,current,selected} of CSim.COUNTRY_LINKS) {
             result[field] = c[field] ?? -1;
             if (c[selected] != null) {
@@ -31,12 +147,13 @@
         }
         return result;
     };
-    CSim.importCountry = (e: any, row: any, tables: any, initial: any) => {
+    CSim.importCountry = (e: any, row: any, tables: Record<string, { id: number }[]>, initial: boolean) => {
         e.gradKm = row.gradKm || 0;
         if (initial || e.currentRegime == null) e.currentRegime = row.regime || null;
         if (initial && row.regimeOverride) e.regimeOverride = row.regimeOverride;
+        if (initial) for (const key of countryChoicesSim) if (row[key] != null) e[key] = row[key];
         for (const {field,layer,current,selected} of CSim.COUNTRY_LINKS) {
-            const id = (n: any) => tables[layer][n]?.id ?? null;
+            const id = (n: number) => tables[layer][n]?.id ?? null;
             if (initial || e[selected] == null)
                 e[current] = id(row[current] ?? row[field]);
             if (initial && row[selected] != null)
@@ -121,10 +238,11 @@
     let idSeq = 0;
     CSim.newId = () => Date.now().toString(36) + (idSeq++).toString(36) + Math.floor(Math.random() * 1e6).toString(36);
     function newDoc({ W, H, seed, name, radius }: { W: number; H: number; seed: number; name?: string; radius?: number }) {
-        const N = W * H, layers: any = {};
+        const N = W * H, layers: Record<string, Int16Array> = {};
         for (const k of CSim.LABELS)
             layers[k] = new Int16Array(N).fill(-1);
         return {
+            ...emptyGeoSim(2 * W, 2 * H),
             version: CSim.VERSION, coastV: CSim.COAST_V, id: CSim.newId(), name: name || '未命名世界', seed: seed | 0, W, H, radius: radius || 6400,
             terrain: new Float32Array(N).fill(oceanLevel), coastStrength: new Uint8Array(N).fill(255), reliefStrength: new Uint8Array(N).fill(255), layers,
             countries: [], provinces: [], cultures: [], languages: [], religions: [], cities: [], roads: [], rivers: [],
@@ -165,7 +283,64 @@
         if (!(doc[k] instanceof Uint8Array) || doc[k].length !== n)
             doc[k] = new Uint8Array(n).fill(255); };
     CSim.weightAt = (a: any, i00: number, i01: number, i10: number, i11: number, w00: number, w01: number, w10: number, w11: number) => !a ? 1 : (a[i00] * w00 + a[i01] * w01 + a[i10] * w10 + a[i11] * w11) / 255;
-    CSim.nextId = (doc: any) => doc.nextId++;
+    CSim.nextId = (doc: { nextId: number }) => doc.nextId++;
+    // 城市、道路也消耗流水号，只有栅格图层必须使用正的 Int16 标识。
+    // 先在局部游标上分配整批，确认装得下才提交。不能取模覆盖现存或原地图的引用。
+    const idTablesSim = ['countries', 'provinces', 'cultures', 'languages', 'religions', 'cities', 'roads'] as const;
+    interface LabelRefSim { id?: number; sourceCreation?: number | null; creation?: number | null }
+    type LabelRowsSim = Partial<Record<typeof idTablesSim[number], readonly LabelRefSim[]>>;
+    const labelBasesSim = new WeakMap<object, LabelRowsSim>();
+    CSim.bindLabelBase = (doc: object, base?: LabelRowsSim | null) => {
+        if (base) labelBasesSim.set(doc, base);
+        else labelBasesSim.delete(doc);
+    };
+    const maxLabelIdSim = 32767;
+    function markLabelIdsSim(used: Uint8Array, rows?: LabelRowsSim, flag = 1) {
+        if (!rows) return;
+        for (const key of idTablesSim) for (const row of rows[key] ?? []) {
+            if (row.id != null) used[row.id] = flag;
+            if (row.sourceCreation != null) used[row.sourceCreation] = flag;
+            if (row.creation != null) used[row.creation] = flag;
+        }
+    }
+    // 首次重建自动图层时，记录仅草稿占用的槽位。重开同一版时不能把上次的重建结果当作额外占用。
+    CSim.reservedLabelIds = (base: LabelRowsSim, draft: LabelRowsSim) => {
+        const used = new Uint8Array(maxLabelIdSim + 1), reserved: number[] = [];
+        markLabelIdsSim(used, draft);
+        markLabelIdsSim(used, base, 0);
+        for (let i = 1; i < used.length; i++) if (used[i]) reserved.push(i);
+        return reserved;
+    };
+    function labelIdsSim(doc: LabelRowsSim & { nextId: number }, source?: LabelRowsSim, reserved: readonly number[] = []) {
+        let next = doc.nextId;
+        if (source) for (const key of idTablesSim) {
+            if (key === 'roads') continue;
+            for (const row of source[key] ?? []) {
+                const id = row.creation;
+                if (id != null && Number.isInteger(id)) next = Math.max(next, id + 1);
+            }
+        }
+        let slot = Math.min(next - 1, maxLabelIdSim), used: Uint8Array | undefined;
+        function take(): number {
+            if (!Number.isSafeInteger(next) || next < 1 || next >= Number.MAX_SAFE_INTEGER)
+                throw Error('创作底稿的实体编号无效');
+            if (next <= maxLabelIdSim) return next++;
+            // 不回绕流水号。越界后从本批起点以下的空位中分配，避开尚未应用的原图和来源编号。
+            if (!used) {
+                used = new Uint8Array(maxLabelIdSim + 1);
+                markLabelIdsSim(used, doc);
+                markLabelIdsSim(used, labelBasesSim.get(doc));
+                markLabelIdsSim(used, source);
+                for (const id of reserved) used[id] = 1;
+            }
+            while (slot > 0 && used[slot]) slot--;
+            if (!slot) throw Error('创作底稿没有可用的人文图层编号，无法新增条目');
+            next++;
+            return slot--;
+        }
+        return { take, get nextId() { return next; } };
+    }
+    CSim.labelIds = labelIdsSim;
     // 模式：自动生成 → 修改后变成“自动生成后修改”；空白处直接手绘 → “手绘”
     CSim.touch = (doc: any, layer: string) => { const m = doc.modes[layer]; doc.modes[layer] = m === 'auto' ? 'edited' : m === 'empty' ? 'manual' : m; doc.updated = Date.now(); };
     // ---------- 配色与起名 ----------
@@ -200,10 +375,32 @@
     }
     CSim.namer = namer;
     CSim.usedNames = (doc: any) => new Set([].concat(...CSim.LABELS.map((k: any) => doc[CSim.TABLE[k]].map((e: any) => e.name)), doc.cities.map((c: any) => c.name)));
-    CSim.cultureSpecies = (doc: any) => G.HumanRules.species({ speciesLibraries: (doc.baseState?.slibs || G.SpeciesLib?.snapshot())?.libraries });
-    CSim.cultureLibraries = (doc: any) => {
+    const cultureWorldSim = (doc: {baseState?: {slibs?: unknown; magic?: unknown}}) => {
+        const magic = doc.baseState?.magic;
+        const slibs = doc.baseState?.slibs ?? G.SpeciesLib?.snapshot(!!magic);
+        return slibs ? G.Config.worldLibraries({slibs, magic}) : {};
+    };
+    CSim.cultureSpecies = (doc: Parameters<typeof cultureWorldSim>[0]) => G.HumanRules.species(cultureWorldSim(doc));
+    CSim.cultureLibraries = (doc: {baseState?: {
+        slibs?: unknown; magic?: unknown; rules?: unknown; libs?: {ids?: string[]; custom?: CultureLibraryInput[]};
+    }}, speciesId?: string, current?: {src?: string; libraryId?: string}) => {
         const settings = doc.baseState?.libs || G.Home?.snapshot();
-        return G.NameGen.libraries({ cultureSelection: settings?.ids, customLibraries: settings?.custom, rules: doc.baseState?.rules });
+        const libraries: CultureLibraryInput[] = G.NameGen.libraries({ cultureSelection: settings?.ids, customLibraries: settings?.custom, rules: doc.baseState?.rules });
+        if (!speciesId) return libraries;
+        const cfg = cultureWorldSim(doc);
+        const defs: PlanetSpecies[] = cfg.speciesLibraries ?? G.HumanRules.species(cfg);
+        const race = defs.find(s => s.id === speciesId && s.intelligent && s.spaces.includes('surface'));
+        if (!race) return [];
+        const canUse = G.HumanRules.cultureAccess(cfg);
+        const allowed = libraries.filter(l => canUse(l.id, speciesId));
+        // 手绘文明指定模板后仍会经过发源规则，候选项与可抽取的倾向一致。
+        if (!race.cultures.length || race.cultures.some(c => c.id === '*' && c.weight > 0)) return allowed;
+        const weighted = allowed.filter(l => race.cultures.some(c => c.id === l.id && c.weight > 0));
+        // 只保留当前文明的地理选库，且仍须启用、非他族专属并有可抽取的社会倾向。
+        const id = G.HumanRules.geographicCultureLibrary(race, current);
+        const existing = id && allowed.find(l => l.id === id);
+        if (existing && weighted.length) weighted.push(existing);
+        return weighted;
     };
     CSim.religionLibraries = (doc: any) => {
         const settings = doc.baseState?.rlibs || G.RelLib?.snapshot();
@@ -221,9 +418,14 @@
         if (kind === 'culture') {
             const species = CSim.cultureSpecies(doc);
             if (!species.length) throw Error('请先在种族库中启用至少一个可在地表生活的种族。');
-            const lib = G.NameGen.draftLibrary({ ...props, id: doc.nextId }, CSim.cultureLibraries(doc), doc.seed);
-            props = { ...props, species: props?.species ?? species[0].id, library: lib.label, libraryId: lib.id };
-            G.HumanRules.cultureSpecies(species, props);
+            const race = props?.species ?? species[0].id;
+            const index = G.HumanRules.cultureSpecies(species, { ...props, species: race });
+            const pool: CultureLibraryInput[] = CSim.cultureLibraries(doc, race);
+            if (!pool.length) throw Error('「' + species[index].label + '」缺少可用文化，请启用其他文化或调整专属绑定。');
+            if (props?.libraryId && !pool.some(l => l.id === props.libraryId))
+                throw Error('「' + species[index].label + '」不能使用该文化，请检查文化倾向或专属绑定。');
+            const lib = G.NameGen.draftLibrary({ ...props, id: doc.nextId }, pool, doc.seed);
+            props = { ...props, species: race, library: lib.label, libraryId: lib.id };
         }
         let religion: any;
         if (kind === 'religion') {
@@ -234,7 +436,10 @@
         }
         const subject = kind === 'culture' ? props : parent;
         const name = props?.name || (religion ? CSim.religionName(doc, religion, doc.nextId) : subject ? CSim.placeNamer(doc)(kind, 0, 0, subject) : namer(doc.seed + doc.nextId * 7919, CSim.usedNames(doc))(kind));
-        const e = Object.assign({ id: CSim.nextId(doc), name, color: CSim.color(list.length + doc.nextId, kind), src: 'manual' }, props && props.name ? {} : { provisional: true }, props || {}, { name });
+        const ids = labelIdsSim(doc), id = ids.take();
+        doc.nextId = ids.nextId;
+        const e = Object.assign({ id, name, color: CSim.color(list.length + doc.nextId, kind), src: 'manual' }, props && props.name ? {} : { provisional: true }, props || {}, { name });
+        if (kind === 'country' && props?.name) e.nameOverride = name;
         list.push(e);
         return e;
     };
@@ -598,6 +803,14 @@
         }
         footprintSim(doc, st, cx, cy, (i: number, w: number, _u: number, v: number) => {
             const b = B[i], prev = T[i], x = i % doc.W, y = (i / doc.W) | 0;
+            // 细笔起稿的岛屿只写入 fineOutline/preciseOutline=3，地势笔刷需识别并允许塑形。
+            let hasFineLand = false;
+            if (b <= 0 && st.preciseBase[i] === 3 && doc.fineOutline) {
+                const FW = doc.W * 2, fy0 = y * 2, fx0 = x * 2;
+                hasFineLand = doc.fineOutline[fy0 * FW + fx0] > 0 || doc.fineOutline[fy0 * FW + fx0 + 1] > 0 ||
+                    doc.fineOutline[(fy0 + 1) * FW + fx0] > 0 || doc.fineOutline[(fy0 + 1) * FW + fx0 + 1] > 0;
+            }
+            const effB = hasFineLand ? 120 : b;
             // 算法介入只影响地形细节，不代替笔刷强度；0 为平滑的手绘足迹。
             const a = clampSim(o.algorithm == null ? 0.6 : o.algorithm, 0, 1);
             const scale = Math.max(2, o.size), nx = x / scale, ny = y / scale;
@@ -619,16 +832,16 @@
             }
             else if (tool === 'raise') {
                 put(i, w * texture * (60 + 2400 * s * s));
-                T[i] = b + A[i];
+                T[i] = effB + A[i];
             }
             else if (tool === 'lower') {
                 put(i, w * texture * (60 + 2400 * s * s));
-                T[i] = b - A[i];
+                T[i] = effB - A[i];
             }
             else if (tool === 'mountain' || tool === 'hills' || tool === 'peak') {
                 // 笔迹给出山地范围。空间噪声扭曲山脊并形成高低不一的峰与支脉，
                 // 采样固定在地图上，连续笔印重叠时不会形成一串独立圆点。
-                if (b <= 0)
+                if (effB <= 0)
                     return;
                 const warpX = a * 0.9 * fbmSim(nx * 0.55, ny * 0.55, seed + 5, 3);
                 const warpY = a * 0.9 * fbmSim(nx * 0.55, ny * 0.55, seed + 19, 3);
@@ -651,34 +864,36 @@
                     height = 700 + 5000 * s;
                 }
                 put(i, height * w * shape);
-                T[i] = Math.min(9500, b + A[i]);
+                T[i] = Math.min(9500, effB + A[i]);
             }
             else if (tool === 'valley') {
-                if (b <= 0)
+                if (effB <= 0)
                     return;
                 const depth = (100 + 2300 * s) * w * texture;
                 put(i, depth);
-                T[i] = Math.max(1, b - A[i]);
+                T[i] = Math.max(1, effB - A[i]);
             }
             else if (tool === 'plateau') {
+                if (effB <= 0)
+                    return;
                 const h = 700 + 4300 * s, top = smooth((1 - (1 - w)) * 2.4);
                 put(i, top);
                 const tgt = h * (1 + 0.22 * a * detail);
-                T[i] = b < tgt ? b + (tgt - b) * A[i] : b;
+                T[i] = effB < tgt ? effB + (tgt - effB) * A[i] : effB;
             }
             else if (tool === 'plain') {
-                if (b <= 0)
+                if (effB <= 0)
                     return;
                 put(i, w * (0.35 + 0.65 * s));
                 const tgt = 120 + 80 * a * detail;
-                T[i] = b + (Math.min(b, tgt) - b) * A[i];
+                T[i] = effB + (Math.min(effB, tgt) - effB) * A[i];
             }
             else if (tool === 'basin') {
-                if (b <= 0)
+                if (effB <= 0)
                     return;
                 put(i, w);
                 const depth = (150 + 2200 * s) * A[i] * texture;
-                T[i] = Math.max(12, b - depth);
+                T[i] = Math.max(12, effB - depth);
             }
             else if (tool === 'lake') {
                 put(i, w > 0.3 ? smooth((w - 0.3) / 0.7) : 0);
@@ -689,7 +904,7 @@
                 put(i, w > 0.08 ? smooth(Math.min(1, (w - 0.08) / 0.45)) : 0);
                 T[i] = b > 0 ? (A[i] > 0.5 ? oceanLevel : b) : b + (oceanLevel - b) * A[i];
             }
-            T[i] = brushHeight(b, T[i], st.lockCoast);
+            T[i] = brushHeight(effB, T[i], st.lockCoast);
             rememberSculpt(doc, st, i);
             if (tool === 'land' || tool === 'sea') {
                 // The coarse brush replaces all signs AND the antialiased banks under its footprint.

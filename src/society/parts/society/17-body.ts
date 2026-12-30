@@ -2,7 +2,7 @@
         progressSoc('人文 · 边塞与商镇', 0.945);
         const late = islandCamps;
         if (!options.transportCities) {
-            const near = (c: any, r: any) => settlements.some((s: any) => gdist(s.cell, c) <= r) || late.some((s: any) => gdist(s.cell, c) <= r);
+            const near = (c: number, r: number) => settlements.some((s: any) => gdist(s.cell, c) <= r) || late.some((s: any) => gdist(s.cell, c) <= r);
             // 边界防御设施由历史阶段结合实际疆界、道路绕行与供养条件建立。
             const jn: any = [];
             {
@@ -12,7 +12,7 @@
                         if (cnt[c] < 255)
                             cnt[c]++;
                 for (let i = 0; i < N; i++)
-                    if (cnt[i] >= 3 && stateSoc[i] >= 0 && domain[i])
+                    if (cnt[i] >= 3 && stateSoc[i] >= 0 && domain[i] && canSettleAt(i))
                         jn.push(i);
             }
             jn.sort((a: any, b: any) => accessFinal[b] - accessFinal[a]);

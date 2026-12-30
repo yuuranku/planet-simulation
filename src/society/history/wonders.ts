@@ -29,9 +29,41 @@
         };
     }
 
-    const DENSITY_MUL: Record<string, number> = { sparse: 0.62, normal: 1.0, rich: 1.48 };
+    const DENSITY_MUL: Record<string, number> = { sparse: 0.62, normal: 1.0, rich: 1.78 };
     const SURVIVAL_MUL: Record<string, number> = { low: 1.45, normal: 1.0, high: 0.55 };
     const MYTH_LEVEL: Record<string, number> = { realistic: 0, legend: 1, fantasy: 2 };
+
+    type RiverLine = Pick<GeoHydroChannels, 'pts' | 'offs' | 'cells'> & { widths?: Float32Array | null };
+    interface RiverWorld {
+        P: { W: number; H: number; elev: ArrayLike<number> };
+        Hy: { riversView?: RiverLine; rivers: RiverLine; down: ArrayLike<number>; lake: ArrayLike<number>;
+            q: ArrayLike<number>; qth: number };
+        cfg: { radius: number };
+    }
+    // v 是有向河段的下游顶点。切角、加弯会在同一水文格内生成多个顶点，
+    // 河床坡降必须按相邻水文格的实际距离算，河心位置和朝向则跟随地图上的河线。
+    function rapidAt({ P, Hy, cfg }: RiverWorld, v: number) {
+        const { W, H, elev } = P, rv = Hy?.riversView || Hy?.rivers;
+        if (!rv?.pts || !rv.cells || !Hy.down || !Hy.lake || !Hy.q) return null;
+        const { pts, cells, widths } = rv;
+        if (!Number.isInteger(v) || v < 1 || v >= cells.length || v * 7 + 1 >= pts.length) return null;
+        const a = cells[v - 1], b = cells[v];
+        if (a === b || Hy.down[a] !== b || Hy.lake[a] || Hy.lake[b] || !(elev[a] > elev[b] && elev[b] > 0)) return null;
+        // 沿用运河接驳的最小流量。手绘河宽也须能容船，不能靠汇流后的大流量抬高上游等级。
+        const flow = Math.min(Hy.q[a], Hy.q[b]);
+        if (!(flow >= Math.max(120, Hy.qth)) || (widths?.[v - 1] || Infinity) < 16 || (widths?.[v] || Infinity) < 16) return null;
+        const i = v * 7, wrap = (d: number) => d - Math.round(d / W) * W;
+        const dx = wrap(pts[i] - pts[i - 7]), dy = pts[i + 1] - pts[i - 6];
+        const x = (pts[i - 7] + dx / 2 + W) % W, y = pts[i - 6] + dy / 2;
+        const cell = Math.floor(y) * W + Math.floor(x);
+        if (!(elev[cell] > 0) || Hy.lake[cell]) return null;
+        const kmY = Math.PI * cfg.radius / H, kmX = 2 * Math.PI * cfg.radius / W * Math.max(.05, Math.sin(Math.PI * y / H));
+        const length = Math.hypot(wrap(b % W - a % W) * kmX, (Math.floor(b / W) - Math.floor(a / W)) * kmY);
+        const fall = elev[a] - elev[b], grade = fall / length;
+        // 至少 8 米/千米，且整段须有可分级的落差，排除平滩和极短的陡坎。
+        if (grade < 8 || fall < 12 || (!dx && !dy)) return null;
+        return { x, y, upstream: a, flow, grade, fall, heading: Math.atan2(dy * kmY, dx * kmX) };
+    }
 
     // 文化建筑圈映射
     function archCultureOf(civLib: any, idx: number) {
@@ -62,7 +94,7 @@
             const s2 = ['班', '恺', '春', '诚', '铎', '蒙', '基', '尔', '克', '伦', '达', '明'];
             baseName = s1[Math.floor(rnd() * s1.length)] + s2[Math.floor(rnd() * s2.length)];
         }
-        const fates = ['工成之日以功封赏，名垂青史', '倾尽半生心血，落成未几即溘然长逝', '因巧思绝伦被后世匠作奉为祖师', '工程浩大耗资巨万，晚年竟因谏言下狱'];
+        const fates = ['工成之日论功受赏，名留青史', '倾半生心血于此，落成未几即溘然长逝', '巧思绝伦，后世匠人奉为祖师', '工役浩繁、耗资巨万，晚年竟以直谏下狱'];
         return { name: title + ' ' + baseName, note: fates[Math.floor(rnd() * fates.length)] };
     }
 
@@ -72,6 +104,15 @@
 
         const { P, Hy, Cl, Cv, cfg } = world;
         const { R, D, C, Pol } = Hc;
+        const geo: GeoWorldData | null = world.Geo?.geoV >= 2 ? world.Geo : null;
+        const localMaterial = (r: number, ordinary: string, enchanted: boolean) => {
+            const summary = geo?.regionSummary;
+            if (!summary || !r) return ordinary;
+            const ore = summary.resPotential;
+            if (geo?.identity.magicEnabled && ore.mana[r] >= (enchanted ? .35 : 2.5)) return 'crystal';
+            if (ore.stone[r] * summary.shallowResShare.stone[r] >= .5) return 'stone';
+            return ordinary === 'stone' && summary.primevalForest[r] > .65 ? 'wood' : ordinary;
+        };
         const W = P.W, H = P.H, elev = P.elev, lake = Hy.lake, qFlow = Hy.q, biome = Cl.biome, Tann = Cl.Tann;
         const nR = R.nR, NN = nR + 1, E = D.E, h = Cv.hist;
         // 历史档以数组下标标识政权。宿主领地、建造者和每次抽签必须使用同一编号。
@@ -124,7 +165,7 @@
         const hasIdea = (ideaId: string, r: number, y: number) => {
             const ideasList = D.IDEAS || D.ideas;
             if (!r || !ideasList || !D.ideaA) return true;
-            const idx = ideasList.findIndex((x: any) => x.id === ideaId);
+            const idx = ideasList.findIndex((x: { id: string }) => x.id === ideaId);
             if (idx < 0) return true;
             return D.ideaA[idx * NN + r] <= y;
         };
@@ -132,8 +173,8 @@
         const relAt = (r: number, y: number) => (Pol.relLog && G.HistoryQuery) ? G.HistoryQuery.logAt(Pol.relLog, r, y, 'val') : -1;
 
         // 预计算板块边界距离（近似地震易感场）
-        const quakePts: any[] = [];
-        if (P.bSegs) {
+        const quakePts: [number, number][] = [];
+        if (!geo && P.bSegs) {
             for (const arr of P.bSegs) {
                 for (let k = 0; k < arr.length; k += 24) quakePts.push([arr[k], arr[k + 1]]);
             }
@@ -148,13 +189,40 @@
             return bd < 180 ? 1.5 : bd < 450 ? 0.9 : 0.25;
         };
 
-        // 物理地貌标签映射器（确保 69 个原型都有真实物理场判定，杜绝死原型）
-        const siteCache = new Map();
-        function siteTagsAt(x: number, y: number, cityObj: any) {
+        // 这里只缓存地理特征。粮食快照、聚落年岁和过往战事须按开工年检查。
+        interface TownSite {
+            x: number; y: number; idx: number; r: number; founded: number;
+            peakPop?: number; tier?: string; type?: string;
+            fort?: boolean; lost?: boolean; ruined?: number | null; cause?: string | null;
+        }
+        interface GrainSample { sampleYear: number; available: ArrayLike<number>; demand: ArrayLike<number> }
+        const grainSamples: GrainSample[] = (Pol.human?.snapshots ?? [])
+            .flatMap((entry: {localFood?: GrainSample}) => entry.localFood ? [entry.localFood] : []).reverse();
+        // 地峡候选已包含鞍部高差和绕航距离。正负编号区分两端，防止同侧双港或跨海双港被当作陆上船道。
+        const portageEnds = new Map<TownSite, number[]>();
+        function portages(c: TownSite): number[] {
+            const cached = portageEnds.get(c);
+            if (cached) return cached;
+            const ends: number[] = [], cuts = geo?.canals;
+            if (cuts && c.type !== 'lake-port') {
+                const distance = (cell: number) => km(c.x, c.y, cell % W + .5, Math.floor(cell / W) + .5);
+                for (let i = 0; i < cuts.count; i++) {
+                    if (cuts.kind[i] !== 0 || cuts.cutKm[i] > 165) continue;
+                    const a = distance(cuts.fromCell[i]), b = distance(cuts.toCell[i]);
+                    if (Math.min(a,b) <= 65 && Math.abs(a-b) > .25 * cuts.cutKm[i])
+                        ends.push(a < b ? i+1 : -i-1);
+                }
+            }
+            portageEnds.set(c, ends);
+            return ends;
+        }
+        const siteCache = new Map<string, Set<string>>();
+        function siteTagsAt(x: number, y: number, cityObj: TownSite | null) {
             const ix = Math.floor(wrapX(x)), iy = Math.max(1, Math.min(H - 2, Math.floor(y)));
-            const key = iy * W + ix + ':' + (cityObj ? cityObj.type || '' : '');
-            if (siteCache.has(key)) return siteCache.get(key);
-            const tags = new Set();
+            const key = iy * W + ix + ':' + (cityObj ? cityObj.idx + ':' + cityObj.r + ':' + cityObj.type : '');
+            const known = siteCache.get(key);
+            if (known) return known;
+            const tags = new Set<string>();
             const z = elev[iy * W + ix] || 0;
             const bm = biome ? biome[iy * W + ix] : 3;
             const qv = qFlow ? qFlow[iy * W + ix] : 0;
@@ -198,28 +266,57 @@
             if (magic) {
                 locateMagic(x, y, tags);
                 if (tags.has('magic-rift')) tags.add('riftNear');
-                if (cityObj && (cityObj.peakPop >= 20000 || cityObj.tier === 'metropolis' || cityObj.tier === 'city')) tags.add('greatCity');
+                if (!tags.has('magic-null') && (tags.has('manaHigh') || tags.has('leyLine') || tags.has('leyNode')))
+                    tags.add('spellwork');
+            }
+            if (cityObj && ((cityObj.peakPop ?? 0) >= 20000 || cityObj.tier === 'metropolis' || cityObj.tier === 'city')) tags.add('greatCity');
+            if (maxSlope >= 60 && maxSlope < 480) tags.add('slope');
+            if (z < 180 && maxSlope < 350) tags.add('lowland');
+            const r = cityObj?.r, land = geo?.regionSummary;
+            if (r && land) {
+                if (land.gddBase5[r] > 900 && land.arableSlopeShare[r] > .24 &&
+                    (land.irrigationRel[r] > .22 || land.seasonalWaterBalance[r] > 0)) tags.add('grain');
+                if (land.gwWellAccess[r] > .14 && land.sustainableGwYield[r] > 0) tags.add('aquifer');
+                if (land.pasturePotential[r] > .28 && land.winterForage[r] > .1 && land.waterSpacingKm[r] < 90) tags.add('pasture');
+                if (land.primevalForest[r] > .16) tags.add('timber');
+                if (land.resPotential.clay[r] > .05 && (land.primevalForest[r] > .12 || land.resPotential.coal[r] > .1)) tags.add('clay');
+                if (land.resPotential.copper[r] > .05 || land.resPotential.iron[r] > .05) tags.add('metal');
+                if (land.gddBase5[r] > 1400 && land.seasonalWaterBalance[r] < 0) tags.add('sun');
+                if (land.portCount[r] > 0 && seaN >= 2 && seaN < 6) tags.add('shelter');
             }
             siteCache.set(key, tags);
             return tags;
         }
 
-        function siteMatch(proto: any, tags: Set<string>) {
+        function siteMatch(proto: {kit?: boolean; myth: number; site?: {all?: string[]; deny?: string[]; any?: string[]}}, tags: Set<string>) {
+            if (proto.kit && proto.myth === 3 && !tags.has('spellwork')) return false;
             if (!proto.site) return true;
-            if (proto.site.all && proto.site.all.some((t: any) => !tags.has(t))) return false;
-            if (proto.site.deny && proto.site.deny.some((t: any) => tags.has(t))) return false;
-            if (proto.site.any && proto.site.any.length && !proto.site.any.some((t: any) => tags.has(t))) return false;
+            if (proto.site.all && proto.site.all.some(t => !tags.has(t))) return false;
+            if (proto.site.deny && proto.site.deny.some(t => tags.has(t))) return false;
+            if (proto.site.any && proto.site.any.length && !proto.site.any.some(t => tags.has(t))) return false;
             return true;
         }
 
         // 统计每座城的被攻破次数（地下城 / 高楼泥城 / 天险判断）
         const citySacks = new Map();
-        const cityEvents = new Map();
+        interface CityAttack { year: number; kind: string; text: string }
+        const cityEvents = new Map<TownSite, CityAttack[]>();
+        const disasterEvents = new Map<number, DisasterFact[]>();
         for (const e of (Pol.events || [])) {
+            if (geo && e.kind === 'disaster' && (e.dk === 'quake' || e.dk === 'volcano')) {
+                for (const r of e.affectedRegions) {
+                    if (!disasterEvents.has(r)) disasterEvents.set(r, []);
+                    disasterEvents.get(r)?.push(e);
+                }
+            }
             if ((e.kind === 'sack' || e.kind === 'nomad' || e.kind === 'overthrow') && e.city >= 0) {
                 citySacks.set(e.city, (citySacks.get(e.city) || 0) + 1);
-                if (!cityEvents.has(e.city)) cityEvents.set(e.city, []);
-                cityEvents.get(e.city).push(e);
+                // 战事按历史城市表下标记录，已消失城址的现存城市号 idx 均为 -1。
+                const city: TownSite | undefined = C.cities[e.city];
+                if (!city) continue;
+                const attacks = cityEvents.get(city);
+                if (attacks) attacks.push(e);
+                else cityEvents.set(city, [e]);
             }
         }
 
@@ -237,7 +334,7 @@
         // 计算全局目标配额（地球尺寸约 30–50 座，其中珍稀奇观城严控至 3–5 座、宁缺毋滥）
         const worldScale = Math.max(0.55, Math.min(1.55, nR / 1550));
         const sizeScale = Math.max(0.65, Math.min(1.25, Rkm / 6371));
-        const targetTotal = Math.max(18, Math.min(68, Math.round(40 * worldScale * densityMul)));
+        const targetTotal = Math.max(18, Math.min(cfg?.wonderDensity === 'rich' ? 82 : 68, Math.round(40 * worldScale * densityMul)));
         const targetWonderCities = Math.max(2, Math.min(5, Math.round(4 * sizeScale * Math.pow(densityMul, 0.45))));
 
         // 时代分槽软配额：早期青铜 18% · 古典 32% · 中世纪 28% · 前近代与工业 22%
@@ -305,11 +402,11 @@
         };
 
         // 推演一座奇观的一生（每 25 年一跳，返回终局状态与日志）
-        function simulateLife(w: any, proto: any, traits: any, cityObj: any, startY: number, doneY: number, rnd: () => number) {
-            const log: any[] = [[startY, 'build', `${w.builder.country}${w.builder.ruler ? w.builder.ruler : ''}动工兴建`]];
+        function simulateLife(w: any, proto: any, traits: any, cityObj: TownSite | null, startY: number, doneY: number, rnd: () => number) {
+            const log: [number, string, string, string?][] = [[startY, 'build', `${w.builder.country}${w.builder.ruler ? w.builder.ruler : ''}诏令鸠工，破土兴筑`]];
             let state = 'build';
             const r = w.r;
-            const qf = quakeFactor(w.x, w.y);
+            const qf = geo ? 0 : quakeFactor(w.x, w.y);
             let warR = proto.risk.war || 1, quakeR = proto.risk.quake || 1, fireR = proto.risk.fire || 1, negR = proto.risk.neglect || 1;
             for (const t of traits) {
                 if (t.risk) {
@@ -320,12 +417,23 @@
                 }
             }
             const mends = magic && traits.some((t: any) => t.id === 'tr-mend');
-            const cityEvs = cityObj ? (cityEvents.get(C.cities.indexOf(cityObj)) || []) : [];
+            const cityEvs = cityObj ? (cityEvents.get(cityObj) || []) : [];
             const initRel = r > 0 ? relAt(r, startY) : -1;
             let curRel = initRel;
             let finished = false;
 
-            for (let y = startY + 25; y <= E; y += 25) {
+            // 落成、城破和灾异按事实月插入两次修缮结算之间，末段不足 25 年也不可漏灾。
+            const times: { year: number; fact?: DisasterFact; attack?: CityAttack; completion?: boolean }[] = [];
+            if (geo) {
+                if (doneY <= E) times.push({year: doneY, completion: true});
+                for (const fact of disasterEvents.get(r) || [])
+                    if (fact.occurredAt >= doneY && fact.occurredAt <= E) times.push({year: fact.occurredAt, fact});
+                for (const attack of cityEvs)
+                    if (attack.year >= doneY && attack.year <= E) times.push({year: attack.year, attack});
+            }
+            for (let year = startY + 25; year <= E; year += 25) times.push({year});
+            if (geo) times.sort((a,b) => a.year-b.year);
+            for (const { year: y, fact, attack, completion } of times) {
                 const curO = r > 0 ? ownerAt(r, y) : -1;
                 const curQ = curO >= 0 ? Plist[curO] : null;
 
@@ -333,23 +441,35 @@
                 if (cityObj && cityObj.lost && cityObj.ruined && y >= cityObj.ruined) {
                     if (state !== 'ruin' && state !== 'lost') {
                         state = 'ruin';
-                        const causeStr = cityObj.cause === '被黄沙掩埋' ? '随城没入黄沙，地基犹存地下' : `因城${cityObj.cause || '荒废'}而沦为废墟`;
+                        const causeStr = cityObj.cause === '被黄沙掩埋' ? '随城没于流沙，台基犹埋地下' : `所在城邑${cityObj.cause || '荒废'}，此构随之沦为废墟`;
                         log.push([cityObj.ruined, 'ruin', causeStr]);
                     }
                     break;
                 }
 
+                if (fact) {
+                    if (state !== 'whole' && state !== 'hurt' && state !== 'convert') continue;
+                    const intensity = fact.regionalSeverity[fact.affectedRegions.indexOf(r)];
+                    const damage = intensity * quakeR * survMul * (state === 'hurt' ? 1.45 : 1);
+                    if (damage < .29) continue;
+                    state = damage >= .71 ? 'ruin' : 'hurt';
+                    const cause = fact.dk === 'quake' ? '地大震' : '火山喷发，降灰如雪';
+                    log.push([fact.occurredAt, state, cause + '，' + w.name + (state === 'ruin' ? '梁倾柱折，倾圮成墟' : '檐脊坠落、廊柱开裂'), fact.eventId]);
+                    continue;
+                }
+                if (completion && state !== 'build') continue;
+                if (attack && (state === 'unfinished' || state === 'build')) continue;
                 // 推进施工完成或未竟
                 if (state === 'build') {
                     const stillSame = curQ && curQ.lin === w.builder.lin;
                     if (y >= doneY) {
                         state = 'whole';
                         finished = true;
-                        log.push([Math.min(E, doneY), 'whole', '工程落成，名震四方']);
+                        log.push([Math.min(E, doneY), 'whole', '大工告竣，落成之日观者如堵']);
                     } else if (!stillSame && rnd() < 0.55) {
                         state = 'unfinished';
                         w.done = null;
-                        log.push([y, 'unfinished', '国祚倾覆，大工中途辍止而成未竟之构']);
+                        log.push([y, 'unfinished', '国祚中绝，役夫星散，大工半途而辍，徒留未竟之基']);
                     }
                     continue;
                 }
@@ -360,7 +480,7 @@
                         state = 'whole';
                         finished = true;
                         w.done = y;
-                        log.push([y, 'whole', `${polityShort(curQ, y)}承续旧基补建告成，历经两朝方成`]);
+                        log.push([y, 'whole', `${polityShort(curQ, y)}就前朝旧基续营，补筑告成，前后历两朝方竟全功`]);
                     }
                     continue;
                 }
@@ -368,30 +488,31 @@
                 if (state === 'lost') continue;
 
                 // 大灾变只会波及已落成的魔法建筑。受损后仍能照常修缮。
-                if (proto.myth === 3 && magic.era === 3 && state === 'whole' && y >= E*.64 && y-25 < E*.64) {
+                if (!attack && proto.myth === 3 && magic.era === 3 && state === 'whole' && y >= E*.64 && y-25 < E*.64) {
                     state = rnd() < .18 + .10*magic.danger ? 'ruin' : 'hurt';
-                    log.push([y, state, state === 'ruin' ? '大魔潮冲决地基，塔院尽毁' : '大魔潮倒灌，护持建筑的铭文破裂']);
+                    log.push([y, state, state === 'ruin' ? '大魔潮奔涌而至，冲决地基，塔院尽成瓦砾' : '大魔潮倒灌入构，护持梁柱的铭文寸寸迸裂']);
                     continue;
                 }
                 // 城破战火检查
-                const hitEv = cityEvs.find((e: any) => e.year > y - 25 && e.year <= y);
+                const hitEv = geo ? attack : cityEvs.find(e => e.year > y - 25 && e.year <= y);
                 if (hitEv && (state === 'whole' || state === 'hurt' || state === 'convert')) {
                     const pWar = 0.24 * warR * survMul;
                     if (rnd() < pWar) {
                         if (hitEv.kind === 'nomad' && rnd() < 0.35 && proto.base !== 'city') {
                             state = 'convert';
-                            log.push([hitEv.year, 'convert', `${hitEv.text}，入主新朝未予拆毁，改作王庭或他用`]);
+                            log.push([hitEv.year, 'convert', `${hitEv.text}，新主入据，未加拆毁，改充王庭或移作他用`]);
                         } else if (state === 'whole' && rnd() < 0.65) {
                             state = 'hurt';
-                            log.push([hitEv.year, 'hurt', `${hitEv.text}，兵火波及而残损`]);
+                            log.push([hitEv.year, 'hurt', `${hitEv.text}，兵火延及，焚掠之余多有残损`]);
                         } else {
                             state = 'ruin';
-                            log.push([hitEv.year, 'ruin', `${hitEv.text}，毁于兵燹沦为废墟`]);
+                            log.push([hitEv.year, 'ruin', `${hitEv.text}，尽毁于兵燹，唯余焦土残基`]);
                         }
                         continue;
                     }
                 }
 
+                if (attack) continue;
                 // 宗教改宗（针对圣所）
                 if (proto.base === 'sanctuary' && r > 0 && (state === 'whole' || state === 'hurt')) {
                     const nr = relAt(r, y);
@@ -400,20 +521,20 @@
                         const rn = RELS[nr] ? RELS[nr].name : '新教';
                         if (rnd() < 0.62) {
                             state = 'convert';
-                            log.push([y, 'convert', `此地改宗${rn}，旧圣所增筑新式塔殿改作${rn}圣堂`]);
+                            log.push([y, 'convert', `此地改宗${rn}，旧圣所增筑新式塔殿，易为${rn}圣堂`]);
                         } else if (rnd() < 0.45 * survMul) {
                             state = 'ruin';
-                            log.push([y, 'ruin', `改宗${rn}后旧庙被废拆，唯留石基`]);
+                            log.push([y, 'ruin', `此地改宗${rn}，旧庙遭废弃拆毁，唯余石基没于荒草`]);
                         }
                         continue;
                     }
                 }
 
-                // 板块边界地震（同步记入时间线局部灾异，避免叙事割裂）
-                if ((state === 'whole' || state === 'hurt') && rnd() < 0.014 * qf * quakeR * survMul) {
+                // 旧版保留原先的随机流；新版只消费有日期、有来源的震灾。
+                if (!geo && (state === 'whole' || state === 'hurt') && rnd() < 0.014 * qf * quakeR * survMul) {
                     const severe = rnd() < 0.42;
                     state = severe ? 'ruin' : 'hurt';
-                    const txt = severe ? `强烈地动震撼此域，${w.name}倾圮成墟` : `地动波及，${w.name}屋脊廊柱受损`;
+                    const txt = severe ? `大地震动，此域城垣多圮，${w.name}亦梁倾柱折，倾圮成墟` : `地动波及，${w.name}檐脊坠落、廊柱开裂`;
                     log.push([y, state, txt]);
                     continue;
                 }
@@ -421,36 +542,36 @@
                 // 火灾与失修
                 if (proto.myth === 3 && magic.era === 1 && y > E*.6 && state === 'whole' && rnd() < .022 * negR * survMul) {
                     state = 'hurt';
-                    log.push([y,'hurt','魔潮衰退，维系建筑的术式渐次失效']);
+                    log.push([y,'hurt','魔潮退落，维系构体的术式次第黯灭，墙垣渐生裂隙']);
                 } else if (proto.myth === 3 && magic.era === 2 && y > E*.64 && state === 'hurt' && rnd() < .20) {
                     state = 'whole';
-                    log.push([y,'fix','灵脉复苏，工匠循着重现的旧纹修复主体']);
+                    log.push([y,'fix','灵脉复苏，湮没的旧纹重现光华，工匠循纹修补，主体复完']);
                 } else if (state === 'whole' && rnd() < 0.012 * fireR * survMul) {
                     state = 'hurt';
-                    log.push([y, 'hurt', '失火焚毁偏殿，主构尚存']);
+                    log.push([y, 'hurt', '夜中失火，偏殿廊庑焚毁，主体幸存']);
                 } else if (state === 'whole' && (!curQ || curQ.coh < 0.4) && rnd() < 0.032 * negR * survMul) {
                     state = 'hurt';
-                    log.push([y, 'hurt', '世乱民凋、岁久失修，渐显颓圮']);
+                    log.push([y, 'hurt', '世乱民凋，岁久失修，瓦落草生，渐见颓圮']);
                 } else if (state === 'hurt') {
                     if (mends && rnd() < (magic.era === 1 ? .22 : .56)) {
                         state = 'whole';
-                        log.push([y, 'fix', '回流池重新蓄满，基石沿裂缝生长，残墙自行合拢']);
+                        log.push([y, 'fix', '回流池重新蓄满，基石沿裂缝缓缓生长，残墙自行弥合如初']);
                     } else if (curQ && curQ.coh > 0.68 && curQ.peakN >= 6 && rnd() < 0.16) {
                         state = 'whole';
-                        log.push([y, 'fix', `${polityShort(curQ, y)}拨帑重修，气象复新`]);
+                        log.push([y, 'fix', `${polityShort(curQ, y)}发帑重修，补柱易瓦，旧观复新`]);
                     } else if (rnd() < 0.04 * negR * survMul) {
                         state = 'ruin';
-                        log.push([y, 'ruin', '久圮无力复修，终成断壁残垣']);
+                        log.push([y, 'ruin', '久圮无人修葺，梁木朽尽，终成断壁残垣']);
                     }
                 } else if (state === 'ruin' && y - startY > 800 && rnd() < 0.015 * survMul) {
                     state = 'lost';
-                    log.push([y, 'lost', '历经沧桑风蚀与取石拆迁，地面遗迹湮灭，唯存于古籍传说']);
+                    log.push([y, 'lost', '风雨剥蚀，乡人又取石为材，地面遗迹荡然无存，唯见于古籍传说']);
                 }
             }
 
             if (state === 'build' && doneY <= E) {
                 state = 'whole'; finished = true;
-                log.push([doneY, 'whole', '工程落成，名震四方']);
+                log.push([doneY, 'whole', '大工告竣，落成之日观者如堵']);
             }
 
             // 近代考古重现（阶段 7–8 接纳经院或启蒙后，对早期埋没废墟或传说遗址发掘重现）
@@ -461,7 +582,7 @@
                 const discY = Math.min(last, Math.max(first, Math.round(E - 180 + rnd() * 165)));
                 const curO = ownerAt(r, discY);
                 const discState = curO >= 0 ? polityShort(Plist[curO], discY) : '当地';
-                log.push([discY, 'rediscover', `${discState}博物学者于沙砾草莽之下发掘残基铭文，始考定即史载之${w.name}`]);
+                log.push([discY, 'rediscover', `${discState}博物学者于沙砾草莽间掘得残基与铭文，比勘旧籍，始考定此即史载之${w.name}`]);
                 if (state === 'lost') state = 'ruin';
             }
 
@@ -472,21 +593,23 @@
         function buildLegend(w: any, proto: any, traits: any, motiveText: string, spoliaNames: any, inspiredName: any) {
             const rnd = subRnd(w.id + ':text');
             const p1 = proto.base === 'city'
-                ? `${w.builder.country}治下，${w.name}凭借得天独厚的形胜与繁盛商旅，逐渐长成名扬天下的「${w.nick}」（${proto.core}）。`
-                : `${w.builder.country}${w.builder.ruler ? w.builder.ruler : ''}在${motiveText}之际，命${w.builder.architect.name}主持兴建${w.name}。`;
+                ? `${w.builder.country}治下，${w.name}据山川形胜，商旅辐辏，渐成远近闻名的「${w.nick}」（${proto.core}）。`
+                : `${w.builder.country}${w.builder.ruler ? w.builder.ruler : ''}当${motiveText}之际，诏${w.builder.architect.name}主持营造${w.name}。`;
             const p2 = proto.base === 'city'
-                ? `至${G.HistoryDate.label(w.start)}气象已成，城郭形制迥异寻常。`
-                : `前后征发民夫约 ${w.labor} 万人，历时 ${w.done ? Math.max(4, Math.round(w.done - w.start)) : Math.max(8, Math.round((proto.size.w[0] || 80) * 0.25))} 年${w.done ? '告成' : w.now === 'build' ? '至今仍在兴筑' : '而中途未竟'}。`;
+                ? `至${G.HistoryDate.label(w.start)}，城郭格局已定，形制迥异于寻常城邑。`
+                : `前后征发民夫约 ${w.labor} 万人，历时 ${w.done ? Math.max(4, Math.round(w.done - w.start)) : Math.max(8, Math.round((proto.size.w[0] || 80) * 0.25))} 年${w.done ? '方告落成' : w.now === 'build' ? '，至今工犹未辍' : '，终至半途而废'}。`;
             const trNames = traits.map((t: { name: string }) => t.name).join('、');
             const p3 = proto.base === 'city'
-                ? (trNames ? `此城尤以${trNames}著称于世。` : '')
-                : `其主体广约 ${w.size.w} 米、高约 ${w.size.h} 米${trNames ? `，兼备${trNames}之绝艺` : ''}。`;
+                ? (trNames ? `此城尤以${trNames}名闻于世。` : '')
+                : `主体广约 ${w.size.w} 米，高约 ${w.size.h} 米${trNames ? `，兼具${trNames}之胜` : ''}。`;
             const extraLore = proto.myth === 3 ? [proto.core+'。'] : [];
-            if (inspiredName) extraLore.push(`时人皆称此构慕「${inspiredName}」之宏丽而作，欲与争胜千秋。`);
-            if (spoliaNames && spoliaNames.length) extraLore.push(`其基石与雕饰颇有取自旧废「${spoliaNames[0]}」之遗构者，古今一脉相承。`);
+            if (geo && w.mat === 'crystal') extraLore.push('匠人采当地魔晶，琢为承重晶柱，入夜微光自柱心透出。');
+            if (geo && w.mat === 'stone' && geo.regionSummary?.resPotential.stone[w.r]) extraLore.push('石料就近采自左近山中，色泽与四野岩崖如出一脉。');
+            if (inspiredName) extraLore.push(`时人皆言，此构乃慕「${inspiredName}」之宏丽而作，意欲与之争胜千秋。`);
+            if (spoliaNames && spoliaNames.length) extraLore.push(`其基石与雕饰多有拆取自废构「${spoliaNames[0]}」者，旧石新用，前朝刻痕犹可辨认。`);
             const logSummary = w.log.slice(1).filter((x: [number, string, string]) => x[1] !== 'whole').slice(-2).map((x: [number, string, string]) => `${G.HistoryDate.shortLabel(x[0])}，${x[2]}`).join('；');
-            const p4 = logSummary ? `沧桑沿革：${logSummary}。` : '';
-            const stateLabels: Record<string, string> = { build: '至今仍在宏大兴筑之中', whole: '至今屹立完好，犹可窥当年盛景', hurt: '虽历劫残损，雄浑气韵犹存', convert: '虽已改作他用，古构风骨仍在', unfinished: '虽为未竟之构，宏伟台基仍令观者动容', ruin: '如今已成沧桑废墟，唯余断垣台基供人凭吊', lost: '地面遗构已湮灭无踪，唯余古籍舆图中的模糊方位' };
+            const p4 = logSummary ? `兴废沿革：${logSummary}。` : '';
+            const stateLabels: Record<string, string> = { build: '脚手如林，工役未辍，仍在兴筑之中', whole: '屹立完好，栋宇如初，犹可想见当年盛景', hurt: '屡经劫难，局部残损，而主体犹存，气韵未衰', convert: '已易主改用，旧构骨架仍在，新旧形制叠见其上', unfinished: '工程未竟，唯余巨大台基与半成墙垣，观者犹为之动容', ruin: '已成废墟，断垣残基散落荒草之间，供人凭吊', lost: '地面遗构荡然无存，仅古籍舆图尚记其大致方位' };
             const stateLabel = stateLabels[w.now] || '';
             const p5 = stateLabel ? `今日现状：${stateLabel}。` : '';
 
@@ -654,13 +777,13 @@
                         ruler: qObj?.rulers?.length ? dated(qObj.rulers, yRef)[1] : '',
                         architect: makeArchitect(h && h.civLib, qObj ? qObj.civ : 0, rnd)
                     },
-                    start: yRef, done: yRef, size: { w: 0, d: 0, h: 0 }, labor: 0, mat: 'stone',
+                    start: yRef, done: yRef, size: { w: 0, d: 0, h: 0 }, labor: 0, mat: localMaterial(c.r, 'stone', proto.myth === 3),
                     log: [], now: c.lost ? 'ruin' : 'whole', legend: '',
                     spolia: [], inspiredBy: null, companionWorks: [], vague: 0,
                     prestige: 86 + Math.round(Math.min(13, pickedMatch.sc * 2.5))
                 };
                 if (c.lost) {
-                    w.log = [[yRef, 'whole', `盛极一时，闻名天下为「${nm.nick}」`], [c.ruined || E, 'ruin', `因城${c.cause || '荒废'}而化为古城遗址`]];
+                    w.log = [[yRef, 'whole', `极盛之时，天下皆呼为「${nm.nick}」`], [c.ruined || E, 'ruin', `${c.cause || '荒废'}，渐化为古城遗址`]];
                     w.now = 'ruin';
                     // 吸收原古城遗址，避免同点重画
                     if (Array.isArray(Cv.heritage)) {
@@ -671,7 +794,7 @@
                         }
                     }
                 } else {
-                    w.log = [[yRef, 'whole', `气象蔚然大观，天下共誉「${nm.nick}」`]];
+                    w.log = [[yRef, 'whole', `城郭既成，气象蔚然，远近共称「${nm.nick}」`]];
                     // 伴生跨湖堤道（湖心城必伴生）
                     if (proto.companionWork && G.HistoryWorksGeo && c.idx >= 0 && Cv.cities[c.idx]) {
                         const mw = G.HistoryWorksGeo.createMicroWork(world, proto.companionWork, c, w.builder, yRef, 'active');
@@ -681,7 +804,10 @@
                 w.legend = buildLegend(w, proto, traits, '商旅云集与王业勃兴', [], null);
                 wonders.push(w);
                 baseCount.city = (baseCount.city || 0) + 1;
-                if (c.idx >= 0) cityWonderCount.set(c.idx, (cityWonderCount.get(c.idx) || 0) + 1);
+                if (c.idx >= 0) {
+                    const ck = String(c.idx);
+                    cityWonderCount.set(ck, (cityWonderCount.get(ck) || 0) + 1);
+                }
                 occupiedHost.add(`city:${idx}`);
                 same.push({ x: w.x, y: w.y, id: w.id, rel: -1, civ: qObj ? qObj.civ : -1, prestige: w.prestige });
                 protoPlaced.set(proto.id, same);
@@ -739,6 +865,24 @@
 
         const monoProtos = DW.PROTOS.filter((p: any) => p.base !== 'city' && (p.myth || 0) <= mythLvl);
         const maxBaseAllowed = Math.max(4, Math.ceil(targetTotal * 0.28));
+        // 地形只扫一遍，归属和时代留到每次开工时核验。河心可能因河曲落在邻格，
+        // 只给已证实的河段补河流标签，不改同格城镇共用的地理缓存。
+        const rapids: { x: number; y: number; r: number; upstream: number; tags: Set<string>; score: number }[] = [];
+        const rv: RiverLine = Hy.riversView || Hy.rivers;
+        if (magic && rv?.cells && Hy.down) {
+            for (let k = 0; k + 1 < rv.offs.length; k++) {
+                for (let v = rv.offs[k] + 1; v < rv.offs[k + 1]; v++) {
+                    const hit = rapidAt(world, v);
+                    if (!hit) continue;
+                    const { x, y, upstream, flow, grade } = hit;
+                    const r = R.regionOf[(Math.floor(y) >> 1) * (W / 2) + (Math.floor(x) >> 1)];
+                    if (!r) continue;
+                    const tags = new Set(siteTagsAt(x, y, null)).add('river').add('water');
+                    rapids.push({ x, y, r, upstream, tags, score: grade * Math.log1p(flow) });
+                }
+            }
+            rapids.sort((a, b) => b.score - a.score);
+        }
 
         for (const m of moments) {
             if (wonders.length >= targetTotal) break;
@@ -773,7 +917,7 @@
             const faithType = (relObj && relObj.type) || '';
 
             // 只考察开工当年已存在的城镇、港口与要塞。
-            const exists = (c: any) => c && !c.fort && c.founded <= y && !(c.ruined && y >= c.ruined);
+            const exists = (c: TownSite | undefined) => c && !c.fort && c.founded <= y && !(c.ruined && y >= c.ruined);
             const capCity = exists(C.cities[capCityIdx]) ? C.cities[capCityIdx] : null;
             const towns = C.cities.filter((c: any) => exists(c) && c.r > 0 && ownerAt(c.r, y) === polityId);
             const ports = towns.filter((c: any) => ['port', 'island-port', 'lake-port'].includes(c.type));
@@ -781,31 +925,56 @@
             const preferred = forts.indexOf(m.fortRef);
             if (preferred > 0) forts.unshift(...forts.splice(preferred, 1));
 
+            // 最近一次已完成的粮食取样，不使用终年产能替古城作判断。
+            const food = grainSamples.find(s => s.sampleYear <= y);
+            const fitsHistory = (id: string, c: TownSite) => {
+                if (id === 'market-grain') return food && food.demand[c.r] > 0 && food.available[c.r] > food.demand[c.r];
+                if (id === 'magic-echo' || id === 'magic-blades')
+                    return cityEvents.get(c)?.some(e => e.year >= c.founded && e.year < y) &&
+                        (id !== 'magic-echo' || c.founded + 50 < y);
+                if (id === 'harbor-haulway') return portages(c).some(end =>
+                    ports.some((other: TownSite) => other !== c && portages(other).includes(-end)));
+                return true;
+            };
+
             // 为每个兼容原型打分
             const cands = [];
             for (const proto of monoProtos) {
                 if ((baseCount[proto.base] || 0) >= maxBaseAllowed) continue;
                 if (stg < proto.stage[0] || stg > proto.stage[1]) continue;
-                if (proto.ideas && proto.ideas.some((id: any) => !hasIdea(id, capR, y))) continue;
+                if (proto.ideas && proto.ideas.some((id: string) => !hasIdea(id, capR, y))) continue;
                 const motW = (proto.motive && proto.motive[motive]) || 0.35;
                 if (motW < 0.35) continue;
 
                 // 依据母体确定落点
                 let hostKind = 'city', hostRef = -1, hx = R.cx[capR], hy = R.cy[capR], hr = capR, hostCity = capCity;
+                let riverTags: Set<string> | undefined;
+                const same: { x: number; y: number }[] = protoPlaced.get(proto.id) || [];
+                const nearSame = (x: number, y: number) => same.some(s => km(s.x, s.y, x, y) < 1100);
                 const cityKeyOf = (c: { idx?: number; r?: number; x?: number; y?: number; founded?: number } | null | undefined) =>
                     c && typeof c.idx === 'number' && c.idx >= 0
                         ? String(c.idx)
                         : `lost:${c?.r ?? 0}:${Math.round((c?.x ?? 0) * 10)}:${Math.round((c?.y ?? 0) * 10)}:${c?.founded ?? 0}`;
-                const fitsCity = (c: { idx: number; r: number; x: number; y: number; founded?: number }) => {
+                const fitsCity = (c: TownSite) => {
                     const ck = cityKeyOf(c);
                     return (cityWonderCount.get(ck) || 0) < 3 && !occupiedHost.has(`c:${ck}:${proto.base}`) &&
-                        siteMatch(proto, siteTagsAt(c.x, c.y, c));
+                        siteMatch(proto, siteTagsAt(c.x, c.y, c)) && fitsHistory(proto.id, c);
                 };
                 const fortHost = proto.base === 'fort' && forts.find((f: any) => !occupiedHost.has(`f:${f.id}`) && siteMatch(proto, siteTagsAt(f.x, f.y, null)));
                 if (fortHost) {
                     hostKind = 'fort'; hostRef = fortHost.id; hx = fortHost.x; hy = fortHost.y; hr = fortHost.region || capR; hostCity = null;
                 } else if (proto.host.includes('fort')) {
                     continue;
+                } else if (proto.host.includes('wildRapids')) {
+                    const reach = rapids.find(s => {
+                        if (ownerAt(s.r, y) !== polityId || !siteMatch(proto, s.tags) || nearSame(s.x, s.y)) return false;
+                        const stage = stageAt(s.r, y);
+                        return stage >= proto.stage[0] && stage <= proto.stage[1];
+                    });
+                    if (!reach) continue;
+                    // 制图时河口裁剪和接缝补点会改变顶点序号。用上游格标识唯一的下泄边。
+                    hostKind = 'wild'; hostRef = reach.upstream; hx = reach.x; hy = reach.y; hr = reach.r;
+                    hostCity = null; riverTags = reach.tags;
                 } else if (proto.host.includes('bridgeOrRiver')) {
                     hostCity = towns.find(fitsCity);
                     if (!hostCity) continue;
@@ -834,6 +1003,9 @@
                         if (!dry) continue;
                         hostCity = null;
                     }
+                } else if (proto.kit && proto.host.includes('city')) {
+                    hostCity = towns.find(fitsCity);
+                    if (!hostCity) continue;
                 } else if (!capCity) continue;
                 if (hostCity) {
                     hostRef = hostCity.idx; hx = hostCity.x; hy = hostCity.y; hr = hostCity.r;
@@ -847,13 +1019,11 @@
                 }
                 if (hostKind === 'fort' && occupiedHost.has(`f:${hostRef}`)) continue;
 
-                const tags = siteTagsAt(hx, hy, hostCity);
+                const tags = riverTags || siteTagsAt(hx, hy, hostCity);
                 if (!siteMatch(proto, tags)) continue;
 
                 // 同原型最小间距检查（仿建例外）
-                const same = protoPlaced.get(proto.id) || [];
-                const nearSame = same.find((s: any) => km(s.x, s.y, hx, hy) < 1100);
-                if (nearSame && same.length >= 2) continue;
+                if (same.length >= 2 || nearSame(hx, hy)) continue;
 
                 const civW = proto.civ[civKey] || 1.0;
                 const faithW = (faithType && proto.faith[faithType]) || 1.0;
@@ -908,7 +1078,10 @@
                 let st = 'whole';
                 for (const row of o.log || []) {
                     if (row[0] > yr) break;
-                    st = row[1];
+                    const kind = row[1];
+                    if (kind === 'fix') st = 'whole';
+                    else if (kind === 'rediscover') st = st === 'lost' ? 'ruin' : st;
+                    else st = kind;
                 }
                 return st;
             };
@@ -937,7 +1110,7 @@
                 start: y, done: Math.min(E, y + dur),
                 size: sz,
                 labor: Math.max(1, Math.round((sz.w * sz.h) / 520 * (0.7 + rnd() * 0.7))),
-                mat: matTrait ? matTrait.mat : (culture === 'east' ? 'wood' : 'stone'),
+                mat: matTrait ? matTrait.mat : localMaterial(hr, culture === 'east' ? 'wood' : 'stone', proto.myth === 3),
                 log: [], now: 'whole', legend: '',
                 spolia: ruinedNear ? [ruinedNear.id] : [],
                 inspiredBy: prior ? prior.id : null,
@@ -1045,19 +1218,20 @@
                 });
                 extraEvents.push({
                     year: cp.y, kind: 'wonderList', r: topP?.caps?.[0]?.[2] || 1, listId: cp.id,
-                    text: `${author}史官编纂《${cp.era}${globalView ? '环球' : ''}七大奇观录》，收录${eligible.slice(0, 3).map((x: any) => x.name).join('、')}等名构`
+                    text: `${author}史官编纂《${cp.era}${globalView ? '环球' : ''}七大奇观录》，品第天下名构，以${eligible.slice(0, 3).map((x: any) => x.name).join('、')}居前`
                 });
             }
         }
 
         // 统一将重要奇观事件汇总，供时间线直接消费
         for (const w of wonders) {
-            for (const [i, [yr, st, cause]] of w.log.entries()) {
+            for (const [i, [yr, st, cause, eventId]] of w.log.entries()) {
                 const kindMap: any = { build: 'wonderStart', whole: 'wonderDone', hurt: 'wonderHurt', fix: 'wonderFix', convert: 'wonderConvert', ruin: 'wonderFall', lost: 'wonderLost', rediscover: 'wonderRediscover', unfinished: 'wonderHurt' };
                 const k = kindMap[st];
                 if (!k) continue;
                 if (k === 'wonderStart' && w.base === 'city') continue;
-                extraEvents.push({ eventId: w.id + '_' + i, year: yr, kind: k, r: w.r, p: w.builder.p, wonderId: w.id, text: `${w.name}：${cause}` });
+                extraEvents.push({ eventId: eventId || w.id + '_' + i, ...(geo && eventId ? { occurredAt: yr } : {}),
+                    year: yr, kind: k, r: w.r, p: w.builder.p, wonderId: w.id, text: `${w.name}：${cause}` });
             }
         }
 
@@ -1068,5 +1242,5 @@
         return { wonders, wonderLists, extraEvents, seedWonder };
     }
 
-    G.HistoryWonders = { build, hashHex };
+    G.HistoryWonders = { build, hashHex, rapidAt };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -2,18 +2,22 @@
         // 城址落到真实地物上：港口贴海岸线、湖港贴湖岸、河城落在河道上（全分辨率）
         {
             const FHh = PSoc.H, PEe = PSoc.elev, HQq = Hy.q, HLk = Hy.lake, HLs = Hy.lakeSoft;
-            const isSeaF = (j: any) => PEe[j] <= 0 && !HLk[j];
+            const isSeaF = (j: number) => PEe[j] <= 0 && !HLk[j];
             // 港口靠岸时优先选有陆侧出口的岸段。邻近的离岸岩礁不能抢走大陆城址。
-            const outlets = new Map<any, any>();
-            function shorePenalty(start: any) {
-                if (outlets.has(start)) return outlets.get(start);
+            const outlets = new Map<number, number>();
+            function shorePenalty(start: number) {
+                const known = outlets.get(start);
+                if (known !== undefined) return known;
                 const cells = new Set([start]);
                 for (const i of cells) {
                     const x=i%FW, y=Math.floor(i/FW);
                     for (const d of [1,3,4,6]) {
                         const xx=(x+DX[d]+FW)%FW, yy=y+DY[d], j=yy*FW+xx;
                         if (yy<0 || yy>=FHh || cells.has(j) || PEe[j]<=0 || HLk[j]) continue;
-                        if (routeSurface.segment(x+.5,y+.5,xx+.5,yy+.5,0)) cells.add(j);
+                        if (routeSurface.segment(x+.5,y+.5,xx+.5,yy+.5,0)) {
+                            cells.add(j);
+                            if (cells.size >= 8) break;
+                        }
                     }
                     if (cells.size>=8) break;
                 }
@@ -22,6 +26,12 @@
                 return penalty;
             }
             const bilF = (A: any, x: any, y: any) => A === PEe ? G.Noise.coastSurface(A, FW, FHh, x, y) : G.Noise.surface(A, FW, FHh, x, y);
+            // 普通候选的岸段惩罚非负。先试近处能尽早收紧上界，同分仍按原先从北到南、从西到东的次序。
+            const siteOffsets: { dx: number; dy: number; order: number; delta: number }[] = [];
+            for (let dy = -4; dy <= 5; dy++)
+                for (let dx = -4; dx <= 5; dx++)
+                    siteOffsets.push({ dx, dy, order: siteOffsets.length, delta: (dx - .5) ** 2 + (dy - .5) ** 2 });
+            siteOffsets.sort((a, b) => a.delta - b.delta);
             for (const st of settlements) {
                 if (st.editX !== undefined) {
                     st.fx = st.editX;
@@ -39,59 +49,75 @@
                     continue;
                 }
                 const y0 = ((st.cell / WSoc) | 0) * 2, x0 = (st.cell % WSoc) * 2, cx = x0 + 1, cy = y0 + 1;
-                let best: any = null, bd = 1e9;
+                if (waterSoc && st.type === 'oasis' && groundwater[st.cell] >= .26) {
+                    // 井水供养的城镇应落在可掘井的那一侧，不把邻格盐滩或旱地当成取水点。
+                    const f = y0 * FW + x0;
+                    let best = 0;
+                    for (const j of [f, f + 1, f + FW, f + FW + 1]) {
+                        const flow = waterSoc.well(j), x = j % FW + .5, y = Math.floor(j / FW) + .5;
+                        if (flow <= best || PEe[j] <= 0 || HLk[j] || !settlementClimateAt(settlementTerrain, x, y)) continue;
+                        st.fx = x;
+                        st.fy = y;
+                        st.fcell = j;
+                        best = flow;
+                    }
+                    if (best) continue;
+                }
+                let best: [number, number, number] | null = null, bd = 1e9, bestOrder = Infinity;
                 const want = st.type === 'port' || st.type === 'island-port' || oceanCoast[st.cell] ? 'sea' : st.type === 'lake-port' ? 'lake' : st.type === 'river-city' ? 'river' : null;
-                if (want)
-                    for (let dy = -4; dy <= 5; dy++)
-                        for (let dx = -4; dx <= 5; dx++) {
-                            const yy = y0 + dy;
-                            if (yy < 1 || yy >= FHh - 1)
+                if (want) {
+                    for (const { dx, dy, order, delta } of siteOffsets) {
+                        const yy = y0 + dy;
+                        if (yy < 1 || yy >= FHh - 1)
+                            continue;
+                        const xx = ((x0 + dx) % FW + FW) % FW, j = yy * FW + xx;
+                        if (PEe[j] <= 0 || HLk[j] || CS[j] === 2)
+                            continue;
+                        const straitPreferred = straitPorts.get(st.cell) === j;
+                        const geoPreferred = !straitPreferred && want === 'sea' && geoSitesSoc?.portCell.get(st.cell) === j;
+                        if (!straitPreferred && !geoPreferred && (delta > bd || (delta === bd && order >= bestOrder)))
+                            continue;
+                        let tx: number | null = null, ty: number | null = null;
+                        if (want === 'river') {
+                            if (HQq[j] < qth)
                                 continue;
-                            const xx = ((x0 + dx) % FW + FW) % FW, j = yy * FW + xx;
-                            if (PEe[j] <= 0 || HLk[j] || CS[j] === 2)
-                                continue;
-                            const delta=(dx-.5)**2+(dy-.5)**2;
-                            const preferred = straitPorts.get(st.cell) === j;
-                            if (!preferred && delta >= bd) continue;
-                            let tx: number | null = null, ty: number | null = null;
-                            if (want === 'river') {
-                                if (HQq[j] < qth)
-                                    continue;
-                                tx = xx + 0.5;
-                                ty = yy + 0.5;
-                            }
-                            else
-                                for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-                                    const k = (yy + oy) * FW + ((xx + ox) % FW + FW) % FW;
-                                    if (want === 'sea' ? isSeaF(k) : HLk[k]) {
-                                        // 沿该方向求连续地表的真实岸线交点，城址退到岸线内侧（陆上），不落进水里
-                                        const wet = (t: any) => { const px = xx + 0.5 + ox * t, py = yy + 0.5 + oy * t; return want === 'sea' ? bilF(PEe, px, py) <= 0 : bilF(HLs, px, py) >= 0.5; };
-                                        let lo = 0, hi = 1;
-                                        for (let it = 0; it < 20; it++) {
-                                            const m = (lo + hi) / 2;
-                                            if (wet(m))
-                                                hi = m;
-                                            else
-                                                lo = m;
-                                        }
-                                        const margin = st.ancientPort ? Math.min(.22, 1.8 / cellKm) : .22;
-                                        let t = Math.max(0, lo - margin);
-                                        while (t > 0 && (wet(t) || (want === 'sea' && bilF(PEe, xx + 0.5 + ox * t, yy + 0.5 + oy * t) < 0.2)))
-                                            t -= 0.05;
-                                        tx = xx + 0.5 + ox * Math.max(0, t);
-                                        ty = yy + 0.5 + oy * Math.max(0, t);
-                                        break;
-                                    }
-                                }
-                            if (tx === null || ty === null || !settlementClimateAt(settlementTerrain, tx, ty))
-                                continue;
-                            const d = preferred ? -1 : delta +
-                                (want!=='river' && st.role!=='island' ? shorePenalty(j) : 0);
-                            if (d < bd) {
-                                bd = d;
-                                best = [tx, ty, j];
-                            }
+                            tx = xx + 0.5;
+                            ty = yy + 0.5;
                         }
+                        else
+                            for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                                const k = (yy + oy) * FW + ((xx + ox) % FW + FW) % FW;
+                                if (want === 'sea' ? isSeaF(k) : HLk[k]) {
+                                    // 沿该方向求连续地表的真实岸线交点，城址退到岸线内侧（陆上），不落进水里
+                                    const wet = (t: any) => { const px = xx + 0.5 + ox * t, py = yy + 0.5 + oy * t; return want === 'sea' ? bilF(PEe, px, py) <= 0 : bilF(HLs, px, py) >= 0.5; };
+                                    let lo = 0, hi = 1;
+                                    for (let it = 0; it < 20; it++) {
+                                        const m = (lo + hi) / 2;
+                                        if (wet(m))
+                                            hi = m;
+                                        else
+                                            lo = m;
+                                    }
+                                    const margin = st.ancientPort ? Math.min(.22, 1.8 / cellKm) : .22;
+                                    let t = Math.max(0, lo - margin);
+                                    while (t > 0 && (wet(t) || (want === 'sea' && bilF(PEe, xx + 0.5 + ox * t, yy + 0.5 + oy * t) < 0.2)))
+                                        t -= 0.05;
+                                    tx = xx + 0.5 + ox * Math.max(0, t);
+                                    ty = yy + 0.5 + oy * Math.max(0, t);
+                                    break;
+                                }
+                            }
+                        if (tx === null || ty === null || !settlementClimateAt(settlementTerrain, tx, ty))
+                            continue;
+                        const d = straitPreferred ? (cfg.geoV >= 2 ? -2 : -1) : geoPreferred ? -1 : delta +
+                            (want !== 'river' && st.role !== 'island' ? shorePenalty(j) : 0);
+                        if (d < bd || (d === bd && order < bestOrder)) {
+                            bd = d;
+                            bestOrder = order;
+                            best = [tx, ty, j];
+                        }
+                    }
+                }
                 if (best) {
                     st.fx = best[0];
                     st.fy = best[1];
@@ -381,11 +407,11 @@
                         portWater.push({ cell: best, k, s, lake: shippingWater[best] === 2 });
                 }
                 if (portWater.length >= 2) {
-                    // 从气候场双线性采样表层洋流与夏/冬季风到人文半分辨率网格（+x 向东，+y 向南，故北向分量取负）
+                    // 从气候场双线性采样表层洋流与四季风到人文半分辨率网格（+x 向东，+y 向南，故北向分量取负）
                     const weather = Cl.weather;
                     const hasWeather = !!(weather && weather.curU && weather.U && weather.U.length >= 4);
                     const shipEra = G.Navigation?.maritimeEra
-                        ? G.Navigation.maritimeEra(cfg.endYear, era)
+                        ? G.Navigation.maritimeEra(cfg.endYear, era, cfg.geoV)
                         : {
                             tier: era === 'industrial' ? 4 : 3, steam: era === 'industrial',
                             maxKm: era === 'industrial' ? 9600 : 5000, maxOceanHubKm: era === 'industrial' ? 13800 : 6600,
@@ -398,19 +424,20 @@
                             hubCrossLand: true, hWeight: era === 'industrial' ? 0.52 : 0.32, maxIter: era === 'industrial' ? 420000 : 320000
                         };
                     const isInd = shipEra.steam;
-                    let curX: any = null, curY: any = null, curSpd: any = null, w1X: any = null, w1Y: any = null, w3X: any = null, w3Y: any = null, monIdx: any = null, easeCell: any = null;
+                    const quarters = cfg.geoV >= 2;
+                    const winds = () => Array.from({ length: 4 }, (_, s) =>
+                        new Float32Array(hasWeather && (quarters || s % 2) ? N : 0));
+                    const windX = winds(), windY = winds();
+                    const iceWindow = geoSoc ? new Uint16Array(N) : null;
+                    let curX: Float32Array, curY: Float32Array, curSpd: Float32Array, monIdx: Float32Array;
+                    const easeCell = new Float32Array(hasWeather ? N : 0);
                     if (hasWeather) {
                         const cW = weather.cW, cH = weather.cH;
                         curX = new Float32Array(N);
                         curY = new Float32Array(N);
                         curSpd = new Float32Array(N);
-                        w1X = new Float32Array(N);
-                        w1Y = new Float32Array(N);
-                        w3X = new Float32Array(N);
-                        w3Y = new Float32Array(N);
                         monIdx = new Float32Array(N);
-                        easeCell = new Float32Array(N);
-                        const sampleW = (arr: any, fx: any, fy: any) => {
+                        const sampleW = (arr: ArrayLike<number>, fx: number, fy: number) => {
                             const x0 = ((Math.floor(fx) % cW) + cW) % cW, x1 = (x0 + 1) % cW;
                             const y0 = Math.max(0, Math.min(cH - 1, Math.floor(fy))), y1 = Math.min(cH - 1, y0 + 1);
                             const tx = fx - Math.floor(fx), ty = fy - Math.floor(fy);
@@ -435,10 +462,17 @@
                                 curX[i] = cx0;
                                 curY[i] = cy0;
                                 curSpd[i] = cs;
-                                w1X[i] = u1;
-                                w1Y[i] = v1;
-                                w3X[i] = u3;
-                                w3Y[i] = v3;
+                                windX[1][i] = u1;
+                                windY[1][i] = v1;
+                                windX[3][i] = u3;
+                                windY[3][i] = v3;
+                                if (quarters) {
+                                    windX[0][i] = sampleW(U[0], fx, fy);
+                                    windY[0][i] = -sampleW(V[0], fx, fy);
+                                    windX[2][i] = sampleW(U[2], fx, fy);
+                                    windY[2][i] = -sampleW(V[2], fx, fy);
+                                    if (iceWindow && geoSoc) iceWindow[i] = geoSoc.coarse.iceMonthMask[Math.floor(fy + .5) * cW + Math.floor(fx + .5)];
+                                }
                                 // 季风逆转指数：冬夏风向反转且风速可观，或海陆季风分量冬夏差显著
                                 const revCos = (s1 > 1.8 && s3 > 1.8) ? -(u1 * u3 + v1 * v3) / (s1 * s3) : 0;
                                 const mDiff = Math.abs(m1 - m3);
@@ -452,18 +486,20 @@
                             }
                         }
                     }
-                    // 各向异性的海运步长代价（区分夏航季 s=1 与冬航季 s=3；内湖保持简单平滑代价）
+                    // 各向异性的海运步长代价，按季节与方向分别求解。
                     const stepHeadingX = new Float64Array(HSoc * 8), stepHeadingY = new Float64Array(HSoc * 8);
+                    const stepLength = new Float64Array(HSoc * 8);
                     for (let y = 0; y < HSoc; y++) {
                         const cl = Math.max(0.12, cosL[y]);
                         for (let d = 0; d < 8; d++) {
                             const dxp = DX[d] * cl, dyp = DY[d], nrm = Math.hypot(dxp, dyp) || 1;
                             stepHeadingX[y * 8 + d] = dxp / nrm;
                             stepHeadingY[y * 8 + d] = dyp / nrm;
+                            stepLength[y * 8 + d] = DL[d] * (d === 1 || d === 6 ? 1 : 0.5 + 0.5 * cosL[y]);
                         }
                     }
                     const laneCnt = new Uint16Array(N), laneDirX = new Float32Array(N), laneDirY = new Float32Array(N);
-                    const seaStepMul = (i: any, j: any, y: any, d: any, seasonMode: any, isLake: any) => {
+                    const seaStepMul = (i: number, j: number, y: number, d: number, seasonMode: number, isLake: boolean) => {
                         if (isLake || !hasWeather) {
                             const cf = dCoast[j] <= 1 ? 1.25 : 0.96;
                             return cf * (laneCnt[j] ? 0.7 : 1);
@@ -473,8 +509,8 @@
                         const cAlong = cu * hx + cv * hy;
                         const cNorm = clampSoc(cAlong / 0.46, -1.75, 1.95);
                         const curMul = Math.exp(-shipEra.curWeight * cNorm);
-                        const wx = seasonMode === 1 ? 0.5 * (w1X[i] + w1X[j]) : 0.5 * (w3X[i] + w3X[j]);
-                        const wy = seasonMode === 1 ? 0.5 * (w1Y[i] + w1Y[j]) : 0.5 * (w3Y[i] + w3Y[j]);
+                        const wx = 0.5 * (windX[seasonMode][i] + windX[seasonMode][j]);
+                        const wy = 0.5 * (windY[seasonMode][i] + windY[seasonMode][j]);
                         const wAlong = wx * hx + wy * hy, wSpd = Math.hypot(wx, wy);
                         const wNorm = clampSoc(wAlong / 8.2, -1.55, 1.55);
                         const calmPen = shipEra.calmPen > 0 && wSpd < 2.6 ? 1 + shipEra.calmPen * (1 - wSpd / 2.6) : 1;
@@ -532,7 +568,7 @@
                             const j = NB[i * 8 + d];
                             if (j < 0 || shippingWater[j] !== shippingWater[i] || seaIce[j])
                                 continue;
-                            const len = DL[d] * (d === 1 || d === 6 ? 1 : 0.5 + 0.5 * cosL[y]);
+                            const len = stepLength[y * 8 + d];
                             const nc = c + len * sc2(j);
                             if (nc < dist[j]) {
                                 dist[j] = nc;
@@ -714,18 +750,23 @@
                     }
                     // 4) 有向季风与洋流 A*：对每一对港口同时推演“夏航季 / 冬航季”的去程与返程
                     const stamp = new Int32Array(N), gS = new Float64Array(N), from = new Int32Array(N), hpA = new (Heap as any)(4096);
+                    // 多次改进的格子在堆中可能有多条记录，同一代价只需展开一次。
+                    const pending = new Uint8Array(N);
                     let stampN = 0;
                     const hWeight = shipEra.hWeight;
-                    const hx = (i: any, t: any) => {
+                    const hx = (i: number, t: number) => {
                         const yi = (i / WSoc) | 0, yt = (t / WSoc) | 0;
                         let dx = Math.abs((i - yi * WSoc) - (t - yt * WSoc));
                         dx = Math.min(dx, WSoc - dx);
                         return Math.hypot(dx * Math.min(cosL[yi], cosL[yt]), yi - yt) * hWeight;
                     };
-                    const routeDir = (s0: any, t0: any, seasonMode: any, isLake: any, maxIter: any = shipEra.maxIter) => {
+                    const routeDir = (s0: number, t0: number, seasonMode: number, isLake: boolean, maxIter = shipEra.maxIter) => {
+                        const monthBit = 1 << ((2 + 3 * seasonMode) % 12);
+                        if (!isLake && iceWindow && ((iceWindow[s0] | iceWindow[t0]) & monthBit)) return null;
                         stampN++;
                         hpA.n = 0;
                         stamp[s0] = stampN;
+                        pending[s0] = 1;
                         gS[s0] = 0;
                         from[s0] = -1;
                         hpA.push(s0, hx(s0, t0));
@@ -733,16 +774,23 @@
                             const i = hpA.pop();
                             if (i === t0)
                                 break;
+                            if (!pending[i]) continue;
+                            pending[i] = 0;
                             const gi = gS[i], y = (i / WSoc) | 0;
                             for (let d = 0; d < 8; d++) {
                                 const j = NB[i * 8 + d];
                                 if (j < 0 || shippingWater[j] !== shippingWater[i] || seaIce[j])
                                     continue;
-                                const len = DL[d] * (d === 1 || d === 6 ? 1 : 0.5 + 0.5 * cosL[y]);
+                                // 步长和航行系数均为正，已达更低代价的邻格无需再算风向与洋流。
+                                const seen = stamp[j] === stampN;
+                                if (seen && gi >= gS[j]) continue;
+                                if (iceWindow && (iceWindow[j] & monthBit)) continue;
+                                const len = stepLength[y * 8 + d];
                                 const ng = gi + len * seaStepMul(i, j, y, d, seasonMode, isLake);
-                                if (stamp[j] === stampN && ng >= gS[j])
+                                if (seen && ng >= gS[j])
                                     continue;
                                 stamp[j] = stampN;
+                                pending[j] = 1;
                                 gS[j] = ng;
                                 from[j] = i;
                                 hpA.push(j, ng + hx(j, t0));
@@ -750,7 +798,7 @@
                         }
                         if (stamp[t0] !== stampN)
                             return null;
-                        const path: any[] = [];
+                        const path: number[] = [];
                         for (let x = t0; x >= 0; x = from[x])
                             path.push(x);
                         path.reverse();
@@ -770,8 +818,8 @@
                             if (hasWeather && !isLake) {
                                 const ux = dxp / nrm, uy = dy / nrm;
                                 const cu = 0.5 * (curX[a] + curX[b]), cv = 0.5 * (curY[a] + curY[b]);
-                                const wx = seasonMode === 1 ? 0.5 * (w1X[a] + w1X[b]) : 0.5 * (w3X[a] + w3X[b]);
-                                const wy = seasonMode === 1 ? 0.5 * (w1Y[a] + w1Y[b]) : 0.5 * (w3Y[a] + w3Y[b]);
+                                const wx = 0.5 * (windX[seasonMode][a] + windX[seasonMode][b]);
+                                const wy = 0.5 * (windY[seasonMode][a] + windY[seasonMode][b]);
                                 curAssist += (cu * ux + cv * uy) * stepKm;
                                 windAssist += (wx * ux + wy * uy) * stepKm;
                                 monSum += monIdx[b] * stepKm;
@@ -786,7 +834,7 @@
                             monScore: monSum / denom
                         };
                     };
-                    const recordLane = (path: any, weight: any = 1) => {
+                    const recordLane = (path: readonly number[], weight: number = 1) => {
                         for (let k = 1; k < path.length; k++) {
                             const a = path[k - 1], b = path[k];
                             const ya = (a / WSoc) | 0, xa = a - ya * WSoc, yb = (b / WSoc) | 0, xb = b - yb * WSoc;
@@ -802,7 +850,7 @@
                             laneCnt[b] = Math.min(65000, next);
                         }
                     };
-                    const pathDivergence = (pA: any, pB: any) => {
+                    const pathDivergence = (pA: readonly number[], pB: readonly number[]) => {
                         const samples = 14;
                         let sum = 0, maxD = 0, cnt = 0;
                         const stepB = Math.max(1, Math.floor(pB.length / 40));
@@ -840,7 +888,7 @@
                         }
                         if (km > limitKm || (!A.lake && shipEra.tier <= 1 && offshore > 180)) return null;
                         return { a: A.k, b: B.k, cells: [A.s.cell, ...path, B.s.cell], km,
-                            imp: 'regional', mode: 'sea', lake: A.lake, flow: A.lake ? 'lake' : 'coastal', oneWay: false, season: 0 };
+                            imp: 'regional', mode: 'sea', lake: A.lake, flow: A.lake ? 'lake' : 'coastal', oneWay: false, season: quarters ? -1 : 0 };
                     }
                     // Keep alternate local approaches for ports cut off by the fine shoreline.
                     const primaryPairs = new Set(chosen.map((ed: any) => ed.a * 65536 + ed.b));
@@ -869,7 +917,7 @@
                         if (isLake || !hasWeather) {
                             let res = routeDir(A.cell, B.cell, 1, isLake, 180000);
                             const local = res ? { a: A.k, b: B.k, cells: [A.s.cell, ...res.path, B.s.cell], km: res.km,
-                                mode: 'sea', lake: isLake, flow: isLake ? 'lake' : 'coastal', oneWay: false, season: 0 } : localPassage(ed, maxKm);
+                                mode: 'sea', lake: isLake, flow: isLake ? 'lake' : 'coastal', oneWay: false, season: quarters ? -1 : 0 } : localPassage(ed, maxKm);
                             if (local && local.km <= maxKm) {
                                 local.imp = imp;
                                 recordLane(local.cells.slice(1, -1), laneW);
@@ -877,11 +925,14 @@
                             }
                             continue;
                         }
-                        // 对海洋航段分别试算夏航季与冬航季的去程 A→B 与返程 B→A
-                        const ab1 = routeDir(A.cell, B.cell, 1, false), ab3 = routeDir(A.cell, B.cell, 3, false);
-                        const ab = (!ab1 || (ab3 && ab3.cost < ab1.cost)) ? ab3 : ab1;
-                        const ba1 = routeDir(B.cell, A.cell, 1, false), ba3 = routeDir(B.cell, A.cell, 3, false);
-                        const ba = (!ba1 || (ba3 && ba3.cost < ba1.cost)) ? ba3 : ba1;
+                        // 各方向独立择季。旧版保持夏冬的求路顺序和同分优先级。
+                        const bestPassage = (from: number, to: number) => {
+                            const results = (quarters ? [0, 1, 2, 3] : [1, 3]).map(s => routeDir(from, to, s, false));
+                            const valid = results.filter(r => r !== null).sort((a, b) => a.cost - b.cost);
+                            return [valid[0], valid.at(-1)];
+                        };
+                        const [ab, abOther] = bestPassage(A.cell, B.cell);
+                        const [ba, baOther] = bestPassage(B.cell, A.cell);
                         if (!ab && !ba) {
                             const local = localPassage(ed, maxKm);
                             if (local) { local.imp = imp; seaRoutes.push(local); }
@@ -910,8 +961,6 @@
                             }
                             else {
                                 // 季风往返航道：冬夏换季反航、处于真正季风逆转海区且换季带来可观省程；否则按洋流主干或沿岸航线归类
-                                const abOther = ab === ab1 ? ab3 : ab1;
-                                const baOther = ba === ba1 ? ba3 : ba1;
                                 const abGain = abOther ? (abOther.cost - ab.cost) / Math.max(1e-6, abOther.cost) : 0;
                                 const baGain = baOther ? (baOther.cost - ba.cost) / Math.max(1e-6, baOther.cost) : 0;
                                 const monsoonFlip = minKm >= 260 && ab.season !== ba.season && Math.max(ab.monScore, ba.monScore) >= 0.34 && (abGain >= 0.10 || baGain >= 0.10);
@@ -925,7 +974,7 @@
                             }
                         }
                         else {
-                            const pick: any = ab || ba, fromPort = ab ? A : B, toPort = ab ? B : A;
+                            const pick = (ab || ba)!, fromPort = ab ? A : B, toPort = ab ? B : A;
                             recordLane(pick.path, laneW);
                             seaRoutes.push({ a: fromPort.k, b: toPort.k, cells: [fromPort.s.cell].concat(pick.path, [toPort.s.cell]), km: pick.km, imp, mode: 'sea', lake: false, flow: pick.curScore >= 0.16 ? 'current' : 'coastal', oneWay: true, season: pick.season });
                         }

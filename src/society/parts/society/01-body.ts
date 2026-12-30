@@ -12,9 +12,16 @@
     };
     const YIELD = { preindustrial: 1.2, industrial: 4.8 };
     // The same physical criteria decide a province seat in a simulated or painted province.
-    function seatScore(hab: number, pot: number, coastal: number, river: any) { return hab + pot + 0.3 * coastal + 0.2 * (river ? 1 : 0); }
-    function provinceSeatScores({ hab, pot, oceanCoast, order }: any) {
-        return Float64Array.from(hab, (v: number, i: number) => seatScore(v, pot[i], oceanCoast[i], order[i]));
+    function seatScore(hab: number, pot: number, coastal: number, river: number, portScore?: number) {
+        const harbor = portScore === undefined ? coastal : (portScore > 0 ? portScore / 128 : 0.2 * coastal);
+        return hab + pot + 0.3 * harbor + 0.2 * (river ? 1 : 0);
+    }
+    interface SeatFieldsSoc {
+        hab: ArrayLike<number>; pot: ArrayLike<number>; oceanCoast: ArrayLike<number>; order: ArrayLike<number>;
+        portScores?: Uint8Array | undefined;
+    }
+    function provinceSeatScores({ hab, pot, oceanCoast, order, portScores }: SeatFieldsSoc) {
+        return Float64Array.from(hab, (v, i) => seatScore(v, pot[i], oceanCoast[i], order[i], portScores?.[i]));
     }
     // World-space town coordinates use the same fine climate grid as the town view.
     function settlementClimateAt(h: any, x: number, y: number) {
@@ -421,7 +428,7 @@
             }
             return line;
         }
-        function add(line: any,branch: any) {
+        function add(line: Float32Array, branch?: ((ax: number, ay: number, bx: number, by: number) => number[][] | null) | null) {
             const path=share(share(line,false,branch),true,branch);
             remember(path);
             return path;
@@ -430,10 +437,16 @@
     }
     // 细化结束后再按实际端点查连通性。小路网从已有城址同时出发，沿最便宜的陆路
     // 并入另一个路网。每次只合并两个原本不相通的分组，孤岛不会向对岸画线。
-    function connectRoads(P: any, Hy: any, cities: any, roads: any, surface: any) {
+    interface RoadEdgesSoc { checked?: Uint8Array; open?: Uint8Array }
+    type RoadHydroSoc = Required<Pick<GeoInput['Hy'], 'lake' | 'q' | 'qth'>>;
+    function connectRoads(P: Pick<GeoInput['P'], 'W' | 'H' | 'elev'>, Hy: RoadHydroSoc,
+        cities: readonly ({ x: number; y: number; tier?: string } | null)[], roads: readonly { lines: readonly Float32Array[] }[],
+        surface: { segment(x: number, y: number, u: number, v: number, medium: number): boolean },
+        Cl?: { P?: ArrayLike<number> }, edges: RoadEdgesSoc = {}) {
         const { W, H, elev } = P;
+        const prArr = Cl?.P;
         const wrap = (x: number) => (x % W + W) % W;
-        const center = (j: number): any => [j % W + .5, Math.floor(j / W) + .5];
+        const center = (j: number): [number, number] => [j % W + .5, Math.floor(j / W) + .5];
         const clear: any = (x: number,y: number,u: number,v: number) => surface.segment(x,y,u,v,0);
         const parent = new Map();
         function root(i: any) {
@@ -445,12 +458,12 @@
         const key = (x: number,y: number) => Math.round(wrap(x)*20)%(W*20) + ',' + Math.round(y*20);
         for (const r of roads) {
             for (const line of r.lines) {
-                const a=root(key(line[0],line[1])), b=root(key(line.at(-2),line.at(-1)));
+                const a=root(key(line[0],line[1])), b=root(key(line.at(-2)!,line.at(-1)!));
                 if (a!==b) parent.set(a,b);
             }
         }
         const groups = new Map(), target = new Map(), entries: any[] = [], turns: any = new Map();
-        cities.forEach((c: any,i: number) => {
+        cities.forEach((c, i) => {
             if (!c || c.tier==='site') return;
             const x=Math.fround(c.x), y=Math.fround(c.y);
             const group=root(key(x,y)), base=Math.floor(y)*W+wrap(Math.floor(x));
@@ -507,7 +520,7 @@
             queue.push(j,cost);
         }
         // 各连通组的搜索共用同一地表。按有向边缓存，保留跨经线的采样方向。
-        const checked = new Uint8Array(W*H), openEdge = new Uint8Array(W*H);
+        const checked = edges.checked ??= new Uint8Array(W*H), openEdge = edges.open ??= new Uint8Array(W*H);
         function closest(group: any) {
             for (const j of visited) dist[j]=0;
             visited.length=queue.n=0;
@@ -529,7 +542,8 @@
                     const b=yy*W+wrap(x+DX[d]);
                     if (elev[b]<=0 || Hy.lake[b] || (dist[b] && dist[b]<=cost)) continue;
                     const flow=Hy.q[b]/Hy.qth;
-                    const step=DL[d]*(1+Math.max(0,elev[b]-2200)/750) + Math.abs(elev[b]-elev[a])/86
+                    const dryPen = prArr && flow <= 0.6 && prArr[b] < 140 ? 3.8 * (1 - prArr[b] / 140) : 0;
+                    const step=DL[d]*(1+Math.max(0,elev[b]-2200)/750 + dryPen) + Math.abs(elev[b]-elev[a])/86
                         + (flow>1 ? .6+Math.min(5,Math.log2(flow)*.85) : 0);
                     if (dist[b] && cost+step>=dist[b]) continue;
                     const bit = 1 << d;
@@ -545,9 +559,10 @@
         for (let n=0; n<pending.length-1; n++) {
             const group=pending[n], match=closest(group);
             if (!match) continue;
-            const { sa,sb,path }=match, a=cities[sa], b=cities[sb], pts=[a.x,a.y];
+            // 只有上面已找到入口的非空城址才会写进 groups 和 target。
+            const { sa,sb,path }=match, a=cities[sa]!, b=cities[sb]!, pts=[a.x,a.y];
             const append: any = (x: number,y: number) => {
-                x+=Math.round((pts.at(-2)-x)/W)*W;
+                x+=Math.round((pts.at(-2)!-x)/W)*W;
                 if (x!==pts.at(-2) || y!==pts.at(-1)) pts.push(x,y);
             };
             if (turns.has(sa)) append(...turns.get(sa));

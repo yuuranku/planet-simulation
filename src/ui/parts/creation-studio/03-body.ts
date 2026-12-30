@@ -31,6 +31,11 @@
         if (outletWater(d)(knots[0],knots[1])) { hint('请从陆地或现有河道开始，再向下游绘制'); return; }
         S.riverDraft = { knots: knots.slice(0, 800), size: S.riverWidth, pointerType: g.pointerType };
         finishRiverDraft();
+        if (S.riverDraft) {
+            // 徒手单笔起河若因自交等校验未提交，不保留悬空草稿节点。
+            S.riverDraft = null;
+            riverUi();
+        }
     }
     // 截断：松手抽稀笔迹（误差 0.2 格），存成全图比例
     function commitRiverGesture(g: any) {
@@ -48,7 +53,7 @@
         if (out.length > 4000)
             out = out.filter((_, i) => (i >> 1) % Math.ceil(out.length / 4000) === 0 || i >= out.length - 2);
         const size = Math.min(3, S.riverSize), W = d.W * 2, cells = new Set();
-        const drafts = d.rivers.filter((r: any) => r.k === 'draw').map(riverView);
+        const drafts = (d.rivers || []).filter((r: any) => r.k === 'draw').map(riverView);
         let hitDraft = false;
         // The displayed bend can lie outside its physical drainage cell.
         for (let i = 2; i < pts.length; i += 2) {
@@ -83,7 +88,7 @@
                 const hit = nearbyGenerated(d,x,y,radius);
                 if (hit) {
                     g.pick = selectGenerated(hit, d);
-                    g.generated = !!g.pick && !d.rivers.includes(g.pick);
+                    g.generated = !!g.pick && !(d.rivers || []).includes(g.pick);
                 }
             }
         }
@@ -163,7 +168,7 @@
         riverUi();
         riverHint();
     }
-    function syncRiverWidthLabel(metres: any) {
+    function syncRiverWidthLabel(metres: number) {
         const label = ui.panel.querySelector('[data-river-segment-width]');
         if (label) label.textContent = metres ? metres + ' 米' : '随流量自动';
         const seg = S.riverSel?.seg;
@@ -817,7 +822,7 @@
                 const { country, province } = C.cityInfo(d, city);
                 return [city.name + ' · ' + cityRegion(country, province), 0];
             }
-            const px = +wrapX(x).toFixed(2) % d.W, py = +y.toFixed(2);
+            const px = +wrapX(x).toFixed(2) % d.W, py = Math.min(d.H - 0.01, Math.max(0, +y.toFixed(2)));
             if (!cityLand(d, x, y) || !cityLand(d, px, py))
                 return ['水面 · 无法建城', 0];
             const a = C.cityAffiliation(d, { x: px, y: py });
@@ -991,8 +996,20 @@
         }
     }
     // ---------- 指针 ----------
-    const ptrs = new Map();
-    let panning: any = null, pinch: any = null, dragCity: any = null, provinceTap: any = null;
+    const ptrs = new Map<number, [number, number]>();
+    let panning: any = null, pinch: any = null, dragCity: any = null;
+    interface CanvasTapStudio {
+        session: object;
+        step: string;
+        layer: string;
+        tool: string;
+        selected: number | null | undefined;
+        pointerId: number;
+        sx: number;
+        sy: number;
+        tolerance: number;
+    }
+    let canvasTap: CanvasTapStudio | null = null;
     function editingRoad(road: any) {
         if (!road)
             return null;
@@ -1217,7 +1234,17 @@
         push({ type: 'roadEdit', layer, before, after: C.snapshotRoadEdit(d, ids, layer) });
         changed('objects');
     }
-    function cityLand(d: any, x: any, y: any) { const h = C.humanView(d); return y >= 0 && y < d.H && !!h.land[C.cellOf(h, x * 2, y * 2)]; }
+    function cityLand(d: any, x: number, y: number) { const h = C.humanView(d); return y >= 0 && y < d.H && !!h.land[C.cellOf(h, x * 2, y * 2)]; }
+    function commitLabelStudio<T>(edit: () => T): T | null {
+        try {
+            return edit();
+        } catch (error) {
+            S.labelDirty = true;
+            draw();
+            toast(error instanceof Error ? error.message : String(error));
+            return null;
+        }
+    }
     function recordRegionEdit(d: any, rec: any) {
         if (rec.layer === 'province') {
             const ids = new Set(rec.before);
@@ -1231,7 +1258,8 @@
         push(rec);
     }
     function placeCity(d: any, x: any, y: any) {
-        const cell = C.cellOf(d, x, y), coastal = d.terrain[cell] > 0 && C.isCoastal(d, cell, S.A);
+        const cell = C.cellOf(d, x, y), h = C.humanView(d), fi = C.cellOf(h, x * 2, y * 2);
+        const coastal = !!h.land[fi] && C.isCoastal(d, cell, S.A);
         const name = C.placeNamer(d)(coastal ? 'port' : 'city', x, y);
         const city = { id: C.nextId(d), name, x, y, size: 'city', pop: C.CITY_POPULATION.city,
             type: coastal ? 'port' : 'market', capital: false, src: 'manual' };
@@ -1269,7 +1297,7 @@
             const a = C.cityAffiliation(d, city);
             return a.province === province.id && a.country === province.country;
         });
-        const px = +wrapX(x).toFixed(2) % d.W, py = +y.toFixed(2);
+        const px = +wrapX(x).toFixed(2) % d.W, py = Math.min(d.H - 0.01, Math.max(0, +y.toFixed(2)));
         if (!existing) {
             if (cityAt(x, y, radius)) {
                 hint('这座城市不属于选中的省份');
@@ -1293,10 +1321,124 @@
         showProvinceCity(city.id, tool === 'placeCity' ? 'placeCity' : 'citySelect');
         hint(tool === 'placeSeat' ? '已将「' + city.name + '」设为治所' : (existing ? '已选中「' : '已新建「') + city.name + '」');
     }
-    function tapMoved(tap: any, e: any) {
+    interface GeoGestureStudio {
+        pointerId: number;
+        tool: string;
+        x: number;
+        y: number;
+        cells: Set<number>;
+        ground: (x: number, y: number) => number;
+    }
+    function extendGeoStudio(g: GeoGestureStudio, x: number, y: number): void {
+        const { W, H } = doc(), size = g.tool === 'geoRock' ? S.geoPen.radius : 0;
+        const allowWater = (g.tool === 'geoRock' && S.geoPen.rock === 0) ||
+            (g.tool === 'geoOre' && S.geoPen.ore === 0) ||
+            (g.tool === 'geoSpring' && S.geoPen.spring === 0);
+        const dx = (x - g.x) - Math.round((x - g.x) / W) * W, dy = y - g.y;
+        const steps = size ? Math.max(1, Math.ceil(2 * Math.hypot(dx, dy))) : 1;
+        const radius = Math.max(0, size - 1);
+        for (let step = 1; step <= steps; step++) {
+            const cx = Math.floor((g.x + dx * step / steps) * 2), cy = Math.floor((g.y + dy * step / steps) * 2);
+            for (let j = Math.max(0, cy - radius); j <= Math.min(2 * H - 1, cy + radius); j++) {
+                const half = Math.floor(Math.sqrt(radius * radius - (j - cy) ** 2));
+                for (let k = cx - half; k <= cx + half; k++) {
+                    const i = ((k % (2 * W)) + 2 * W) % (2 * W), cell = j * 2 * W + i;
+                    if (!g.cells.has(cell) && (allowWater || g.ground((i + .5) / 2, (j + .5) / 2) > 0)) g.cells.add(cell);
+                }
+            }
+        }
+        g.x = x;
+        g.y = y;
+    }
+    function commitGeoStudio(g: GeoGestureStudio, pointer: string): void {
+        const d = doc(), pen = S.geoPen;
+        try {
+            let record;
+            if (g.tool === 'geoWadi') {
+                const hit = nearbyGenerated(d, g.x, g.y, Math.min(6, riverRadius(pointer)));
+                if (!hit) return hint('没有点中河段。请先预览水系，放大后点河道中段');
+                record = C.editGeo(d, { tool: 'wadi', river: hit.field, reach: hit.reach, value: pen.wadi });
+            } else {
+                if (!g.cells.size) return hint('请在陆地上落笔');
+                const tool = g.tool === 'geoRock' ? 'rock' : g.tool === 'geoOre' ? 'ore' : 'spring';
+                if (tool === 'ore') syncOreKindsStudio(d);
+                record = C.editGeo(d, { tool, cells: g.cells, value: pen[tool], kind: pen.kind });
+            }
+            if (!record) return hint('此处已是所选状态');
+            push(record);
+            changed('objects', null, record);
+            hint('已更新地理笔迹，Ctrl+Z 可撤销。应用后可在岩性图、资源分布图或水文节律图查看');
+        } catch (err) {
+            toast(err instanceof Error ? err.message : '地理画笔未能落笔');
+        }
+    }
+    function drawGeoStudio(scale: number): void {
+        const d: GeoDocSim = doc(), W = d.W * 2, px = 1 / scale;
+        const center = (cell: number) => [(cell % W + .5) / 2, (Math.floor(cell / W) + .5) / 2];
+        const drawRock = (i: number, v: number) => {
+            const [x,y] = center(i);
+            ctx.fillStyle = v === 6 ? 'rgba(35,132,127,.62)' : v === 4 ? 'rgba(151,53,28,.65)' : 'rgba(255,255,255,.65)';
+            ctx.fillRect(x - .25, y - .25, .52, .52);
+        };
+        d.geoRockIdx?.forEach((cell, j) => drawRock(cell, d.geoRockVal[j]));
+        if (S.geoGesture?.tool === 'geoRock')
+            S.geoGesture.cells.forEach((i: number) => drawRock(i, S.geoPen.rock));
+        const mark = (cell: number, value: number, kind?: number) => {
+            if (!value) return;
+            const [x, y] = center(cell), spring = kind == null, mask = value === (spring ? 65535 : 255);
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(px, px);
+            ctx.strokeStyle = '#fff6df';
+            ctx.lineWidth = 1.25;
+            ctx.fillStyle = mask ? '#812916' : spring ? '#086393' : G.GeoAtlas.ink[Object.keys(G.GeoAtlas.resources)[kind]];
+            ctx.beginPath();
+            if (spring) ctx.arc(0, 0, 4, 0, 2 * Math.PI);
+            else { ctx.moveTo(0, -5); ctx.lineTo(5, 0); ctx.lineTo(0, 5); ctx.lineTo(-5, 0); ctx.closePath(); }
+            ctx.fill();
+            ctx.stroke();
+            if (mask) { ctx.beginPath(); ctx.moveTo(-3, 3); ctx.lineTo(3, -3); ctx.stroke(); }
+            ctx.restore();
+        };
+        d.geoOreIdx?.forEach((cell, j) => mark(cell, d.geoOreGrade[j], d.geoOreKind[j]));
+        d.geoSpringIdx?.forEach((cell, j) => mark(cell, d.geoSpringFlow[j]));
+        if (!d.geoWadiMode?.length) return;
+        const field = riverPreview()?.field;
+        if (field && (S.wadiView?.field !== field || S.wadiView?.anchors !== d.geoWadiAnchors)) {
+            const hits: Int32Array = C.snapWadi(d, field), reaches = new Map<number, number>();
+            hits.forEach((r, i) => { if (r >= 0) reaches.set(r, d.geoWadiMode[i]); });
+            S.wadiView = { field, anchors: d.geoWadiAnchors, hits, reaches };
+        }
+        d.geoWadiMode.forEach((mode, k) => {
+            if (!mode || field && S.wadiView.hits[k] >= 0) return;
+            ctx.fillStyle = '#9e6936';
+            ctx.fillRect(d.geoWadiAnchors[2*k] * d.W - px, d.geoWadiAnchors[2*k+1] * d.H - px, 2 * px, 2 * px);
+        });
+        if (!field) return;
+        for (const [reach, mode] of S.wadiView.reaches) {
+            if (!mode) continue;
+            ctx.beginPath();
+            ctx.strokeStyle = mode === 1 ? '#a85521' : '#115578';
+            ctx.lineWidth = 2.8 * px;
+            ctx.setLineDash(mode === 1 ? [5*px, 2*px, px, 2*px] : []);
+            let prior = 0;
+            for (let k = field.offs[reach]; k < field.offs[reach+1]; k++) {
+                const x = field.pts[k*7] / 2, y = field.pts[k*7+1] / 2;
+                if (k === field.offs[reach] || Math.abs(prior - x) > d.W / 2) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+                prior = x;
+            }
+            ctx.stroke();
+        }
+        ctx.setLineDash([]);
+    }
+    function tapMoved(tap: { sx: number; sy: number; tolerance: number }, e: PointerEvent) {
         return Math.hypot(e.offsetX - tap.sx, e.offsetY - tap.sy) >= tap.tolerance;
     }
-    function onDown(e: any) {
+    function onDown(e: PointerEvent) {
+        if (!S || !on || !ui.modal.hidden || S.busy) return;
+        if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1 && e.button !== 2)
+            return;
         if (ptrs.size >= 2)
             return;
         ui.cv.setPointerCapture(e.pointerId);
@@ -1305,7 +1447,8 @@
             cancelStroke();
             cancelCityDrag();
             cancelRoadGesture();
-            provinceTap = null;
+            canvasTap = null;
+            S.geoGesture = null;
             panning = null;
             S.lasso = null;
             S.riverGesture = null;
@@ -1314,11 +1457,11 @@
             return;
         }
         const [x, y] = toCell(e.offsetX, e.offsetY);
-        if (e.button === 1 || e.button === 2 || S.tool === 'pan' || S.space) {
+        if (e.button === 1 || e.button === 2 || S.tool === 'pan' || S.space || S.compare) {
             panning = { x: e.offsetX, y: e.offsetY };
             return;
         }
-        if (S.busy || S.ro)
+        if (S.ro)
             return;
         const d = doc(), t = S.tool, layer = curLayer();
         if (y < 0 || y >= d.H)
@@ -1328,10 +1471,16 @@
                 hint('治所选址已就绪，可以画界'); });
             return;
         }
-        if (S.compare)
-            setCompare(false);
         if (S.terrainPreview && !GEO_STEPS.includes(S.step) && app.map.texDataKey !== app.map.texKey) {
             toast('地形底图正在绘制…');
+            return;
+        }
+        if (geoPenStudio(t)) {
+            if (S.follow && (app.state.gv || 1) < 2) return hint('旧版世界的地理图只供查看，请重新推演历史后再编辑');
+            const g: GeoGestureStudio = { pointerId: e.pointerId, tool: t, x, y, cells: new Set(), ground: riverGround() };
+            if (t !== 'geoWadi') extendGeoStudio(g, x, y);
+            S.geoGesture = g;
+            draw();
             return;
         }
         if (t === 'riverDraw' || t === 'riverCut') {
@@ -1343,16 +1492,6 @@
             const field: any = document.activeElement;
             if (field?.matches('[data-river-width=segment]')) field.blur();
             beginRiverEdit(e, x, y);
-            return;
-        }
-        if (t === 'riverErase') {
-            const hit = riverAt(d, x, y);
-            if (hit && S.riverSel?.id === hit.id)
-                S.riverSel = null;
-            if (hit)
-                setRivers(d, d.rivers.filter((r: any) => r !== hit), hit.k === 'cut' ? '已删除一处截断：重新预览水系后下游恢复' : '已删除一条手绘河道：重新预览水系后恢复原来的流向');
-            else
-                hint('点手绘河道或截断处的笔迹即可删除；推演出的河流请用“截断河流”');
             return;
         }
         if (['land', 'sea', 'raise', 'lower', 'smooth', 'mountain', 'hills', 'peak', 'valley', 'plateau', 'plain', 'basin', 'lake', 'eraseT'].includes(t)) {
@@ -1383,20 +1522,65 @@
             return;
         }
         if (t === 'lasso' || t === 'lassoLand' || t === 'lassoSea') {
-            if (t === 'lasso' && S.sel[layer] == null) {
+            if (t === 'lasso' && !C.entity(d, layer, S.sel[layer])) {
                 hint('先在右侧选中或新建一个' + C.LAYER_NAME[layer]);
                 return;
             }
             S.lasso = [x, y];
             return;
         }
+        if (layer === 'province' && ['pick', 'citySelect', 'placeSeat', 'placeCity'].includes(t)) {
+            const touch = e.pointerType === 'touch', radius = cityPickRadius(e.pointerType);
+            const hit = t === 'citySelect' && S.ov.cities && cityAt(x, y, radius);
+            const a = hit && C.cityAffiliation(d, hit);
+            if (hit) {
+                dragCity = { c: hit, before: null, province: a.province >= 0 ? a.province : null, country: a.country, pointerId: e.pointerId, sx: e.offsetX, sy: e.offsetY, startX: x, startY: y, x: hit.x, y: hit.y, tolerance: touch ? 8 : 4, moved: false };
+                return;
+            }
+        }
+        // 可能是缩放的第一根手指。单击工具只在同一位置抬起后写入，拖动或失去捕获时作废。
+        if (['pick', 'fill', 'annex', 'annexProvince', 'origin', 'riverErase', 'citySelect', 'placeSeat', 'placeCity'].includes(t)) {
+            canvasTap = {
+                session: S, step: S.step, layer, tool: t, selected: S.sel?.[layer],
+                pointerId: e.pointerId, sx: e.offsetX, sy: e.offsetY, tolerance: e.pointerType === 'touch' ? 8 : 4
+            };
+            return;
+        }
+        if (S.step === 'roads' && (t === 'select' || roadKind(t)))
+            beginRoadGesture(e, x, y, roadKind(t));
+    }
+    function applyCanvasTap(tap: CanvasTapStudio, e: PointerEvent): void {
+        const { layer, tool: t } = tap;
+        if (e.type !== 'pointerup' || tapMoved(tap, e) || !on || S !== tap.session || S.busy || S.ro || S.compare || !ui.modal.hidden ||
+            S.step !== tap.step || S.tool !== t || curLayer() !== layer || S.sel?.[layer] !== tap.selected)
+            return;
+        const [x, y] = toCell(e.offsetX, e.offsetY), d = doc();
+        if (y < 0 || y >= d.H) return;
+        if (layer === 'province' && ['pick', 'citySelect', 'placeSeat', 'placeCity'].includes(t)) {
+            const radius = cityPickRadius(e.pointerType);
+            if (t === 'pick' || t === 'citySelect')
+                pickProvinceAt(d, x, y, radius);
+            else
+                placeProvinceCity(d, t, x, y, radius);
+            return;
+        }
+        if (t === 'riverErase') {
+            const hit = riverAt(d, x, y);
+            if (hit && S.riverSel?.id === hit.id)
+                S.riverSel = null;
+            if (hit)
+                setRivers(d, d.rivers.filter((r: unknown) => r !== hit), hit.k === 'cut' ? '已删除一处截断：重新预览水系后下游恢复' : '已删除一条手绘河道：重新预览水系后恢复原来的流向');
+            else
+                hint('点手绘河道或截断处的笔迹即可删除；推演出的河流请用“截断河流”');
+            return;
+        }
         if (t === 'fill') {
             const val = S.sel[layer];
-            if (val == null) {
+            if (!C.entity(d, layer, val)) {
                 hint('先在右侧选中或新建一个' + C.LAYER_NAME[layer]);
                 return;
             }
-            const cb = layer === 'country' ? C.snapshotState(d, COUNTRY_PARTS) : null, rec = C.fill(d, layer, val, ...visibleSeed(layer, wrapX(x), y), labelOptions());
+            const cb = layer === 'country' ? C.snapshotState(d, COUNTRY_PARTS) : null, rec = commitLabelStudio(() => C.fill(d, layer, val, ...visibleSeed(layer, wrapX(x), y), labelOptions()));
             if (rec) {
                 if (cb)
                     countryDone(cb, rec.moved, val, rec.idx);
@@ -1427,19 +1611,7 @@
                 hint('请点另一国已划定的省份');
                 return;
             }
-            annex(A, v, province).catch((err: any) => toast('吞并失败：' + err.message));
-            return;
-        }
-        if (layer === 'province' && ['pick', 'citySelect', 'placeSeat', 'placeCity'].includes(t)) {
-            const touch = e.pointerType === 'touch', radius = cityPickRadius(e.pointerType);
-            const hit = t === 'citySelect' && S.ov.cities && cityAt(x, y, radius);
-            const a = hit && C.cityAffiliation(d, hit);
-            if (hit) {
-                dragCity = { c: hit, before: null, province: a.province >= 0 ? a.province : null, country: a.country, pointerId: e.pointerId, sx: e.offsetX, sy: e.offsetY, startX: x, startY: y, x: hit.x, y: hit.y, tolerance: touch ? 8 : 4, moved: false };
-            }
-            else {
-                provinceTap = { session: S, tool: t, province: S.sel.province, pointerId: e.pointerId, sx: e.offsetX, sy: e.offsetY, radius, tolerance: touch ? 8 : 4 };
-            }
+            annex(A, v, province).catch((err: unknown) => toast('吞并失败：' + (err instanceof Error ? err.message : String(err))));
             return;
         }
         if (t === 'pick') {
@@ -1472,7 +1644,7 @@
                 return;
             }
             const before = C.snapshotState(d, [layer]);
-            e2.origin = [+wrapX(x).toFixed(2), +y.toFixed(2)];
+            e2.origin = [+wrapX(x).toFixed(2) % d.W, Math.min(d.H - 0.01, Math.max(0, +y.toFixed(2)))];
             if (e2.src === 'auto')
                 e2.src = 'edited';
             C.touch(d, layer);
@@ -1480,8 +1652,6 @@
             changed('table');
             return;
         }
-        if (S.step === 'roads' && (t === 'select' || roadKind(t)))
-            beginRoadGesture(e, x, y, roadKind(t));
     }
     function onMove(e: any) {
         if (!S)
@@ -1491,8 +1661,8 @@
             return;
         if (prev)
             ptrs.set(e.pointerId, [e.offsetX, e.offsetY]);
-        if (provinceTap && provinceTap.pointerId === e.pointerId && tapMoved(provinceTap, e))
-            provinceTap = null;
+        if (canvasTap && canvasTap.pointerId === e.pointerId && tapMoved(canvasTap, e))
+            canvasTap = null;
         if (pinch && ptrs.size === 2) {
             const [a, b] = [...ptrs.values()], dd = Math.hypot(a[0] - b[0], a[1] - b[1]), c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
             pan(c[0] - pinch.c[0], c[1] - pinch.c[1]);
@@ -1509,6 +1679,13 @@
         const [x, y] = toCell(e.offsetX, e.offsetY);
         S.hover = [x, y];
         S.hoverType = e.pointerType;
+        if (S.geoGesture?.pointerId === e.pointerId) {
+            if (S.geoGesture.tool === 'geoRock') {
+                extendGeoStudio(S.geoGesture, x, y);
+                draw();
+            }
+            return;
+        }
         const d = doc();
         const kind = S.step === 'roads' ? roadKind(S.tool) : null;
         if (S.roadGesture?.pointerId === e.pointerId) {

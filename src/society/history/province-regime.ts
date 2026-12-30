@@ -8,7 +8,7 @@
  * 游牧与松散部落仍由「部、旗、盟」图层表达，不进省份图层。分省在人文网格上做。 */
 (function (G: any) {
     'use strict';
-    const VERSION = 4;
+    const VERSION = 5;
     const KM_DAY = 24;        // 前工业步行速度
     const MIN_CELLS = 4;      // 一个省至少占几个细格，太小的并入邻省
     const AREA_W = 0.04;      // 面积分量：每 km² 折合世界平均人口密度的 12%，人烟稀少的地方因此也有分量、但省份大得多
@@ -28,7 +28,9 @@
         city: [2.5, 1.5, 1.2, .8, 2, 1.5, 1.2, .9],
         republic: [1.8, 1.4, 1.3, .8, 1.5, 1.4, 1, 1],
         theo: [1.6, 1.3, 1.3, .8, 1.3, 1.3, 1, 1],
-        rebel: [1.2, 1.3, 1.5, .9, 1.5, 1.5, 1, 1]
+        rebel: [1.2, 1.3, 1.5, .9, 1.5, 1.5, 1, 1],
+        irrigation: [1.7, 1.4, 0.7, 0.6, 1.5, 1.3, 1, 0.9],
+        merchant: [2.2, 1.5, 0.95, 0.75, 1.6, 1.3, 1.1, 1]
     };
     // 各政体的分法：q 每省分量（相对行政制，越小越细）；min 至少几省（国土放得下时）；max 上限；
     // bal 均衡轮数（越多各省分量越接近，行政制最整齐，封建、氏族保留大小不一）；cap 省内行程上限（天）
@@ -58,13 +60,13 @@
         unspecified: { royal: '京省', mid: '省' }
     };
     // 点选信息框里的角色名（不进省名）
-    const ROLE = { feudal: '封地', admin: '郡县', monarchy: '总督辖区', clan: '旁支领地', city: '属地', republic: '行省', theo: '教区', rebel: '军管区', tribal: '盟部', unspecified: '省' };
-    const ROYAL_ROLE = { feudal: '王室直领', admin: '京畿', monarchy: '王畿', clan: '王族本支', city: '主城', republic: '首府', theo: '圣城直辖', rebel: '大本营', tribal: '酋长直辖', unspecified: '首府' };
+    const ROLE: Record<string, string> = { feudal: '封地', admin: '郡县', monarchy: '总督辖区', clan: '旁支领地', city: '属地', republic: '行省', theo: '教区', rebel: '军管区', tribal: '盟部', unspecified: '省' };
+    const ROYAL_ROLE: Record<string, string> = { feudal: '王室直领', admin: '京畿', monarchy: '王畿', clan: '王族本支', city: '主城', republic: '首府', theo: '圣城直辖', rebel: '大本营', tribal: '酋长直辖', unspecified: '首府' };
     const KIND_WORD = { feudal: '封臣领', admin: '郡', monarchy: '总督区', clan: '支领', city: '属地', republic: '行省', theo: '教区', rebel: '军管区', tribal: '盟部', nomad: '部' };
     // 生成名、城名末尾已有的建制字去掉，再接本政体的后缀
-    const ADMIN_TAIL = /(?:都护府|总督区|伯爵领|公爵领|男爵领|边伯领|[郡州府省县道路领盟畿区])$/;
+    const ADMIN_TAIL = /(?:都护府|总督区|镇守府|伯爵领|公爵领|男爵领|边伯领|边侯领|子爵领|边疆伯爵领|市舶司|自治市|自由市|教区|军区|军镇|兀鲁思|鄂托克|埃米尔领|土邦|图阿|采邑|封国|公国|伯国|侯国|子国|藩|[郡州府省县道路领盟畿区邑国港镇营])$/;
 
-    function clamp(v: any, lo: any, hi: any) { return v < lo ? lo : v > hi ? hi : v; }
+    function clamp(v: number, lo: number, hi: number) { return v < lo ? lo : v > hi ? hi : v; }
 
     // 政体分省的主入口。o: { h, state, countries, pop, cities, capital, seed, creation, classOf, usedNames }
     // 空的规划表示没有可正式设省的地区。
@@ -79,7 +81,8 @@
         const nK = countries.length, cPop = new Float64Array(nK), cArea = new Float64Array(nK);
         const fine = o.countryF, visible = new Uint8Array(N);
         const cellsOf: any = Array.from({ length: nK }, () => []);
-        const clsOf = countries.map((c: any) => !c ? null : c.gradKm ? 'loose' : o.classOf ? o.classOf(c) : 'feudal');
+        const charterOf = (k:number)=>countries[k]?.constitution || null;
+        const clsOf = countries.map((c: any,k:number) => !c ? null : c.gradKm ? 'loose' : charterOf(k)?.district ?? (o.classOf ? o.classOf(c) : 'feudal'));
         let sPop = 0, sArea = 0;
         for (let i = 0; i < N; i++) {
             const k = state[i];
@@ -159,13 +162,14 @@
             }
         }
         // 省会使用终局仍有人口且实际坐标位于本国陆地的城镇。
-        const townsOf: any = Array.from({ length: nK }, () => []);
-        cities.forEach((city: any, idx: any) => {
+        const H = h.H || Math.floor(N / W), FW = 2 * W, FH = 2 * H;
+        const townsOf: { cell: number; city: number; pop: number }[][] = Array.from({ length: nK }, () => []);
+        cities.forEach((city: { tier?: string; pop: number; x: number; y: number } | null, idx: number) => {
             if (!city || city.tier === 'site' || !(city.pop > 0))
                 return;
-            const x = Math.floor(city.x), y = Math.floor(city.y);
+            const x = ((Math.floor(city.x) % FW) + FW) % FW, y = clamp(Math.floor(city.y), 0, FH - 1);
             const cell = (y >> 1) * W + (x >> 1), k = state[cell];
-            if (k < 0 || fine[y * 2 * W + x] !== k || !h.domain[cell])
+            if (k < 0 || fine[y * FW + x] !== k || !h.domain[cell])
                 return;
             townsOf[k].push({ cell, city: idx, pop: city.pop });
         });
@@ -183,7 +187,8 @@
             const land = cellsOf[k].filter((i: any) => h.domain[i]);
             if (!land.length || !townsOf[k].length)
                 continue;
-            const mul = cls === 'admin' ? adminMul(k) : TERRAIN[cls] || TERRAIN.feudal;
+            const chK = charterOf(k);
+            const mul = cls === 'admin' ? adminMul(k) : chK?.id === 'water' ? TERRAIN.irrigation : chK?.id === 'merchant' ? TERRAIN.merchant : TERRAIN[cls] || TERRAIN.feudal;
             prepareTravel(k, land, mul);
             let Wk = 0;
             for (const i of land)
@@ -192,7 +197,7 @@
             const towns = townsOf[k].sort((a: any, b: any) => b.pop - a.pop);
             // 省数：人口占比与国土占比各算一半；人口多的国家切得多，地广人稀的国家省少而大
             const popFrac = sPop > 0 ? cPop[k] / sPop : cArea[k] / sArea;
-            let n = Math.max(1, Math.round((popFrac * POP_SHARE + cArea[k] / sArea * (1 - POP_SHARE)) * COUNT_SCALE / prof.q));
+            let n = Math.max(1, Math.round((popFrac * POP_SHARE + cArea[k] / sArea * (1 - POP_SHARE)) * COUNT_SCALE / prof.q * 100/(charterOf(k)?.size??100)));
             if (cls === 'city')
                 n = Math.max(n, Math.min(towns.length, 5));
             n = Math.max(n, prof.min, prof.max > 1 ? Math.ceil(cArea[k] / PROV_AREA_MAX) : 1);
@@ -221,7 +226,7 @@
             const scale = new Float64Array(seats.length).fill(1);
             // —— 均衡：分量偏大的省收缩、偏小的扩张；行政制轮数多、最整齐 ——
             const target = Wk / seats.length;
-            for (let r = 0; r < (seats.length > 1 ? prof.bal : 0); r++) {
+            for (let r = 0; r < (seats.length > 1 && target > 0 ? prof.bal : 0); r++) {
                 grow(k, land, seats, scale);
                 const sum = new Float64Array(seats.length);
                 for (const i of land)
@@ -283,8 +288,8 @@
             }
             province[i] = remap[p];
         }
-        // 到本省治所的真实行程（不含均衡系数）
-        const stat = out.map(() => ({ pop: 0, area: 0, wt: 0 }));
+        // 到本省治所的真实行程（不含均衡系数）与国际边境标记
+        const stat = out.map(() => ({ pop: 0, area: 0, wt: 0, border: false }));
         for (let i = 0; i < N; i++) {
             const p = province[i];
             if (p < 0)
@@ -292,6 +297,16 @@
             stat[p].pop += pop[i];
             stat[p].area += areaOf(i);
             stat[p].wt += wt[i];
+            if (!stat[p].border) {
+                const k = state[i];
+                for (let dd = 0; dd < 8; dd++) {
+                    const j = NB[i * 8 + dd];
+                    if (j >= 0 && h.domain[j] && state[j] !== k) {
+                        stat[p].border = true;
+                        break;
+                    }
+                }
+            }
         }
         seatDays(out, province, stat);
         // 省名：本名 + 政体后缀
@@ -392,30 +407,150 @@
                 byK.set(pv.country, a = []); a.push(p); });
             for (const [k, ps] of byK) {
                 const cls = list[ps[0]].kind, S = SUFFIX[cls] || SUFFIX.unspecified;
+                const ch = charterOf(k);
+                const rawLib = libOf(h, countries[k]);
+                const effLib = ch?.districtFamily ? { ...(rawLib || {}), x: { ...(rawLib?.x || {}), family: ch.districtFamily } } : rawLib;
+                const dMode = G.Institutions?.districtModeOf ? G.Institutions.districtModeOf(ch) : (cls === 'admin' ? 'admin' : cls === 'clan' ? 'clan' : cls === 'feudal' ? 'feudal' : cls === 'theo' ? 'theo' : cls === 'republic' ? 'republic' : cls === 'city' ? 'city' : cls === 'rebel' ? 'rebel' : 'monarchy');
+                const CE = G.CultureExt;
+                const modeTerms = CE?.provinceTerms ? CE.provinceTerms(effLib, dMode, ch?.terms) : null;
+                const directTerms = CE?.provinceTerms ? CE.provinceTerms(effLib, 'admin', ch?.terms) : null;
+                const fiefTerms = CE?.provinceTerms ? CE.provinceTerms(effLib, dMode === 'dual' ? 'clan' : dMode, ch?.terms) : null;
+                const visGroup = ch?.visualStyle && ch.visualStyle !== 'auto'
+                    ? ch.visualStyle
+                    : ch?.id === 'dual'
+                      ? 'dual'
+                      : ['mage', 'guild', 'arcane', 'relief'].includes(ch?.id || '')
+                        ? 'arcane'
+                        : ['rank', 'iqta'].includes(ch?.id || '')
+                          ? 'military'
+                          : ['merchant', 'city'].includes(ch?.id || '')
+                            ? 'port'
+                            : ['theo', 'temple'].includes(ch?.id || '')
+                              ? 'diocese'
+                              : ['zhou', 'feudal', 'elective'].includes(ch?.id || '') || cls === 'feudal' || cls === 'clan'
+                                ? 'fief'
+                                : 'unitary';
                 const mw = ps.reduce((s: any, p: any) => s + stat[p].wt, 0) / ps.length;
                 const areas = ps.map((p: any) => stat[p].area).sort((a: any, b: any) => a - b), ma = areas[areas.length >> 1] || 1;
+                const capCell = list[ps.find((p: number) => list[p].royal) ?? ps[0]].cell;
+                const nonRoyal = ps.filter((p: number) => !list[p].royal);
+                const sortedByWt = nonRoyal.slice().sort((a: number, b: number) => stat[b].wt - stat[a].wt || a - b);
+                const rankMap = new Map<number, number>(sortedByWt.map((p: number, idx: number) => [p, idx]));
+                const mCount = nonRoyal.length;
+                const maxDist = nonRoyal.reduce((mx: number, p: number) => Math.max(mx, gdist(capCell, list[p].cell) * cellKm), 0);
+                // 按国内排名分位数计算大封区（公爵领/侯国/封国/州）名额，避免均分算法下大帝国满屏只有伯爵和男爵
+                const isFiefLike = cls === 'feudal' || cls === 'monarchy' || visGroup === 'fief';
+                const majorQuota = isFiefLike
+                    ? (mCount >= 6 ? Math.max(2, Math.round(mCount * 0.28)) : mCount >= 2 ? 1 : 0)
+                    : cls === 'clan'
+                      ? (mCount >= 5 ? Math.max(2, Math.round(mCount * 0.28)) : mCount >= 2 ? 1 : 0)
+                      : cls === 'admin' || visGroup === 'military' || visGroup === 'diocese' || visGroup === 'port'
+                        ? (mCount >= 6 ? Math.max(2, Math.round(mCount * 0.25)) : mCount >= 3 ? 1 : 0)
+                        : 0;
+                const majorSet = new Set<number>();
+                for (let idx = 0; idx < sortedByWt.length; idx++) {
+                    const p = sortedByWt[idx];
+                    if (idx < majorQuota && (mCount >= 6 || stat[p].wt >= 1.05 * mw)) majorSet.add(p);
+                    else if (isFiefLike && stat[p].wt >= 1.38 * mw) majorSet.add(p);
+                    else if (cls === 'clan' && stat[p].wt >= 1.32 * mw) majorSet.add(p);
+                }
+                // 帝国级封建/王权国家顶尖 1~2 席可升级大公领（日耳曼/罗曼）或公国（华夏）
+                const isImperial = !!(countries[k]?.imperial || countries[k]?.form === 'empire' || mCount >= 14);
+                const grandMajorSet = new Set<number>(
+                    isFiefLike && isImperial && mCount >= 10
+                        ? sortedByWt.filter((p: number) => majorSet.has(p)).slice(0, mCount >= 22 ? 2 : 1)
+                        : []
+                );
+                // 边疆要冲省（march）：地广人稀大省 + 远离首都的国际边境重要省份
+                const marchCandidates = nonRoyal
+                    .filter((p: number) => !majorSet.has(p) && stat[p].border && gdist(capCell, list[p].cell) * cellKm >= Math.max(420, maxDist * 0.56))
+                    .sort((a: number, b: number) => gdist(capCell, list[b].cell) - gdist(capCell, list[a].cell) || stat[b].wt - stat[a].wt);
+                const marchQuota = mCount >= 6 ? Math.max(1, Math.min(Math.ceil(mCount * 0.16), Math.ceil(marchCandidates.length * 0.55))) : 0;
+                const marchSet = new Set<number>(marchCandidates.slice(0, marchQuota));
+                const minorStartIdx = Math.ceil(mCount * 0.82);
+                const electorCount = ch?.id === 'elective' ? Math.max(1, Math.min(7, Math.max(3, Math.floor(ps.length * 0.35)))) : 0;
+                const electorSet = new Set<number>(electorCount ? sortedByWt.slice(0, electorCount) : []);
                 for (const p of ps) {
                     const pv = list[p], st = stat[p];
                     const sparse = ps.length >= 3 && st.area > 2 * ma && st.pop / Math.max(1, st.area) < .3 * rhoBar;
-                    let suf;
-                    if (pv.royal)
-                        suf = S.royal;
-                    else if (sparse && S.march)
-                        suf = S.march;
-                    else if (cls === 'feudal')
-                        suf = st.wt >= 1.8 * mw ? S.big : st.wt >= .55 * mw ? S.mid : S.small;
-                    else if (cls === 'admin')
-                        suf = ps.length >= 12 ? S.large : S.mid;
-                    else
-                        suf = S.mid;
+                    const isMarch = !pv.royal && (sparse || marchSet.has(p));
+                    const isMajor = !pv.royal && majorSet.has(p);
+                    const rk = rankMap.get(p) ?? 0;
+                    const isMinor = !pv.royal && !isMajor && !isMarch && mCount >= 4 && rk >= minorStartIdx && st.wt < 0.78 * mw;
+                    const distCap = pv.royal ? 0 : gdist(capCell, pv.cell) * cellKm;
+                    const isDual = ch?.id === 'dual';
+                    const isDualDirect = isDual && !pv.royal && (distCap <= 620 && st.wt < mw * 1.15);
+                    let tier: string = pv.royal ? 'royal' : 'mid';
+                    if (!pv.royal) {
+                        if (isMarch) tier = 'march';
+                        else if (isDual) tier = isDualDirect ? 'direct' : 'fief';
+                        else if (visGroup === 'arcane') tier = 'arcane';
+                        else if (visGroup === 'diocese') tier = 'diocese';
+                        else if (visGroup === 'port') tier = 'port';
+                        else if (visGroup === 'military') tier = st.wt >= 1.2 * mw ? 'march' : 'military';
+                        else if (visGroup === 'fief' || cls === 'feudal' || cls === 'clan') tier = isMajor ? 'fief' : isMinor ? 'minor' : 'mid';
+                        else tier = 'direct';
+                    }
+                    const activeTerms = tier === 'direct' && isDual ? (directTerms || modeTerms) : (tier === 'fief' && isDual ? (fiefTerms || modeTerms) : modeTerms);
+                    let suf: string;
+                    if (pv.royal) {
+                        suf = activeTerms?.royal || S.royal;
+                    } else if (ch?.custom && ch?.suffix) {
+                        suf = ch.suffix;
+                    } else if (isDual) {
+                        suf = isDualDirect ? (directTerms?.mid || '郡') : (isMarch ? (fiefTerms?.march || '边镇') : (fiefTerms?.major || '封国'));
+                    } else if (isMarch && (activeTerms?.march || S.march)) {
+                        suf = activeTerms?.march || S.march;
+                    } else if (isFiefLike) {
+                        const baseMajor = activeTerms?.major || S.big;
+                        const topMajor = grandMajorSet.has(p)
+                            ? (baseMajor === '公爵领' ? '大公领' : baseMajor === '侯国' ? '公国' : baseMajor)
+                            : baseMajor;
+                        suf = isMajor ? topMajor : isMinor ? (activeTerms?.minor || S.small) : (activeTerms?.mid || S.mid);
+                    } else if (cls === 'clan') {
+                        suf = isMajor ? (activeTerms?.major || activeTerms?.mid || S.mid) : isMinor ? (activeTerms?.minor || activeTerms?.mid || S.mid) : (activeTerms?.mid || S.mid);
+                    } else if (cls === 'admin' || visGroup === 'military' || visGroup === 'diocese' || visGroup === 'port') {
+                        suf = isMajor ? (activeTerms?.major || S.large || activeTerms?.mid || S.mid) : (activeTerms?.mid || S.mid);
+                    } else if (ch?.suffix && !ch.terms) {
+                        suf = activeTerms?.mid || ch.suffix;
+                    } else {
+                        suf = activeTerms?.mid || S.mid;
+                    }
+                    // 若为双轨直辖郡则不配世袭封君
+                    if (tier === 'direct') pv.holder = null;
+                    else if ((tier === 'fief' || tier === 'march' || tier === 'mid') && !pv.holder && (visGroup === 'fief' || visGroup === 'dual' || visGroup === 'military')) {
+                        pv.holder = holderOf(cls === 'admin' ? 'feudal' : cls, rawLib, unused, rnd);
+                    }
                     let nm = pv.base + suf;
                     for (let t = 0; unused.has(nm) && t < 20; t++) {
-                        const b2 = baseName(h, countries[k], { city: -1 }, libOf(h, countries[k]), unused, rnd);
+                        const b2 = baseName(h, countries[k], { city: -1 }, rawLib, unused, rnd);
                         nm = b2 + suf;
                     }
                     unused.add(nm);
                     pv.name = nm;
                     pv.rank = suf;
+                    pv.tier = tier;
+                    pv.visualGroup = visGroup;
+                    if (electorSet.has(p)) pv.elector = true;
+                    pv.roleLabel = pv.royal
+                        ? (activeTerms?.royal || ROYAL_ROLE[cls] || '首府')
+                        : pv.elector
+                          ? `选侯${suf}`
+                          : tier === 'direct'
+                            ? (activeTerms?.directRole || '中央直辖')
+                            : tier === 'fief'
+                              ? (activeTerms?.major || ROLE[cls] || '封国')
+                              : suf;
+                    if (pv.holder && activeTerms) {
+                        pv.holderRole = activeTerms.holderRole;
+                        pv.holderLabel = CE?.formatHolder ? CE.formatHolder(activeTerms, pv.holder) : pv.holder + '氏';
+                    } else if (pv.holder) {
+                        pv.holderRole = cls === 'clan' ? '宗室封君' : '领主';
+                        pv.holderLabel = pv.holder + '氏';
+                    } else {
+                        pv.holderRole = activeTerms?.directRole || '直辖官署';
+                        pv.holderLabel = '';
+                    }
                     delete pv.base;
                 }
             }

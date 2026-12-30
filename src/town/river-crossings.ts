@@ -21,7 +21,6 @@ interface LandingGate {
     depart?: number;
     waterfront?: boolean;
     w?: number;
-    [key: string]: any;
 }
 interface LandingFort {
     wall: string;
@@ -29,10 +28,9 @@ interface LandingFort {
     wings: number[][];
     ring: number[];
     wallW: number;
-    features: any[];
+    features: Record<string, unknown>[];
     hasMainWall(x: number, y: number, w: number): boolean;
     inside(x: number, y: number): boolean;
-    [key: string]: any;
 }
 interface FerryDock {
     poly: number[];
@@ -83,7 +81,13 @@ interface FerryBridge {
       crossed = true;
       if (fort.gates.some((g) => Math.hypot(g.x - x, g.y - y) <= fort.wallW * (g.waterfront ? 0.25 : 0.35) && Math.abs((dx * g.ox + dy * g.oy) / length) >= 0.65)) continue;
       if (fort.wall === "rect" || fort.gates.some((g) => g.waterfront || Math.hypot(g.x - x, g.y - y) < 65) || !fort.hasMainWall(x, y, fort.wallW * 0.8) || !fort.inside(ax, ay) || fort.inside(bx, by) || (1 - t) * length < fort.wallW * 0.5 + 2 || Math.abs(dx * ty - dy * tx) < length * Math.hypot(tx, ty) * 0.65) return false;
-      found = { x, y, ox: dx / length, oy: dy / length, waterfront: true };
+      const tl = Math.hypot(tx, ty) || 1;
+      let ox = ty / tl, oy = -tx / tl;
+      if (fort.inside(x + ox * 6, y + oy * 6)) {
+        ox = -ox;
+        oy = -oy;
+      }
+      found = { x, y, ox, oy, waterfront: true };
     }
     return found;
   }

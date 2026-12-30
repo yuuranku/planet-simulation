@@ -1,4 +1,5 @@
-    function seasonalOnshoreJs(C: any, landFraction: any, U: any, V: any, km: number) {
+    type OnshoreGrid = { W: number; H: number; cosLat: ArrayLike<number> };
+    function seasonalOnshoreJs(C: OnshoreGrid, landFraction: Float32Array, U: Float32Array[], V: Float32Array[], km: number): Float32Array[] {
         const { W, H } = C, N = W * H;
         const span = Math.max(2, Math.round(430 / km));
         const land = blurSim(landFraction, W, H, span, 3);
@@ -31,7 +32,7 @@
     function bindSeasonalOnshoreFallback() {
         onshoreKernel = null; // JS 兜底即 seasonalOnshoreJs 原梯度投影循环
     }
-    function seasonalOnshore(C: any, landFraction: any, U: any, V: any, km: number) {
+    function seasonalOnshore(C: OnshoreGrid, landFraction: Float32Array, U: Float32Array[], V: Float32Array[], km: number): Float32Array[] {
         if (!onshoreKernel || !C || !validGridCl(C.W, C.H))
             return seasonalOnshoreJs(C, landFraction, U, V, km);
         const { W, H } = C, N = W * H;
@@ -45,14 +46,14 @@
             const { memory, onshore_prepare, onshore_buffer, onshore_run } = kernel;
             if (!onshore_prepare(W, H))
                 return seasonalOnshoreJs(C, landFraction, U, V, km);
-            new Float32Array(memory.buffer, onshore_buffer(4), N).set(land);
+            new Float32Array(memory.buffer, (onshore_buffer(4) >>> 0), N).set(land);
             for (let s = 0; s < 4; s++) {
-                new Float32Array(memory.buffer, onshore_buffer(5 + s), N).set(U[s]);
-                new Float32Array(memory.buffer, onshore_buffer(9 + s), N).set(V[s]);
+                new Float32Array(memory.buffer, (onshore_buffer(5 + s) >>> 0), N).set(U[s]);
+                new Float32Array(memory.buffer, (onshore_buffer(9 + s) >>> 0), N).set(V[s]);
             }
-            new Float32Array(memory.buffer, onshore_buffer(13), H).set(C.cosLat);
+            new Float32Array(memory.buffer, (onshore_buffer(13) >>> 0), H).set(C.cosLat);
             onshore_run(span);
-            fields = Array.from({ length: 4 }, (_: unknown, s: number) => new Float32Array(memory.buffer, onshore_buffer(s), N).slice());
+            fields = Array.from({ length: 4 }, (_: unknown, s: number) => new Float32Array(memory.buffer, (onshore_buffer(s) >>> 0), N).slice());
         } catch (e) { poisonWasmCl(kernel, () => { if (onshoreKernel === kernel) bindSeasonalOnshoreFallback(); }); return seasonalOnshoreJs(C, landFraction, U, V, km); }
         const radius = Math.max(1, Math.round(150 / km));
         return fields.map((field) => blurSim(field, W, H, radius, 2));
@@ -149,26 +150,26 @@
             const n = cW * cH;
             if (!adv_prepare(cW, cH))
                 return false;
-            new Float32Array(memory.buffer, adv_buffer(0), n).set(u);
-            new Float32Array(memory.buffer, adv_buffer(1), n).set(v);
-            new Float32Array(memory.buffer, adv_buffer(2), n).set(eC);
-            new Float32Array(memory.buffer, adv_buffer(3), n).set(T);
-            new Float32Array(memory.buffer, adv_buffer(4), n).set(rateB);
-            new Float32Array(memory.buffer, adv_buffer(5), n).set(background);
-            new Float32Array(memory.buffer, adv_buffer(6), n).set(evap);
-            new Uint8Array(memory.buffer, adv_buffer(7), n).set(isLand);
-            new Float64Array(memory.buffer, adv_buffer(8), cH).set(cosLat);
+            new Float32Array(memory.buffer, (adv_buffer(0) >>> 0), n).set(u);
+            new Float32Array(memory.buffer, (adv_buffer(1) >>> 0), n).set(v);
+            new Float32Array(memory.buffer, (adv_buffer(2) >>> 0), n).set(eC);
+            new Float32Array(memory.buffer, (adv_buffer(3) >>> 0), n).set(T);
+            new Float32Array(memory.buffer, (adv_buffer(4) >>> 0), n).set(rateB);
+            new Float32Array(memory.buffer, (adv_buffer(5) >>> 0), n).set(background);
+            new Float32Array(memory.buffer, (adv_buffer(6) >>> 0), n).set(evap);
+            new Uint8Array(memory.buffer, (adv_buffer(7) >>> 0), n).set(isLand);
+            new Float64Array(memory.buffer, (adv_buffer(8) >>> 0), cH).set(cosLat);
             adv_upstream(tau, cellKm);
-            adv.a.set(new Int32Array(memory.buffer, adv_buffer(9), n));
-            adv.b.set(new Int32Array(memory.buffer, adv_buffer(10), n));
-            adv.c.set(new Int32Array(memory.buffer, adv_buffer(11), n));
-            adv.d.set(new Int32Array(memory.buffer, adv_buffer(12), n));
-            adv.tx.set(new Float64Array(memory.buffer, adv_buffer(13), n));
-            adv.ty.set(new Float64Array(memory.buffer, adv_buffer(14), n));
-            adv.r.set(new Float64Array(memory.buffer, adv_buffer(15), n));
-            adv.rc.set(new Float64Array(memory.buffer, adv_buffer(16), n));
-            background.set(new Float32Array(memory.buffer, adv_buffer(5), n));
-            evap.set(new Float32Array(memory.buffer, adv_buffer(6), n));
+            adv.a.set(new Int32Array(memory.buffer, (adv_buffer(9) >>> 0), n));
+            adv.b.set(new Int32Array(memory.buffer, (adv_buffer(10) >>> 0), n));
+            adv.c.set(new Int32Array(memory.buffer, (adv_buffer(11) >>> 0), n));
+            adv.d.set(new Int32Array(memory.buffer, (adv_buffer(12) >>> 0), n));
+            adv.tx.set(new Float64Array(memory.buffer, (adv_buffer(13) >>> 0), n));
+            adv.ty.set(new Float64Array(memory.buffer, (adv_buffer(14) >>> 0), n));
+            adv.r.set(new Float64Array(memory.buffer, (adv_buffer(15) >>> 0), n));
+            adv.rc.set(new Float64Array(memory.buffer, (adv_buffer(16) >>> 0), n));
+            background.set(new Float32Array(memory.buffer, (adv_buffer(5) >>> 0), n));
+            evap.set(new Float32Array(memory.buffer, (adv_buffer(6) >>> 0), n));
             advRustReady = true;
             advPreparedCells = n;
             return true;
@@ -191,9 +192,9 @@
         try {
             const { memory, adv_buffer, adv_iterate } = kernel;
             const n = advPreparedCells;
-            new Float32Array(memory.buffer, adv_buffer(17), n).set(M);
+            new Float32Array(memory.buffer, (adv_buffer(17) >>> 0), n).set(M);
             adv_iterate(IT);
-            rain.set(new Float32Array(memory.buffer, adv_buffer(19), n));
+            rain.set(new Float32Array(memory.buffer, (adv_buffer(19) >>> 0), n));
             return true;
         } catch (e) { poisonWasmCl(kernel, () => { if (advKernel === kernel) bindAdvectFallback(); }); return false; }
     }
@@ -255,14 +256,14 @@
                 kNeg[y] = Math.exp(-base / (390 + 220 * (1 - westerly)));
                 kPos[y] = Math.exp(-base / (390 + 220 * (1 + westerly)));
             }
-            new Float32Array(memory.buffer, cadv_buffer(0), n).set(anomaly);
-            new Float32Array(memory.buffer, cadv_buffer(1), n).set(coastalAnomaly);
-            new Uint8Array(memory.buffer, cadv_buffer(2), n).set(isLand);
-            new Float64Array(memory.buffer, cadv_buffer(3), cH).set(west);
-            new Float64Array(memory.buffer, cadv_buffer(4), cH).set(kNeg);
-            new Float64Array(memory.buffer, cadv_buffer(5), cH).set(kPos);
+            new Float32Array(memory.buffer, (cadv_buffer(0) >>> 0), n).set(anomaly);
+            new Float32Array(memory.buffer, (cadv_buffer(1) >>> 0), n).set(coastalAnomaly);
+            new Uint8Array(memory.buffer, (cadv_buffer(2) >>> 0), n).set(isLand);
+            new Float64Array(memory.buffer, (cadv_buffer(3) >>> 0), cH).set(west);
+            new Float64Array(memory.buffer, (cadv_buffer(4) >>> 0), cH).set(kNeg);
+            new Float64Array(memory.buffer, (cadv_buffer(5) >>> 0), cH).set(kPos);
             cadv_run(Math.exp(-cellKm / 440));
-            coastalAnomaly.set(new Float32Array(memory.buffer, cadv_buffer(1), n));
+            coastalAnomaly.set(new Float32Array(memory.buffer, (cadv_buffer(1) >>> 0), n));
             return true;
         } catch (e) { poisonWasmCl(kernel, () => { if (cadvKernel === kernel) bindCoastAdvectFallback(); }); return false; }
     }
@@ -372,32 +373,32 @@
                 }
             }
             const buf = () => memory.buffer;
-            new Float32Array(buf(), temp_buffer(2), n).set(T0ann);
-            new Uint8Array(buf(), temp_buffer(3), n).set(isLand);
-            new Float32Array(buf(), temp_buffer(4), n).set(lakeCover);
-            new Float32Array(buf(), temp_buffer(5), n).set(continW);
-            new Float32Array(buf(), temp_buffer(6), n).set(continS);
-            new Float32Array(buf(), temp_buffer(7), n).set(coastalAnomaly);
-            new Float32Array(buf(), temp_buffer(8), n).set(anomaly);
-            new Int32Array(buf(), temp_buffer(9), n).set(coastLand);
-            new Float32Array(buf(), temp_buffer(10), n).set(coastReach);
-            new Float32Array(buf(), temp_buffer(11), n).set(distOcean);
-            new Float32Array(buf(), temp_buffer(12), n).set(distLand);
-            new Float32Array(buf(), temp_buffer(13), n).set(eC);
-            new Float32Array(buf(), temp_buffer(14), n).set(regionalLand);
-            new Float32Array(buf(), temp_buffer(15), n).set(fetchEastSea);
-            new Float32Array(buf(), temp_buffer(16), n).set(fetchWestSea);
-            new Float32Array(buf(), temp_buffer(17), n).set(fetchEquatorSea);
-            new Float32Array(buf(), temp_buffer(18), n).set(fetchEastLee);
-            new Float32Array(buf(), temp_buffer(19), n).set(fetchWestLee);
-            new Float64Array(buf(), temp_buffer(20), cH * ROWP).set(rc);
-            new Float64Array(buf(), temp_buffer(21), cH * 4).set(bands);
-            new Float64Array(buf(), temp_buffer(22), n).set(ridge);
-            new Float64Array(buf(), temp_buffer(23), 32).set(TEMP_NORMAL);
+            new Float32Array(buf(), (temp_buffer(2) >>> 0), n).set(T0ann);
+            new Uint8Array(buf(), (temp_buffer(3) >>> 0), n).set(isLand);
+            new Float32Array(buf(), (temp_buffer(4) >>> 0), n).set(lakeCover);
+            new Float32Array(buf(), (temp_buffer(5) >>> 0), n).set(continW);
+            new Float32Array(buf(), (temp_buffer(6) >>> 0), n).set(continS);
+            new Float32Array(buf(), (temp_buffer(7) >>> 0), n).set(coastalAnomaly);
+            new Float32Array(buf(), (temp_buffer(8) >>> 0), n).set(anomaly);
+            new Int32Array(buf(), (temp_buffer(9) >>> 0), n).set(coastLand);
+            new Float32Array(buf(), (temp_buffer(10) >>> 0), n).set(coastReach);
+            new Float32Array(buf(), (temp_buffer(11) >>> 0), n).set(distOcean);
+            new Float32Array(buf(), (temp_buffer(12) >>> 0), n).set(distLand);
+            new Float32Array(buf(), (temp_buffer(13) >>> 0), n).set(eC);
+            new Float32Array(buf(), (temp_buffer(14) >>> 0), n).set(regionalLand);
+            new Float32Array(buf(), (temp_buffer(15) >>> 0), n).set(fetchEastSea);
+            new Float32Array(buf(), (temp_buffer(16) >>> 0), n).set(fetchWestSea);
+            new Float32Array(buf(), (temp_buffer(17) >>> 0), n).set(fetchEquatorSea);
+            new Float32Array(buf(), (temp_buffer(18) >>> 0), n).set(fetchEastLee);
+            new Float32Array(buf(), (temp_buffer(19) >>> 0), n).set(fetchWestLee);
+            new Float64Array(buf(), (temp_buffer(20) >>> 0), cH * ROWP).set(rc);
+            new Float64Array(buf(), (temp_buffer(21) >>> 0), cH * 4).set(bands);
+            new Float64Array(buf(), (temp_buffer(22) >>> 0), n).set(ridge);
+            new Float64Array(buf(), (temp_buffer(23) >>> 0), 32).set(TEMP_NORMAL);
             temp_run(first ? 1 : 0, cellKm, tempBias, fluxTerm);
-            T.set(new Float32Array(buf(), temp_buffer(0), n));
-            seaBreeze.set(new Float32Array(buf(), temp_buffer(1), n));
-            T0ann.set(new Float32Array(buf(), temp_buffer(2), n));
+            T.set(new Float32Array(buf(), (temp_buffer(0) >>> 0), n));
+            seaBreeze.set(new Float32Array(buf(), (temp_buffer(1) >>> 0), n));
+            T0ann.set(new Float32Array(buf(), (temp_buffer(2) >>> 0), n));
             return true;
         } catch (e) { poisonWasmCl(kernel, () => { if (tempKernel === kernel) bindTemperatureFallback(); }); return false; }
     }
@@ -430,12 +431,12 @@ for (let y = 0; y < cH; y++)
             const n = cW * cH;
             if (!press_prepare(cW, cH))
                 return false;
-            new Float32Array(memory.buffer, press_buffer(1), n).set(thB);
-            new Float32Array(memory.buffer, press_buffer(2), cH).set(lat);
-            new Float32Array(memory.buffer, press_buffer(3), cW).set(itczArr);
-            new Float32Array(memory.buffer, press_buffer(4), cH).set(itczMix);
+            new Float32Array(memory.buffer, (press_buffer(1) >>> 0), n).set(thB);
+            new Float32Array(memory.buffer, (press_buffer(2) >>> 0), cH).set(lat);
+            new Float32Array(memory.buffer, (press_buffer(3) >>> 0), cW).set(itczArr);
+            new Float32Array(memory.buffer, (press_buffer(4) >>> 0), cH).set(itczMix);
             press_run(hE, fE, itczBase);
-            Pp.set(new Float32Array(memory.buffer, press_buffer(0), n));
+            Pp.set(new Float32Array(memory.buffer, (press_buffer(0) >>> 0), n));
             return true;
         } catch (e) { poisonWasmCl(kernel, () => { if (pressKernel === kernel) bindPressureFallback(); }); return false; }
     }
@@ -505,22 +506,22 @@ for (let y = 0; y < cH; y++) {
             if (!wind_prepare(cW, cH))
                 return false;
             const buf = () => memory.buffer;
-            new Float32Array(buf(), wind_buffer(2), n).set(seaBreeze);
-            new Float32Array(buf(), wind_buffer(3), n).set(Pp);
-            new Float32Array(buf(), wind_buffer(4), cH).set(rowPressure);
-            new Float32Array(buf(), wind_buffer(5), cH).set(lat);
-            new Float32Array(buf(), wind_buffer(6), cH).set(cosLat);
-            new Float32Array(buf(), wind_buffer(7), n).set(regionalLand);
-            new Float32Array(buf(), wind_buffer(8), n).set(fetchEquatorSea);
-            new Float32Array(buf(), wind_buffer(9), n).set(fetchEquatorDeepSea);
-            new Float32Array(buf(), wind_buffer(10), n).set(coastX);
-            new Float32Array(buf(), wind_buffer(11), n).set(coastY);
-            new Float32Array(buf(), wind_buffer(12), cW).set(itczArr);
-            new Float32Array(buf(), wind_buffer(13), cH).set(itczMix);
+            new Float32Array(buf(), (wind_buffer(2) >>> 0), n).set(seaBreeze);
+            new Float32Array(buf(), (wind_buffer(3) >>> 0), n).set(Pp);
+            new Float32Array(buf(), (wind_buffer(4) >>> 0), cH).set(rowPressure);
+            new Float32Array(buf(), (wind_buffer(5) >>> 0), cH).set(lat);
+            new Float32Array(buf(), (wind_buffer(6) >>> 0), cH).set(cosLat);
+            new Float32Array(buf(), (wind_buffer(7) >>> 0), n).set(regionalLand);
+            new Float32Array(buf(), (wind_buffer(8) >>> 0), n).set(fetchEquatorSea);
+            new Float32Array(buf(), (wind_buffer(9) >>> 0), n).set(fetchEquatorDeepSea);
+            new Float32Array(buf(), (wind_buffer(10) >>> 0), n).set(coastX);
+            new Float32Array(buf(), (wind_buffer(11) >>> 0), n).set(coastY);
+            new Float32Array(buf(), (wind_buffer(12) >>> 0), cW).set(itczArr);
+            new Float32Array(buf(), (wind_buffer(13) >>> 0), cH).set(itczMix);
             wind_run(declSeason, declPrev, cellKm, hE, fE, retro, itczBase);
-            u.set(new Float32Array(buf(), wind_buffer(0), n));
-            v.set(new Float32Array(buf(), wind_buffer(1), n));
-            seaBreeze.set(new Float32Array(buf(), wind_buffer(2), n));
+            u.set(new Float32Array(buf(), (wind_buffer(0) >>> 0), n));
+            v.set(new Float32Array(buf(), (wind_buffer(1) >>> 0), n));
+            seaBreeze.set(new Float32Array(buf(), (wind_buffer(2) >>> 0), n));
             return true;
         } catch (e) { poisonWasmCl(kernel, () => { if (windKernel === kernel) bindWindFallback(); }); return false; }
     }
@@ -611,12 +612,12 @@ for (let y = 0; y < cH; y++) {
             const { memory, itcz_prepare, itcz_buffer, itcz_run } = kernel;
             if (!itcz_prepare(cW, cH))
                 return false;
-            new Float32Array(memory.buffer, itcz_buffer(1), cW * cH).set(T);
-            new Uint8Array(memory.buffer, itcz_buffer(2), cW * cH).set(isLand);
-            new Float32Array(memory.buffer, itcz_buffer(3), cH).set(cosLat);
-            new Float32Array(memory.buffer, itcz_buffer(4), cH).set(lat);
+            new Float32Array(memory.buffer, (itcz_buffer(1) >>> 0), cW * cH).set(T);
+            new Uint8Array(memory.buffer, (itcz_buffer(2) >>> 0), cW * cH).set(isLand);
+            new Float32Array(memory.buffer, (itcz_buffer(3) >>> 0), cH).set(cosLat);
+            new Float32Array(memory.buffer, (itcz_buffer(4) >>> 0), cH).set(lat);
             itcz_run(base);
-            out.set(new Float32Array(memory.buffer, itcz_buffer(0), cW));
+            out.set(new Float32Array(memory.buffer, (itcz_buffer(0) >>> 0), cW));
             return true;
         } catch (e) { poisonWasmCl(kernel, () => { if (itczKernel === kernel) bindItczFallback(); }); return false; }
     }
@@ -683,25 +684,25 @@ for (let y = 0; y < cH; y++) {
             if (!evap_prepare(cW, cH))
                 return false;
             const buf = () => memory.buffer;
-            new Float32Array(buf(), evap_buffer(4), n).set(T);
-            new Float32Array(buf(), evap_buffer(5), n).set(u);
-            new Float32Array(buf(), evap_buffer(6), n).set(v);
-            new Float32Array(buf(), evap_buffer(7), n).set(Pp);
-            new Float32Array(buf(), evap_buffer(8), n).set(anomaly);
-            new Uint8Array(buf(), evap_buffer(9), n).set(isLand);
-            new Float32Array(buf(), evap_buffer(10), n).set(lakeCover);
-            new Float32Array(buf(), evap_buffer(11), n).set(distOcean);
-            new Float32Array(buf(), evap_buffer(12), n).set(eC);
-            new Float32Array(buf(), evap_buffer(13), cH).set(lat);
-            new Float32Array(buf(), evap_buffer(14), cW).set(itczArr);
-            new Float32Array(buf(), evap_buffer(15), cH).set(itczMix);
-            new Float32Array(buf(), evap_buffer(16), cW).set(itczWidth);
-            new Float64Array(buf(), evap_buffer(17), n).set(cl);
+            new Float32Array(buf(), (evap_buffer(4) >>> 0), n).set(T);
+            new Float32Array(buf(), (evap_buffer(5) >>> 0), n).set(u);
+            new Float32Array(buf(), (evap_buffer(6) >>> 0), n).set(v);
+            new Float32Array(buf(), (evap_buffer(7) >>> 0), n).set(Pp);
+            new Float32Array(buf(), (evap_buffer(8) >>> 0), n).set(anomaly);
+            new Uint8Array(buf(), (evap_buffer(9) >>> 0), n).set(isLand);
+            new Float32Array(buf(), (evap_buffer(10) >>> 0), n).set(lakeCover);
+            new Float32Array(buf(), (evap_buffer(11) >>> 0), n).set(distOcean);
+            new Float32Array(buf(), (evap_buffer(12) >>> 0), n).set(eC);
+            new Float32Array(buf(), (evap_buffer(13) >>> 0), cH).set(lat);
+            new Float32Array(buf(), (evap_buffer(14) >>> 0), cW).set(itczArr);
+            new Float32Array(buf(), (evap_buffer(15) >>> 0), cH).set(itczMix);
+            new Float32Array(buf(), (evap_buffer(16) >>> 0), cW).set(itczWidth);
+            new Float64Array(buf(), (evap_buffer(17) >>> 0), n).set(cl);
             evap_run(hE, fE, itczBase);
-            evap.set(new Float32Array(buf(), evap_buffer(0), n));
-            rateB.set(new Float32Array(buf(), evap_buffer(1), n));
-            background.set(new Float32Array(buf(), evap_buffer(2), n));
-            M.set(new Float32Array(buf(), evap_buffer(3), n));
+            evap.set(new Float32Array(buf(), (evap_buffer(0) >>> 0), n));
+            rateB.set(new Float32Array(buf(), (evap_buffer(1) >>> 0), n));
+            background.set(new Float32Array(buf(), (evap_buffer(2) >>> 0), n));
+            M.set(new Float32Array(buf(), (evap_buffer(3) >>> 0), n));
             return true;
         } catch (e) { poisonWasmCl(kernel, () => { if (evapKernel === kernel) bindPrecipEvapFallback(); }); return false; }
     }

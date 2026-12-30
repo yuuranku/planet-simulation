@@ -1,6 +1,9 @@
         // ---------- 殖民地城市：宗主国文化库起名；港口先建，再随殖民一圈圈向内陆推进 ----------
         const INFPol = 1e9;
-        const colonial: any = { year: new Float64Array(nR + 1).fill(INFPol), metro: new Int32Array(nR + 1).fill(-1), cities: [] };
+        interface ColonialCityPol {
+            i: number; k: number; old: string; name: string; from: number; founded: number; metro: number; port: boolean;
+        }
+        const colonial = { year: new Float64Array(nR + 1).fill(INFPol), metro: new Int32Array(nR + 1).fill(-1), cities: new Array<ColonialCityPol>() };
         {
             const used = new Set();
             const metroOf = (p0: any) => {
@@ -97,7 +100,7 @@
                     ownLog.set(r, []);
                 ownLog.get(r).push(log[i + 1], log[i + 2]);
             }
-            function ownerAtYear(r: any, y: any) { const L = ownLog.get(r); if (!L)
+            function ownerAtYear(r: number, y: number) { const L = ownLog.get(r); if (!L)
                 return -1; let o = -1, yy = -INFPol; for (let k = 0; k < L.length; k += 2)
                 if (L[k] <= y && L[k] >= yy) {
                     yy = L[k];
@@ -185,14 +188,14 @@
                 }
             }
             // 水路和编年史使用最终建城日期。已被行政或要塞采用的路留在原开通年。
-            const byI: any = new Map(colonial.cities.map((o: any) => [o.i, o]));
+            const byI = new Map(colonial.cities.map(o => [o.i, o]));
             for (const e of CPol.events)
                 if (e.city !== undefined && byI.has(e.city) && e.kind === 'found') {
-                    const o = byI.get(e.city);
+                    const o = byI.get(e.city)!;
                     e.year = o.founded;
                     e.text = `${G.HistoryCities.reference(o.i)}建城（殖民地）`;
                 }
-            CPol.lanes = G.HistoryCities.shipping(h, D, CPol.cities, RPol, colonialAge);
+            refreshRoutesPol();
             // 首批殖民港口记入编年史（每个宗主国一条）
             const firstC = new Map();
             for (const o of colonial.cities) {
@@ -203,7 +206,7 @@
             for (const o of firstC.values())
                 ev(o.founded, 'colonyCity', { p: o.metro, city: o.i, r: CPol.cities[o.i].r, port: o.port });
             // 新大陆航线开通记入编年史：每座旧大陆港口第一次开出通往新大陆的跨洋航线时记一条
-            const nwCity = (i: any) => !!(CPol.cities[i]?.r && isNW(CPol.cities[i].r)), laneSeen = new Set();
+            const nwCity = (i: number) => !!(CPol.cities[i]?.r && isNW(CPol.cities[i].r)), laneSeen = new Set();
             for (const ln of CPol.lanes) {
                 if (ln.kind !== 'sea' || nwCity(ln.sa) === nwCity(ln.sb))
                     continue;

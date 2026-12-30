@@ -6,10 +6,10 @@
     const byId = id => document.getElementById(id);
     const send = (type, fields = {}) => parent.postMessage({ channel, type, ...fields }, location.origin);
     const topics = new Map(Object.entries({
-        geo: 'terrain compo koppen biome soil basin agri habit veg magic',
-        human: 'pop species culture language religion country govern system province dejure poi heritage',
-        season: 'sprecip stemp smonsoon scurrent',
-        plates: 'plates',
+        geo: 'terrain compo koppen biome soil basin agri habit veg resources magic',
+        human: 'pop species culture language religion country govern system province dejure poi heritage trade',
+        season: 'sprecip stemp smonsoon scurrent ocean',
+        plates: 'plates geology hazard',
     }).flatMap(([tab, keys]) => keys.split(' ').map(key => [key, tab])));
     const steps = new Set('outline terrain water magic country province roads culture language religion check history'.split(' '));
     let initialized = false;
@@ -35,19 +35,32 @@
         }
         const code = record.state?.codeMount;
         const mods = [snapshot,code?.packages].flatMap(list => Array.isArray(list) ? list.map(m=>m?.id+'@'+m?.version) : []);
-        return { key, name, updated, thumb, summary, builtin, theme, mods, code:!!code, recovery:!!window.WorldRepository?.pendingLayout?.(key),seed:record.state?.seed };
+        const legacy = !(builtin || (record.engineVersion === Config.VERSION && record.rulesVersion === window.HumanRules?.VERSION));
+        return { key, name, updated, thumb, summary, builtin, legacy, theme, mods, code:!!code, recovery:!!window.WorldRepository?.pendingLayout?.(key),seed:record.state?.seed };
     }
     function publishWorlds() {
         send('worlds', { worlds: WorldStore.list().map(summary) });
     }
     // 按默认地形风格补渲的星球纹理到了：把首页星球换上
+    window.addEventListener('planet-map-view', () => {
+        send('map-view', { hash: location.hash, topicKey: app.topic(), season: app.season, basinMode: app.basinMode });
+        if (initialized) publishControls();
+    });
     window.addEventListener('planet-rolls', () => { if (initialized)
         publishControls(); });
     window.addEventListener('planet-season-overlays', () => { if (initialized)
         publishControls(); });
     window.addEventListener('planet-texture', () => { if (initialized && byId('progress').hidden)
         publishCurrentWorld(); });
-    let previewTries = 0;
+    function clearCachedWorld() {
+        if (app.data) return;
+        lastWorldData = null;
+        lastWorldState = null;
+        lastWorldName = '';
+        lastWorldKey = '';
+        lastPlanet = null;
+        send('world-cleared');
+    }
     function publishCurrentWorld(force = false) {
         if (app.importReadOnly || app.importStatus?.active || !app.data || !app.state || !byId('progress').hidden || Studio.isOpen && !Studio._S().follow)
             return;
@@ -76,10 +89,6 @@
             }
         }
         catch (_) { }
-        if (!preview && !planet && (previewTries = (previewTries || 0) + 1) < 8)
-            setTimeout(() => publishCurrentWorld(true), 1500);
-        if (preview)
-            previewTries = 0;
         // 只随总览纹理发送地貌网格，不让它进入工具栏的高频状态消息。
         const field = app.data.magic;
         const realms = preview && app.state.magic?.terrain && field?.regions ?
@@ -94,6 +103,7 @@
     // 抽屉里的工具、历史专题与编辑步骤状态，镜像自引擎原生控件
     let lastControls = '';
     let controlsFrame = 0;
+    const historyButtons = () => [...document.querySelectorAll('#tlLayer button[data-l]')];
     function readControls() {
         const tools = {};
         for (const b of document.querySelectorAll('#rail .rail-btn[data-tool]'))
@@ -102,9 +112,12 @@
         tools.info = !byId('infoPanel')?.hidden;
         tools.layers = !byId('layerPanel')?.hidden;
         tools.globe = !byId('globeWrap')?.hidden;
-        const layers = [...document.querySelectorAll('#tlLayer [data-l]')].map(b => ({ key: b.dataset.l, label: b.textContent.trim(), on: b.classList.contains('on') }));
+        const deep = DeepMap.summary();
+        const layers = historyButtons().filter(b => !deep || deep.historyTopics.includes(b.dataset.l)).map((b, i) => ({
+            key: b.dataset.l, number: i + 1, label: b.textContent.trim(), title: b.title, on: b.classList.contains('on')
+        }));
         const htools = {};
-        for (const id of ['tlPowerBtn', 'tlWar', 'tlRiverBtn', 'tlPeople', 'tlRows', 'tlPrefix'])
+        for (const id of deep ? ['tlPowerBtn', 'tlWar', 'tlRiverBtn', 'tlPeople'] : ['tlPowerBtn', 'tlWar', 'tlRiverBtn', 'tlPeople', 'tlRows', 'tlPrefix'])
             htools[id] = !!byId(id)?.classList.contains('on');
         const strips = Studio.isOpen ? Object.fromEntries([...steps].map(k => [k, Studio.stepStatus(k)])) : {};
         const compo = app && app.aux ? { hum: app.aux.hum || 'country', humA: +app.aux.humA || 0 } : null;
@@ -113,7 +126,7 @@
             rolls = byId('progress').hidden && app.rollStates ? app.rollStates() : null;
         }
         catch (_) { }
-        return { tools, deep: DeepMap.summary(), history: { layers, tools: htools }, strips, compo, rolls, magic: app.magic || null, seasonOverlays: app.seasonOverlays() };
+        return { tools, spaces: DeepMap.spaces(), deep, history: { layers, tools: htools }, strips, compo, rolls, magic: app.magic || null, distribution: app.tradePanel?.() ? {topic:'trade', ...app.tradePanel(), caption:app.tradePanel().year+' 年'} : app.distributionPanel?.() ?? null, seasonOverlays: app.seasonOverlays() };
     }
     // 历史与地图里的右侧详情栏同一时间只开一块：新打开的那块留下，其余按各自的关闭键收起
     const dockSel = '.tl-power, .tl-city, .tl-feedall, .tl-focus';
@@ -157,16 +170,30 @@
             await window.RelLib?.load?.();
         }
         catch (_) { }
+        sendHomeInfo(!!window.Studio?.hasDrafts);
+    }
+    let lastDrafts = false;
+    function sendHomeInfo(drafts) {
+        lastDrafts = drafts;
         const text = id => (byId(id)?.textContent || '').trim();
         send('homeinfo', { info: {
-                drafts: !!window.Studio?.hasDrafts,
-                counts: { library: text('homeLibCount'), religions: text('homeRelCount'), species: text('homeSpeciesCount') },
+                drafts,
+                counts: { library: text('homeLibCount'), religions: text('homeRelCount'), species: text('homeSpeciesCount'), resources: text('homeResourceCount') },
             } });
     }
+    window.addEventListener('storage', event => {
+        if (event.key !== 'planet-creation-list-v1' && event.key !== null)
+            return;
+        if (event.storageArea !== window.localStorage)
+            return;
+        const drafts = !!window.Studio?.hasDrafts;
+        if (drafts !== lastDrafts)
+            sendHomeInfo(drafts);
+    });
     // 库页与对话框以整页方式在首页展开；全部收起时通知外壳
-    const sheetIds = ['libDesk', 'libPage', 'relPage', 'speciesPage', 'libModal', 'stModal'];
+    const sheetIds = ['libDesk', 'libPage', 'relPage', 'libModal', 'stModal'];
     let sheetOpen = false;
-    function sheetVisible() { return sheetIds.some(id => byId(id) && !byId(id).hidden); }
+    function sheetVisible() { return sheetIds.some(id => byId(id)?.hidden === false); }
     let nestedLibrary=false;
     function watchSheet() {
         const nested=!byId('wizard').hidden && !!window.LibDesk?.isOpen();
@@ -187,6 +214,8 @@
             await window.RelLib.show();
         else if (target === 'species')
             window.SpeciesLib.show();
+        else if (target === 'resources')
+            window.ResourceLib.show();
         else if (target === 'notes')
             byId('homeNotes').click();
         else if (target === 'drafts')
@@ -258,9 +287,13 @@
             DeepMap.action(key);
         }
         else if (target === 'hlayer')
-            document.querySelector('#tlLayer [data-l="' + key + '"]')?.click();
+            historyButtons().find(b => b.dataset.l === key)?.click();
         else if (target === 'htool' && ['tlPowerBtn', 'tlWar', 'tlRiverBtn', 'tlPeople', 'tlRows', 'tlPrefix'].includes(key))
             byId(key)?.click();
+        else if (target === 'basin-mode' && app.data && app.topic() === 'basin')
+            app.setGeoView('basinMode', key);
+        else if (target === 'distribution' && app.data && (app.topic() === 'species' || app.topic() === 'resources' || app.topic() === 'trade'))
+            app.setDistribution(key);
         else if (target === 'season-overlay' && app.data && app.tab === 'season')
             app.toggleSeasonOverlay(key);
         publishControls();
@@ -349,6 +382,7 @@
         bootObserver.disconnect();
         themeTimelineCharts();
         app.onDeepChange = publishControls;
+        app.onWorldCleared = clearCachedWorld;
         window.addEventListener('world-import-state', () => {
             publishProgress();
             if (!app.importStatus?.active) {
@@ -359,13 +393,18 @@
             }
         });
         const saveEarth = WorldStore.saveEarth;
-        WorldStore.saveEarth = async (record, archive) => { const saved = await saveEarth(record, archive); publishWorlds(); publishCurrentWorld(); return saved; };
+        WorldStore.saveEarth = async (...args) => { const saved = await saveEarth(...args); publishWorlds(); publishCurrentWorld(); return saved; };
         const save = WorldStore.save;
-        WorldStore.save = async (list) => {
-            await save(list);
+        WorldStore.save = async (...args) => {
+            await save(...args);
             publishWorlds();
             publishCurrentWorld();
         };
+        window.addEventListener('planet-world-deleted', (event) => {
+            const key = event?.detail?.key;
+            if (key) send('world-deleted', { key });
+            publishWorlds();
+        });
         const changes = new MutationObserver(records => {
             if (records.some(r => r.target.id === 'edStrip')) publishControls();
             publishProgress();
@@ -418,37 +457,44 @@
         publishMode();
         publishControls();
     }
-    const bootObserver = new MutationObserver(() => {
-        initialize();
+    function checkBoot() {
         const message = byId('toast')?.textContent || '';
         if (!initialized && message.startsWith('启动失败')) {
             bootObserver.disconnect();
             send('error', { message, context: 'boot' });
+            return;
         }
-    });
+        initialize();
+    }
+    const bootObserver = new MutationObserver(checkBoot);
     bootObserver.observe(byId('home'), { attributes: true, attributeFilter: ['hidden'] });
     bootObserver.observe(byId('toast'), { childList: true, subtree: true });
-    initialize();
+    // main.js 可能在本脚本加载前已经报告启动失败。
+    checkBoot();
+    const visibleToast = () => {
+        const el = byId('toast');
+        return el && !el.hidden ? (el.textContent || '').trim() : '';
+    };
     async function leaveEditor() {
         if (!Studio.isOpen)
             return;
-        if (!byId('stBusy').hidden || !byId('stModal').hidden)
+        const modalEl = byId('stModal');
+        const editor = Studio._S();
+        if (!byId('stBusy').hidden || !modalEl.hidden || editor.busy || editor.applying || editor.buildingHistory)
             throw new Error('请先完成当前编辑操作。');
-        await new Promise((resolve, reject) => {
-            const observer = new MutationObserver(() => {
-                if (!Studio.isOpen) {
-                    observer.disconnect();
-                    resolve();
-                }
-                else if (byId('stBusy').hidden) {
-                    observer.disconnect();
-                    reject(new Error(byId('toast').textContent || '草稿尚未保存，请重试。'));
-                }
-            });
-            observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-            observer.observe(byId('stBusy'), { attributes: true, attributeFilter: ['hidden'] });
-            Studio.exit();
-        });
+        // 弹窗只负责让外层打开遮罩。真正的退出结果由保存、确认和关闭完成后的 Promise 决定。
+        const prompt = open => send('editor-prompt', { open });
+        const prompts = new MutationObserver(() => prompt(!modalEl.hidden));
+        prompts.observe(modalEl, { attributes: true, attributeFilter: ['hidden'] });
+        try {
+            await Studio.exit();
+            if (Studio.isOpen)
+                throw new Error('已取消退出编辑。');
+        }
+        finally {
+            prompts.disconnect();
+            prompt(false);
+        }
     }
     function chooseTopic(key, season) {
         if (key === 'magic' && !app.data?.magic) key = 'terrain';
@@ -464,7 +510,15 @@
     function chooseStep(step) {
         if (!steps.has(step))
             throw new Error('找不到所选编辑工具。');
-        Studio.chooseStep(step);
+        // 窗口关闭时 magicOpen 尚未复位，等异步操作结束后再同步一次实际工具。
+        // 不让模态窗口占住指令队列，否则点在遮罩上的切换会在关闭后执行。
+        const changing = Studio.chooseStep(step);
+        if (changing) {
+            changing.then(publishMode, error => {
+                publishMode();
+                send('error', { message: error instanceof Error ? error.message : String(error) });
+            });
+        }
     }
     function search(query) {
         const field = byId('q');
@@ -475,17 +529,29 @@
     async function changeMode({ mode, topicKey, step, season, overview = false }) {
         if (!['map', 'history', 'edit'].includes(mode))
             throw new Error('未知工作区。');
+        if (mode === 'edit' && step && !Studio.isOpen)
+            throw new Error('编辑已经结束，请重新进入编辑。');
         if (!app.data && !(mode === 'edit' && Studio.isOpen))
             throw new Error('请先创建或打开一个世界。');
         if (!byId('progress').hidden)
             throw new Error('请等本次推演完成。');
         if (!byId('wizard').hidden)
             throw new Error('请先完成或关闭创建向导。');
+        if (mode === 'history' && !DeepMap.layer && app.data?.info?.hasHistory === false)
+            throw new Error('这个世界按当前编辑生成，尚未推演历史。');
         if (mode !== 'edit' && Studio.isOpen && !Studio._S().follow)
             throw new Error('请先生成这个草稿的世界，或返回总览保存草稿。');
         if (mode !== 'edit')
             await leaveEditor();
-        if (overview && DeepMap.layer) DeepMap.surface();
+        // 切回总览或进入编辑前无条件退出地底/海底（同步递增 token 中止异步加载防幽灵回弹），并关闭所有临时弹窗。
+        if (overview || mode === 'edit') {
+            DeepMap.surface();
+            window.ExportStudio?.close?.();
+            window.PoiUI?.closeAll?.();
+            window.City?.close?.();
+            const rollDlg = byId('rollDialog');
+            if (rollDlg) rollDlg.hidden = true;
+        }
         if (overview || mode !== 'map' || (topicKey && topicKey !== app.topic()))
             app.leaveGlobe?.();
         document.body.classList.toggle('atlas-overview', overview);
@@ -496,6 +562,8 @@
         if (mode === 'map' && topicKey)
             chooseTopic(topicKey, season);
         if (mode === 'history' && !Timeline.on) {
+            window.ExportStudio?.close?.();
+            window.City?.close?.();
             // History may still be computing when the user leaves its rail.
             void Timeline.open().catch(error => send('error', { message: error.message }));
         }
@@ -503,6 +571,9 @@
             if (!Studio.isOpen) {
                 const map = app.map;
                 map.stopMotion();
+                map.detail?.menu?.(false);
+                map.detail?.exit?.();
+                map.terrain3d?.stop?.();
                 const center = map.toGrid(map.vw / 2, map.vh / 2), scale = map.view.s;
                 const modal = byId('stModal');
                 const prompts = new MutationObserver(() => send('editor-prompt', { open: !modal.hidden }));
@@ -518,8 +589,11 @@
             }
             if (!Studio.isOpen)
                 throw new Error('未进入编辑器，请查看地图中的提示。');
-            if (step)
+            if (step) {
+                if (!byId('stModal').hidden || !byId('stBusy').hidden || Studio._S().busy)
+                    throw new Error('请先完成当前编辑操作。');
                 chooseStep(step);
+            }
         }
         publishMode();
     }
@@ -557,21 +631,28 @@
         if (!importDialog.open)
             importDialog.showModal();
     }
+    function editorPromptBlocks(action) {
+        if (['theme', 'list', 'homeinfo', 'editor-layout', 'ui', 'abort-generation'].includes(action))
+            return false;
+        const modal = byId('stModal');
+        return modal && !modal.hidden && !modal.querySelector('[data-start="cancel"]');
+    }
     function closeSheets() {
         if (!sheetVisible())
             return;
+        // 草稿列表属于首页。编辑对话框必须由自己的确认或取消处理器收尾。
+        const modal = byId('stModal');
+        if (modal && !modal.hidden) {
+            const cancel = modal.querySelector('[data-start="cancel"]');
+            if (!cancel) return;
+            cancel.click();
+        }
         try {
             window.LibNav?.(null);
         }
         catch (_) { }
         if(window.LibDesk?.isOpen()) window.LibDesk.close();
-        const stModal = byId('stModal');
-        if (stModal && !stModal.hidden) {
-            const cancelBtn = stModal.querySelector('[data-r="0"], [data-close], .x');
-            if (cancelBtn) cancelBtn.click();
-            stModal.hidden = true;
-        }
-        for (const id of ['libPage', 'relPage', 'speciesPage', 'libModal'])
+        for (const id of ['libPage', 'relPage', 'libModal'])
             if (byId(id))
                 byId(id).hidden = true;
         sheetOpen = false;
@@ -582,12 +663,12 @@
             closeSheets();
             return;
         }
-        if (['open', 'create', 'import', 'mode', 'overview', 'topic', 'step', 'dismiss'].includes(action))
+        if (['open', 'resimulate', 'create', 'import', 'mode', 'overview', 'topic', 'step', 'dismiss'].includes(action))
             closeSheets();
-        if (parent.__modExpired && ['open','create','retry','roll'].includes(action)) throw Error('模组会话失效，请备份后返回原版重新启动');
+        if (parent.__modExpired && ['open','resimulate','create','retry','roll'].includes(action)) throw Error('模组会话失效，请备份后返回原版重新启动');
         if (app.importReadOnly && (action === 'roll' || (action === 'mode' && command.mode === 'edit')))
             throw Error('当前地图只读，请重新打开存档后再编辑或重摇');
-        if (app.importStatus?.active && ['open','create','import','record','sheet','retry'].includes(action)) throw Error('请先等待世界导入完成');
+        if (app.importStatus?.active && ['open','resimulate','create','import','record','sheet','retry'].includes(action)) throw Error('请先等待世界导入完成');
         if (action === 'list') {
             publishWorlds();
             return;
@@ -597,6 +678,10 @@
             return;
         }
         if (action === 'key-action') {
+            if (document.querySelector('dialog[open]') || document.body.classList.contains('city-open') ||
+                Studio.isOpen || Timeline.on || app.map?.terrain3d?.active || app.map?.detail?.active ||
+                !byId('globeWrap').hidden || !byId('wizard').hidden || sheetVisible())
+                return;
             if (app.tool === 'inscribe' && window.Inscribe && window.Inscribe.handleShortcut(command.op))
                 return;
             if (window.Evidence && window.Evidence.isOpen && window.Evidence.handleShortcut && window.Evidence.handleShortcut(command.op))
@@ -685,12 +770,34 @@
             press(command.target, command.key);
             return;
         }
+        if (action === 'abort-generation') {
+            app.abortGeneration?.(command.message, { silent: !!command.silent });
+            clearCachedWorld();
+            publishProgress();
+            publishMode();
+            return;
+        }
         if (action === 'retry') {
             const retry = document.querySelector('#generationErrorActions:not([hidden]) button.primary');
-            if (!retry || byId('progress').hidden)
-                throw new Error('当前没有待重试的推演。');
-            retry.click();
-            return;
+            if (retry && !byId('progress').hidden) {
+                retry.click();
+                return;
+            }
+            // 看门狗触发或假死后引擎无失败按钮：先强杀重启推演线程，若有源指令则直接重演，避免死循环。
+            app.abortGeneration?.('正在重启推演线程', { silent: true });
+            clearCachedWorld();
+            const fb = command.fallback;
+            if (fb?.action === 'open' && fb.key && app.openWorldKey(fb.key)) {
+                publishMode();
+                return;
+            }
+            if (fb?.action === 'resimulate' && fb.key && app.resimulateWorldKey(fb.key)) {
+                publishMode();
+                return;
+            }
+            publishProgress();
+            publishMode();
+            throw new Error('当前没有待重试的推演，请重新选择世界。');
         }
         if (action === 'cancel') {
             if(window.LibDesk?.isOpen()) return window.LibDesk.close();
@@ -698,16 +805,23 @@
                 importDialog.close('cancel');
             else if (!byId('wizard').hidden)
                 byId('wizClose').click();
+            else if (!Studio.isOpen && byId('progress').hidden)
+                send('cancel', { action: 'create' });
             return;
         }
         if (action === 'dismiss') {
-            // 外层放弃这次没跑完的推演（推演失败后从首页回到总览）：收起失败卡与进度卡，首页恢复可用。
-            // 推演若仍在跑，它下一次报进度时会重新占住进度卡。
+            // 外层放弃这次没跑完的推演（推演失败或超时后从首页回到总览）：收起失败卡与进度卡，必要时强杀卡死线程。
             const actions = byId('generationErrorActions');
+            const stalledActive = !byId('progress').hidden && (!actions || actions.hidden);
+            if (stalledActive && typeof app.abortGeneration === 'function')
+                app.abortGeneration('已中止当前推演', { silent: true });
             if (actions)
                 actions.hidden = true;
             byId('progress').hidden = true;
             byId('home').hidden = false;
+            clearCachedWorld();
+            publishProgress();
+            publishMode();
             return;
         }
         if (action === 'overview')
@@ -731,8 +845,8 @@
             const query = typeof command.query === 'string' ? command.query : '';
             if (DeepMap.layer) {
                 const results = DeepMap.search(query);
-                if (action === 'search') send('results', { query, results });
-                else if (results.some(r => r.index === command.index)) DeepMap.action('city:' + command.index);
+                if (action === 'search') send('results', { query, results: results.map(({name,kind}, index) => ({index,name,kind})) });
+                else if (Number.isInteger(command.index) && results[command.index]) DeepMap.locateResult(results[command.index]);
                 return;
             }
             const rows = search(query);
@@ -752,7 +866,7 @@
                 byId(id).click();
             return;
         }
-        if (!['open', 'create', 'import', 'suspend'].includes(action))
+        if (!['open', 'resimulate', 'create', 'import', 'suspend'].includes(action))
             throw new Error('未知工作台操作：' + action);
         if (!byId('progress').hidden && action !== 'suspend')
             throw new Error('请先完成当前推演。');
@@ -762,7 +876,11 @@
             Timeline.close(true);
         if (action === 'open') {
             if (!app.openWorldKey(command.key))
-                throw new Error(byId('toast').textContent || '无法打开所选世界。');
+                throw new Error(visibleToast() || '无法打开所选世界。');
+        }
+        else if (action === 'resimulate') {
+            if (!app.resimulateWorldKey(command.key))
+                throw new Error(visibleToast() || '无法按当前规则重新推演所选世界。');
         }
         else if (action === 'create') {
             await window.NativeMods?.ready;
@@ -780,8 +898,17 @@
         const command = event.data;
         if (event.origin !== location.origin || event.source !== parent || command?.channel !== channel || command.type !== 'command')
             return;
-        if (!initialized)
+        if (!initialized) {
+            if (command.requestId)
+                send('error', { requestId: command.requestId, message: '引擎正在初始化，请稍候重试。' });
             return;
+        }
+        // 在排队前拒绝遮罩期间的操作，否则等待确认的命令完成后还会再跳一次。
+        if (editorPromptBlocks(command.action)) {
+            if (command.requestId !== undefined)
+                send('error', { action: command.action, requestId: command.requestId, message: '请先完成或取消当前编辑。' });
+            return;
+        }
         commandQueue = commandQueue.then(async () => {
             await handle(command);
             if (command.requestId !== undefined)
@@ -793,17 +920,36 @@
         });
     });
     window.addEventListener('keydown', event => {
-        if (event.isComposing || event.repeat)
+        if (event.isComposing || event.keyCode === 229 || event.repeat)
             return;
         if (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey)) {
+            if (document.querySelector('dialog[open]') || !byId('wizard').hidden || sheetVisible())
+                return;
             event.preventDefault();
             send('shortcut', { key: 'search' });
         }
         else if (event.key === 'Escape') {
+            if (event.defaultPrevented || document.querySelector('dialog[open]'))
+                return;
+            const closeDrafts = byId('stModal')?.querySelector('[data-start="cancel"]');
+            if (closeDrafts && !byId('stModal').hidden) {
+                event.preventDefault();
+                closeDrafts.click();
+                return;
+            }
             const wizard = byId('wizard');
             const top = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
-            if (!event.defaultPrevented && !wizard.hidden && wizard.contains(top))
+            if (!wizard.hidden && wizard.contains(top)) {
                 byId('wizClose').click();
+                event.preventDefault();
+                return;
+            }
+            const rollDlg = byId('rollDialog');
+            if (rollDlg && !rollDlg.hidden) {
+                rollDlg.hidden = true;
+                event.preventDefault();
+                return;
+            }
             send('shortcut', { key: 'escape' });
         }
     });

@@ -158,7 +158,7 @@ const chrome =
                         id: 'sample.month',
                         name: 'Month',
                         version: '1.0.0',
-                        gameVersions: ['1.7.*'],
+                        gameVersions: ['1.8.0'],
                         replace: [rule]
                     })),
                     ['override/' + date]: strToU8(second)
@@ -171,7 +171,7 @@ const chrome =
                             id: 'sample',
                             version: '1.0.0',
                             name: 'Demo',
-                            gameVersions: ['1.7.*'],
+                            gameVersions: ['1.8.0'],
                             add: ['run.js', 'data.txt'],
                             entries,
                             replace: [{ target: css, baseSha256: catalog.files[css].sha256 }, rule]
@@ -190,7 +190,7 @@ const chrome =
                 if (await evaluate(`document.querySelector('#engine').contentWindow.performance.getEntriesByType('resource')
                     .some(item=>item.name.includes('mod-compat-worker.js'))`)) throw Error('eager compatibility worker');
                 for (const pack of [firstPack, other]) await evaluate(
-                    `(async()=>{const f=document.querySelector('#engine').contentWindow;window.confirm=f.confirm=()=>true;const file=document.querySelector('#modCenter [type=file]');const data=new DataTransfer();data.items.add(new File([new Uint8Array([${pack}])],'test.zip',{type:'application/zip'}));file.files=data.files;await file.onchange();const action=[...document.querySelectorAll('#modCenter article button')].find(b=>b.innerText==='启用');if(!action)throw Error(document.querySelector('#modCenter footer').textContent);action.click();})()`
+                    `(async()=>{const f=document.querySelector('#engine').contentWindow;window.confirm=f.confirm=()=>true;const file=document.querySelector('#modCenter [type=file]');const data=new DataTransfer();data.items.add(new File([new Uint8Array([${pack}])],'test.zip',{type:'application/zip'}));file.files=data.files;await file.onchange();const action=[...document.querySelectorAll('#modCenter article button')].find(b=>b.innerText==='加入'||b.innerText==='启用');if(!action)throw Error(document.querySelector('#modCenter footer').textContent);action.click();})()`
                 );
                 console.log('ui', await evaluate("document.querySelector('#mcStatus').innerText"));
                 await click('#mcStart');
@@ -324,7 +324,7 @@ const chrome =
                 await click('#mcStart');
                 await until("document.querySelector('.mod-launch-review[open]')");
                 await click('.mod-launch-review button:last-child');
-                await until('document.title==="模组启动中止" && !window.__modBoot?.ready && !!document.querySelector("a[target=_top][href]")');
+                await until('document.title==="模组启动中止" && !window.__modBoot?.ready && document.querySelector("details")?.textContent.includes("mods/sample/run.js") && !!document.querySelector("a[target=_top][href]")');
                 await wait(300);
                 if (await evaluate('!!window.smoked || !!document.querySelector("#engine")')) throw Error('failed script let game start');
                 const expected = errors.findIndex((e) => e.includes('test-entry-failure'));
@@ -341,7 +341,14 @@ const chrome =
             } finally {
                 if (errors.length || logs.length) process.exitCode = 1;
                 console.log(errors.slice(0, 4), logs.slice(0, 4));
-                ws.close();
+                // Edge may relaunch under another PID on Windows. Close the test browser
+                // through CDP so its profile is unlocked before removing the directory.
+                if (ws.readyState === WebSocket.OPEN) {
+                    const closed = new Promise(resolve => (ws.onclose = resolve));
+                    ws.send(JSON.stringify({ id: ++id, method: 'Browser.close' }));
+                    await Promise.race([closed, wait(2000)]);
+                    ws.close();
+                }
             }
         } finally {
             proc.kill();

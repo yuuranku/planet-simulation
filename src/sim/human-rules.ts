@@ -1,10 +1,57 @@
 /* Human definitions shared by the library editors and simulation worker. */
+interface PlanetSpeciesFaith {
+    id: string;
+    weight: number;
+}
+interface PlanetSpeciesCulture {
+    id: string;
+    label: string;
+    weight: number;
+    mode: 'settled' | 'guest' | 'solitary' | 'nomad';
+    settlement: number;
+    founding: number;
+    exclusive: boolean;
+    faiths: PlanetSpeciesFaith[];
+}
+interface PlanetSpecies {
+    id: string;
+    label: string;
+    description?: string;
+    color: number[];
+    intelligent: boolean;
+    magical: boolean;
+    /** 智慧种族的施法天赋。与物种是否依赖魔法才能存在独立。 */
+    magicAffinity?: number;
+    kingdom: 'animal' | 'fungus' | 'other';
+    taxon: string;
+    /** 只用于非智慧动物，未指定时可在多个适生地独立出现。 */
+    origin?: 'single' | 'multiple';
+    spaces: string[];
+    habitats: string[];
+    resourceEnabled: boolean;
+    uses: string[];
+    cultures: PlanetSpeciesCulture[];
+    temperature: number[];
+    environment?: ResourcePreference[];
+    mountainMobility: number;
+    foodNeed: number;
+    traits: { id: string; strength: number }[];
+    life: {
+        maturity: number;
+        oldAge: number;
+        maximum: number;
+        infantMortality: number;
+        adultMortality: number;
+        oldAgeMortality: number;
+    };
+}
 (function (G: any) {
     'use strict';
-    const VERSION = 'anchors-1.4.3-three-systems';
+    const VERSION = 'anchors-1.5.0-species';
+    const DEFAULT_MAGIC_AFFINITY = 50;
     // Lower costs are beneficial; autonomy trades central reach for less friction.
     const COST_EFFECTS = new Set(['laborCost', 'foodNeed', 'dryFoodNeed', 'migrationCost', 'wetMigration', 'deathRate', 'tradeLoss', 'constructionCost']);
-    function traitValence(effects: any) {
+    function traitValence(effects: Record<string, number>) {
         let positive = false, negative = false;
         for (const [key, value] of Object.entries(effects)) {
             if (!value)
@@ -14,7 +61,7 @@
                 negative = true;
                 continue;
             }
-            const benefit: any = COST_EFFECTS.has(key) ? -value : value;
+            const benefit = COST_EFFECTS.has(key) || key.endsWith('Need') ? -value : value;
             if (benefit > 0)
                 positive = true;
             else
@@ -22,7 +69,7 @@
         }
         return positive && negative ? 'mixed' : negative ? 'negative' : 'positive';
     }
-    const TRAIT_ENTRIES = [
+    const TRAIT_ENTRIES: [string, string, string, string, string, Record<string, number>, string[]?][] = [
         ['river_trade', '河运传统', 'culture', '生计与交通', '沿河出行速度提高25%。', { riverTravel: .25 }],
         ['mountain_routes', '山路传统', 'culture', '生计与交通', '山地通行能力提高50%。', { mountainTravel: .5 }],
         ['local_autonomy', '地方自治', 'culture', '制度与认同', '异文化治理摩擦降低，中央直接触达降低12.5%。', { autonomy: .5 }, ['legalist']],
@@ -95,6 +142,24 @@
         ['frail', '脆弱体质', 'species', '生理天赋', '基础死亡率提高20%，攻击和防御能力降低5%。', { deathRate: .2, combat: -.05 }, ['hardy']],
         ['slow_breeding', '繁育困难', 'species', '生理天赋', '出生率降低20%。', { birthRate: -.2 }, ['fecund']],
         ['ravenous', '高耗代谢', 'species', '生理天赋', '人均食物需求提高20%。', { foodNeed: .2 }, ['frugal']],
+        ['water_saving', '储水体质', 'species', '资源需求', '体内可储水，人均用水需求降低 20%。', { waterNeed: -0.2 }, ['water_thirst']],
+        ['water_thirst', '喜湿体质', 'species', '资源需求', '身体需要经常补水，人均用水需求提高 30%。', { waterNeed: 0.3 }, ['water_saving']],
+        ['natural_coat', '皮毛御寒', 'species', '资源需求', '自带保温毛皮或树皮，衣着需求降低 25%。', { clothingNeed: -0.25 }, ['tailored_clothes']],
+        ['tailored_clothes', '特制服装', 'species', '资源需求', '特殊体形需要额外衣料，衣着需求提高 20%。', { clothingNeed: 0.2 }, ['natural_coat']],
+        ['light_shelter', '简居', 'species', '资源需求', '居所用料少，营建需求降低 20%。', { housingNeed: -0.2 }, ['sturdy_halls']],
+        ['sturdy_halls', '厚墙深室', 'species', '资源需求', '居所多用厚重建材，营建需求提高 25%。', { housingNeed: 0.25 }, ['light_shelter']],
+        ['heat_saving', '耐寒少暖', 'species', '资源需求', '对取暖依赖较低，燃料需求降低 20%。', { fuelNeed: -0.2 }, ['constant_warmth']],
+        ['constant_warmth', '常年供暖', 'species', '资源需求', '居所需要额外供暖，燃料需求提高 25%。', { fuelNeed: 0.25 }, ['heat_saving']],
+        ['handcraft', '徒手作业', 'species', '资源需求', '善用自身肢体劳作，生产工具需求降低 20%。', { toolsNeed: -0.2 }, ['tool_intensive']],
+        ['tool_intensive', '精工器械', 'species', '资源需求', '依赖专门器械和配件，生产工具需求提高 25%。', { toolsNeed: 0.25 }, ['handcraft']],
+        ['self_carrier', '自行负重', 'species', '资源需求', '能自行运送货物，运输物资需求降低 25%。', { transportNeed: -0.25 }, ['bulky_cargo']],
+        ['bulky_cargo', '重载运输', 'species', '资源需求', '日常搬运依赖更多车船，运输物资需求提高 20%。', { transportNeed: 0.2 }, ['self_carrier']],
+        ['natural_armor', '天然甲胄', 'species', '资源需求', '鳞甲或硬壳可护身，军备需求降低 20%。', { militaryNeed: -0.2 }, ['heavy_arms']],
+        ['heavy_arms', '重型武备', 'species', '资源需求', '兵器与护具耗材多，军备需求提高 25%。', { militaryNeed: 0.25 }, ['natural_armor']],
+        ['healing_tissue', '伤口自愈', 'species', '资源需求', '伤病消耗药材较少，医药需求降低 20%。', { healthNeed: -0.2 }, ['medical_care']],
+        ['medical_care', '常需调养', 'species', '资源需求', '日常需要药材养护，医药需求提高 25%。', { healthNeed: 0.25 }, ['healing_tissue']],
+        ['simple_taste', '崇尚质朴', 'species', '资源需求', '很少使用贵重饰物，奢侈品需求降低 25%。', { luxuryNeed: -0.25 }, ['treasure_hoard']],
+        ['treasure_hoard', '珍宝收藏', 'species', '资源需求', '偏好金银与珍玩，奢侈品需求提高 40%。', { luxuryNeed: 0.4 }, ['simple_taste']],
         ['clumsy', '肢体笨拙', 'species', '战斗与行动', '单位生产劳动成本提高15%，陆地出行速度降低10%。', { laborCost: .15, travelSpeed: -.1 }, ['dexterous', 'swift']]
     ];
     const TRAITS = TRAIT_ENTRIES.map(([id, label, scope, group, description, effects, conflicts = []]) => Object.freeze({ id, label, scope, group, description, valence: traitValence(effects), effects: Object.freeze(effects), conflicts: Object.freeze(conflicts) }));
@@ -166,7 +231,7 @@
         if (o && o[key])
             s += o[key];
     } return s; }
-    const TRAIT_BY_ID: any = new Map(TRAITS.map(t => [t.id, t]));
+    const TRAIT_BY_ID = new Map(TRAITS.map(t => [t.id, t]));
     const EFFECT_KEYS = Object.freeze([...new Set(TRAITS.flatMap(t => Object.keys(t.effects)).concat(DOCTRINES.flatMap(d => d.options.flatMap(o => Object.keys(o.effects)))))]);
     const ZERO = Object.freeze(Object.fromEntries(EFFECT_KEYS.map(k => [k, 0]))), effectCache = new WeakMap();
     function effects(def: any) {
@@ -180,7 +245,7 @@
             const t = TRAIT_BY_ID.get(v.id);
             if (!t)
                 throw Error('未知词条：' + v.id);
-            for (const [k, n] of Object.entries(t.effects) as [string, any][])
+            for (const [k, n] of Object.entries(t.effects))
                 result[k] += n * v.strength;
         }
         if (def.doctrines)
@@ -200,19 +265,38 @@
             result[k] += e[k];
     } return result; }
     // Hot path (called per population group every tick): same result as Math.max(min, Math.min(max, 1 + value)), NaN included.
-    function multiplier(value: any, min: any, max: any) { if (min === undefined)
-        min = .1; if (max === undefined)
-        max = 3; const v = 1 + value; return v > max ? max : v < min ? min : v; }
-    const SPECIES: any = [
+    function multiplier(value: number, min = .1, max = 3) {
+        const v = 1 + value;
+        return v > max ? max : v < min ? min : v;
+    }
+    // 人均基准。在粮食账中还会按地区气候、文化和信仰调节食量。
+    function needFactor(s: Pick<PlanetSpecies, 'foodNeed' | 'traits'>, need: ResourceNeed): number {
+        const base = need === 'food' ? s.foodNeed : 1;
+        return base * multiplier(effects(s)[need + 'Need']);
+    }
+    const people = [
         { id: 'human', label: '人类', description: '体格与食量均衡的种族，天赋由你选择；可形成不同文化与信仰。', color: [165, 119, 65], temperature: [-5, 32], mountainMobility: 1, foodNeed: 1, traits: [] },
-        { id: 'elf', label: '精灵', description: '体态轻盈、长耳而感官敏锐的种族。食量较小，行动迅捷，精细劳作成本较低，繁衍较慢。', color: [96, 160, 132], temperature: [-2, 30], mountainMobility: 1, foodNeed: .85, traits: [{ id: 'long_lived', strength: 1 }, { id: 'keen_senses', strength: 1 }, { id: 'dexterous', strength: 1 }, { id: 'swift', strength: 1 }, { id: 'slow_breeding', strength: 1 }] },
-        { id: 'orc', label: '兽人', description: '身躯强健、肌肉发达的种族。力量有利于战斗、耕作和筑防，也需要更多食物。', color: [131, 145, 82], temperature: [-8, 36], mountainMobility: 1.1, foodNeed: 1.25, traits: [{ id: 'vigorous', strength: 1 }, { id: 'strong_arms', strength: 1 }, { id: 'hardy', strength: 1 }] },
-        { id: 'dwarf', label: '矮人', description: '身形矮壮、双手灵巧的种族。耐寒，擅长山地行走和高地谋生；食量较大，繁衍较慢。', color: [169, 119, 87], temperature: [-15, 28], mountainMobility: 1.35, foodNeed: 1.1, traits: [{ id: 'mountain_adapted', strength: 1 }, { id: 'dexterous', strength: 1 }, { id: 'high_altitude', strength: 1 }, { id: 'slow_breeding', strength: 1 }] },
-        { id: 'goblin', label: '地精', description: '身形小巧、食量较低的种族。繁衍旺盛，有夜行攻击天赋；体质脆弱，粮食劳动产出偏低。', color: [133, 156, 92], temperature: [0, 36], mountainMobility: 1, foodNeed: .65, traits: [{ id: 'fecund', strength: 1 }, { id: 'frugal', strength: 1 }, { id: 'nocturnal', strength: 1 }, { id: 'frail', strength: 1 }] }
+        { id: 'elf', label: '精灵', description: '体态轻盈、长耳而感官敏锐的种族。食量较小，行动迅捷，精细劳作成本较低，繁衍较慢。', color: [96, 160, 132], temperature: [-2, 30], mountainMobility: 1, foodNeed: .85, traits: [{ id: 'long_lived', strength: 1 }, { id: 'keen_senses', strength: 1 }, { id: 'light_shelter', strength: 1 }, { id: 'water_saving', strength: 1 }, { id: 'dexterous', strength: 1 }, { id: 'swift', strength: 1 }, { id: 'slow_breeding', strength: 1 }] },
+        { id: 'orc', label: '兽人', description: '身躯强健、肌肉发达的种族。力量有利于战斗、耕作和筑防，也需要更多食物。', color: [131, 145, 82], temperature: [-8, 36], mountainMobility: 1.1, foodNeed: 1.25, traits: [{ id: 'vigorous', strength: 1 }, { id: 'strong_arms', strength: 1 }, { id: 'heavy_arms', strength: 1 }, { id: 'tailored_clothes', strength: 1 }, { id: 'hardy', strength: 1 }] },
+        { id: 'dwarf', label: '矮人', description: '身形矮壮、双手灵巧的种族。耐寒，擅长山地行走和高地谋生；食量较大，繁衍较慢。', color: [121, 83, 50], temperature: [-15, 28], mountainMobility: 1.35, foodNeed: 1.1, traits: [{ id: 'mountain_adapted', strength: 1 }, { id: 'dexterous', strength: 1 }, { id: 'heat_saving', strength: 1 }, { id: 'tool_intensive', strength: 1 }, { id: 'sturdy_halls', strength: 1 }, { id: 'high_altitude', strength: 1 }, { id: 'slow_breeding', strength: 1 }] },
+        { id: 'goblin', label: '地精', description: '身形小巧、食量较低的种族。繁衍旺盛，有夜行攻击天赋；体质脆弱，粮食劳动产出偏低。', color: [123, 167, 49], temperature: [0, 36], mountainMobility: 1, foodNeed: .65, traits: [{ id: 'fecund', strength: 1 }, { id: 'frugal', strength: 1 }, { id: 'light_shelter', strength: 1 }, { id: 'medical_care', strength: 1 }, { id: 'nocturnal', strength: 1 }, { id: 'frail', strength: 1 }] }
     ];
     // Ages use biological Earth years (365.25 days of 24 h); Life converts world years explicitly.
     const LIFE_DEFAULTS = Object.freeze({ maturity: 18, oldAge: 60, maximum: 110, infantMortality: .035, adultMortality: .004, oldAgeMortality: .035 });
-    const LIFE_PRESETS: any = {
+    const HUMAN_LIFE_REF = 0.6 * LIFE_DEFAULTS.oldAge + 0.25 * LIFE_DEFAULTS.maximum + 0.15 * LIFE_DEFAULTS.maturity;
+    // 以人类寿命（1.0×）为基准计算物种王朝周期倍率；支持所有预设及玩家自定义物种的寿命参数，并随星球公转年长度折算。
+    function dynastyScale(life?: Partial<PlanetSpecies['life']> | null, biologicalYear = 1): number {
+        const L = life || LIFE_DEFAULTS;
+        const m = Number.isFinite(L.maturity) && (L.maturity as number) > 0 ? (L.maturity as number) : LIFE_DEFAULTS.maturity;
+        const o = Number.isFinite(L.oldAge) && (L.oldAge as number) > 0 ? (L.oldAge as number) : LIFE_DEFAULTS.oldAge;
+        const x = Number.isFinite(L.maximum) && (L.maximum as number) > 0 ? (L.maximum as number) : LIFE_DEFAULTS.maximum;
+        const eff = 0.6 * o + 0.25 * x + 0.15 * m;
+        const rawBio = Number.isFinite(biologicalYear) && biologicalYear > 0 ? biologicalYear : 1;
+        const bio = Math.min(3.0, Math.max(0.35, rawBio));
+        const ratio = (eff / HUMAN_LIFE_REF) / bio;
+        return Math.min(8.5, Math.max(0.30, Math.pow(Math.max(0.05, ratio), 0.93)));
+    }
+    const LIFE_PRESETS: Record<string, PlanetSpecies['life']> = {
         human: LIFE_DEFAULTS,
         elf: { maturity: 40, oldAge: 220, maximum: 420, infantMortality: .012, adultMortality: .0012, oldAgeMortality: .009 },
         orc: { maturity: 15, oldAge: 48, maximum: 85, infantMortality: .03, adultMortality: .005, oldAgeMortality: .045 },
@@ -220,17 +304,85 @@
         goblin: { maturity: 12, oldAge: 38, maximum: 70, infantMortality: .045, adultMortality: .007, oldAgeMortality: .06 }
     };
     const SPACES={surface:'地表',cave:'地下',seabed:'海底'};
-    function spaces(s: any) {
+    function spaces(s: { id: string; spaces?: string[] }) {
         if(s.spaces!==undefined)return s.spaces;
         if(s.id==='human')return ['surface','cave','seabed'];
         if(s.id==='dwarf'||s.id==='goblin')return ['surface','cave'];
         return ['surface'];
     }
-    for (const species of SPECIES) {
-        species.spaces=spaces(species);
-        species.life = { ...LIFE_PRESETS[species.id] };
+    const HABITATS: Record<string, string> = {
+        mountain: '山地', valley: '河谷', coast: '浅海', salt: '盐湖',
+        forest: '森林', plain: '草原', cave: '洞穴', seabed: '海底'
+    };
+    const SPECIES_USES: Record<string, string> = {
+        gather: '野外采集',
+        hunt: '狩猎', herd: '畜牧繁育', fish: '水域捕捞'
+    };
+    const SPECIES: PlanetSpecies[] = people.map(p => ({
+        ...p, life: { ...LIFE_PRESETS[p.id] }, spaces: spaces(p), intelligent: true, magical: false,
+        kingdom: 'animal', taxon: '人形类', habitats: [], resourceEnabled: false, uses: [], cultures: []
+    }));
+    SPECIES.push({
+        ...SPECIES[0], id: 'dragon', label: '龙', taxon: '龙类', spaces: ['surface','cave'],
+        description: '大多独守巢穴，部分旅居异国，少数会聚居并建立龙庭。', color: [174, 74, 52],
+        foodNeed: 1.8, mountainMobility: 1.6, temperature: [-15, 42],
+        life: { maturity: 60, oldAge: 500, maximum: 950, infantMortality: .01, adultMortality: .0008, oldAgeMortality: .006 },
+        traits: [{ id: 'strong_arms', strength: 1 }, { id: 'slow_breeding', strength: 1 }, { id: 'natural_armor', strength: 1 }, { id: 'self_carrier', strength: 1 }, { id: 'treasure_hoard', strength: 1 }],
+        cultures: [
+            { id: '*', label: '守巢', weight: 70, mode: 'solitary', settlement: 0, founding: 0, exclusive: false, faiths: [] },
+            { id: '*', label: '旅居', weight: 25, mode: 'guest', settlement: 65, founding: 0, exclusive: false, faiths: [] },
+            { id: '*', label: '龙庭', weight: 5, mode: 'settled', settlement: 90, founding: 80, exclusive: false, faiths: [] }
+        ]
+    }, {
+        ...SPECIES[0], id: 'treant', label: '树人', kingdom: 'other', taxon: '乔木', spaces: ['surface'],
+        description: '在林地定居的智慧植物，寿命长，成长缓慢。', color: [71, 117, 77],
+        temperature: [-2, 32], foodNeed: .65, mountainMobility: .7,
+        life: { maturity: 80, oldAge: 600, maximum: 1200, infantMortality: .02, adultMortality: .0006, oldAgeMortality: .004 },
+        traits: [{ id: 'regenerative', strength: 1 }, { id: 'slow_breeding', strength: 1 }, { id: 'natural_coat', strength: 1 }, { id: 'water_thirst', strength: 1 }, { id: 'healing_tissue', strength: 1 }], cultures: []
+    });
+    // 每个预设只列限制该物种的因子。具体生产方式的选址由资源来源另行约束。
+    function band(factor: string, min: number, idealMin: number, idealMax: number, max: number): ResourcePreference {
+        return { factor, min, idealMin, idealMax, max };
     }
-    function strength(def: any, id: any) { const t = def && def.traits && def.traits.find((t: any) => t.id === id); return t ? t.strength : 0; }
+    const niches: Record<string, ResourcePreference[]> = {
+        boar: [band('forest', 4, 35, 100, 100)],
+        hare: [band('pasture', 3, 38, 100, 100)],
+        horse: [band('openness', 12, 56, 100, 100), band('moisture', 0, 0, 35, 90)],
+        cattle: [band('pasture', 8, 55, 100, 100), band('winterForage', 0, 22, 100, 100)],
+        sheep: [band('winterForage', 0, 12, 100, 100)],
+        pig: [band('forest', 3, 45, 100, 100)],
+        riverfish: [band('inlandWater', 0, 100, 100, 100)],
+        pearl: [band('iceMonths', 0, 0, 0, 3)],
+    };
+    function natural(id: string, label: string, kingdom: PlanetSpecies['kingdom'], taxon: string,
+                     habitats: string[], uses: string[], temperature: number[], color: [number, number, number],
+                     origin?: PlanetSpecies['origin'], magical = false) {
+        const spaces = new Set(habitats.map(h => h === 'cave' || h === 'seabed' ? h : 'surface'));
+        SPECIES.push({
+            id, label, kingdom, taxon, temperature, spaces: [...spaces], habitats, resourceEnabled: true, uses,
+            ...(origin && { origin }),
+            ...(niches[id] && { environment: niches[id] }),
+            color,
+            intelligent: false, magical, cultures: [], mountainMobility: 1, foodNeed: 1, life: { ...LIFE_DEFAULTS }, traits: []
+        });
+    }
+    natural('horse', '马', 'animal', '马科', ['plain','valley'], ['herd'], [-12, 31], [111, 68, 72]);
+    natural('goat', '山羊', 'animal', '牛科', ['mountain','valley','forest','plain'], ['herd'], [-10, 35], [129, 127, 111]);
+    natural('sheep', '绵羊', 'animal', '牛科', ['plain','mountain','valley'], ['herd'], [-12, 29], [187, 171, 147]);
+    natural('cattle', '牛', 'animal', '牛科', ['valley','plain'], ['herd'], [-6, 32], [173, 104, 79]);
+    natural('pig', '猪', 'animal', '猪科', ['forest','valley'], ['herd'], [0, 32], [207, 125, 128]);
+    natural('windhoof', '风蹄兽', 'animal', '奇兽', ['plain'], ['herd'], [-15, 35], [118, 101, 172], 'single', true);
+    natural('deer', '鹿', 'animal', '鹿科', ['forest','plain','mountain'], ['hunt'], [-17, 34], [214, 133, 75]);
+    natural('boar', '野猪', 'animal', '猪科', ['forest','mountain'], ['hunt'], [-6, 34], [118, 78, 62]);
+    natural('hare', '野兔', 'animal', '兔科', ['plain','mountain'], ['hunt'], [-15, 32], [178, 148, 101]);
+    natural('bee', '蜜蜂', 'animal', '昆虫', ['forest','valley','plain'], ['gather'], [5, 36], [217, 139, 31]);
+    natural('riverfish', '淡水鱼', 'animal', '鱼类', ['valley'], ['fish'], [0, 35], [48, 132, 165]);
+    natural('seafish', '海鱼', 'animal', '鱼类', ['coast','seabed'], ['fish'], [-2, 32], [52, 89, 148]);
+    natural('pearl', '珍珠贝', 'animal', '贝类', ['coast','seabed'], ['fish'], [12, 31], [161, 148, 191]);
+    natural('mushroom', '食用菌', 'fungus', '蕈菌', ['forest','cave'], ['gather'], [0, 30], [149, 85, 119]);
+    function strength(def: { traits?: readonly { id: string; strength: number }[] } | undefined, id: string) {
+        return def?.traits?.find(t => t.id === id)?.strength ?? 0;
+    }
     const RESERVED_IDS = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype']);
     const CATEGORIES = ['agrarian', 'pastoral', 'maritime', 'highland', 'tribal', 'new-world'];
     const RELIGION_TYPES = ['monotheist', 'dualist', 'polytheist', 'dharmic', 'ancestral', 'shamanic', 'philosophy'];
@@ -240,26 +392,27 @@
     const TITLE_KEYS = ['monarchy', 'duchy', 'empire', 'republic', 'city', 'cityRepublic', 'nomadic', 'nomadEmpire', 'chiefdom', 'league', 'jimi', 'nomad', 'tribal', 'primitive', 'tribe', 'clan', 'vassal', 'colony', 'theocracy'];
     const RULER_KEYS = ['chief', 'city', 'king', 'empire', 'nomad', 'nomadEmpire', 'republic', 'vassal', 'colony', 'rebel'];
     const ORG_KEYS = ['chief', 'city', 'king', 'empire', 'feudal', 'clan', 'central', 'nomad', 'republic', 'theo', 'vassal', 'colony', 'rebel'];
-    function object(value: any, field: any) { if (!value || typeof value !== 'object' || Array.isArray(value))
+    function object(value: unknown, field: string) { if (!value || typeof value !== 'object' || Array.isArray(value))
         throw Error(field + ' 必须为对象'); }
-    function keys(value: any, allowed: any, field: any) {
+    function keys(value: object, allowed: readonly string[], field: string) {
         object(value, field);
         for (const key of Object.keys(value))
             if (!allowed.includes(key))
                 throw Error(field + ' 包含未知字段：' + key);
     }
-    function text(value: any, field: any) { if (typeof value !== 'string')
+    function text(value: unknown, field: string) { if (typeof value !== 'string')
         throw Error(field + ' 必须为文本'); }
-    function list(value: any, field: any) {
+    function list(value: unknown, field: string) {
         if (!Array.isArray(value) || value.some(v => typeof v !== 'string' || !v.trim()))
             throw Error(field + ' 必须为非空文本组成的列表');
     }
-    function listFields(value: any, allowed: any, field: any) { keys(value, allowed, field); for (const [k, v] of Object.entries(value))
+    function listFields(value: object, allowed: readonly string[], field: string) { keys(value, allowed, field); for (const [k, v] of Object.entries(value))
         list(v, field + '.' + k); }
-    function textFields(value: any, allowed: any, field: any) { keys(value, allowed, field); for (const [k, v] of Object.entries(value))
+    function textFields(value: object, allowed: readonly string[], field: string) { keys(value, allowed, field); for (const [k, v] of Object.entries(value))
         text(v, field + '.' + k); }
-    function enumField(v: any, options: any, field: any) { if (typeof v !== 'string' || !options.includes(v))
-        throw Error(field + ' 无效'); }
+    function enumField(v: unknown, options: readonly string[], field: string) {
+        if (typeof v !== 'string' || !options.includes(v)) throw Error(field + ' 无效');
+    }
     const CITY_OPTIONS = {
         tradition: ['auto', 'east', 'jiangnan', 'shancheng', 'japanese', 'korean', 'west', 'mediterranean', 'slavic', 'celtic', 'boreal', 'fjord', 'arctic', 'steppe', 'iranian', 'mideast', 'southasian', 'swahili', 'archipelago', 'sylvan', 'astral', 'dwarven'],
         plan: ['auto', 'axial', 'grid', 'organic', 'radial', 'maze'],
@@ -301,7 +454,8 @@
         if (x.ruler !== undefined)
             textFields(x.ruler, RULER_KEYS, '君主称谓');
         if (x.gov !== undefined) {
-            keys(x.gov, ['style', 'minister', 'org'], '政府组织');
+            keys(x.gov, ['style', 'minister', 'org', 'politics'], '政府组织');
+            if (x.gov.politics !== undefined) G.Institutions.validate(x.gov.politics);
             if (x.gov.style !== undefined && x.gov.style !== '')
                 enumField(x.gov.style, ['bureaucratic', 'feudal', 'tribal', 'mercantile', 'temple'], '政府风格');
             if (x.gov.minister !== undefined)
@@ -323,7 +477,77 @@
         if (x.titles !== undefined)
             textFields(x.titles, ['vassal', 'colony', 'theocracy'], '附加称号');
     }
-    function validateLibrary(l: any, scope: any) {
+    const SPECIES_KINGDOMS: readonly PlanetSpecies['kingdom'][] = ['animal', 'fungus', 'other'];
+    function canSetOrigin(intelligent: boolean, kingdom: string): boolean {
+        return !intelligent && kingdom === 'animal';
+    }
+    function validateSpeciesProfile(s: PlanetSpecies) {
+        if (typeof s.magical !== 'boolean')
+            throw Error('请指定物种是否为魔法造物');
+        if (typeof s.intelligent !== 'boolean' || typeof s.resourceEnabled !== 'boolean')
+            throw Error('请指定智慧程度和是否可作为资源');
+        if (s.magicAffinity !== undefined) {
+            if (!s.intelligent) throw Error('魔法亲合度只适用于智慧物种');
+            if (!Number.isInteger(s.magicAffinity) || s.magicAffinity < 0 || s.magicAffinity > 100)
+                throw Error('魔法亲合度须为 0～100 的整数');
+        }
+        enumField(s.kingdom, SPECIES_KINGDOMS, '物种大类');
+        if (s.origin !== undefined) {
+            if (!canSetOrigin(s.intelligent, s.kingdom)) throw Error('物种起源只适用于非智慧动物');
+            enumField(s.origin, ['multiple', 'single'], '起源方式');
+        }
+        if (typeof s.taxon !== 'string' || !s.taxon.trim() || s.taxon.length > 40)
+            throw Error('物种细分需要 1～40 个字符');
+        const choices = (values: string[], labels: Record<string,string>, name: string) => {
+            list(values, name);
+            if (new Set(values).size !== values.length || values.some(key => !Object.hasOwn(labels, key)))
+                throw Error(name + '含有未知或重复选项');
+        };
+        if (s.environment !== undefined) {
+            if (s.intelligent) throw Error('自然分布条件只适用于非智慧物种');
+            ResourceRules.validateEnvironment(s.environment, true);
+        }
+        choices(s.habitats, HABITATS, '适生环境');
+        choices(s.uses, SPECIES_USES, '生产方式');
+        if (s.intelligent && (s.resourceEnabled || s.uses.length))
+            throw Error('智慧物种不参与普通资源生产');
+        if (s.resourceEnabled && (!s.habitats.length || !s.uses.length))
+            throw Error('可作为资源的物种需选择适生环境与生产方式');
+        if (s.habitats.some(h => !s.spaces.includes(h === 'cave' || h === 'seabed' ? h : 'surface')))
+            throw Error('适生环境须位于已选生存空间内');
+        if (!Array.isArray(s.cultures) || (!s.intelligent && s.cultures.length))
+            throw Error('只有智慧物种可以设置文化倾向');
+        const percent = (n: number) => Number.isFinite(n) && n >= 0 && n <= 100;
+        const validId = (id: string) => typeof id === 'string' && /^[a-zA-Z0-9_.:-]{1,100}$/.test(id) && !RESERVED_IDS.has(id);
+        const unique = new Set<string>();
+        for (const c of s.cultures) {
+            keys(c, ['id','label','weight','mode','settlement','founding','exclusive','faiths'], '文化倾向');
+            if (typeof c.label !== 'string' || !c.label.trim() || c.label.length > 100)
+                throw Error('文化倾向名称需要 1～100 个字符');
+            if (unique.has(c.label)) throw Error('文化倾向名称重复：' + c.label);
+            unique.add(c.label);
+            if (typeof c.exclusive !== 'boolean' || (c.id === '*' ? c.exclusive : !validId(c.id)))
+                throw Error('专属文化需要指定文化库');
+            enumField(c.mode, ['settled','guest','solitary','nomad'], '社会形态');
+            if (![c.weight, c.settlement, c.founding].every(percent))
+                throw Error('文化权重、聚落和建国概率须在 0～100 之间');
+            if ((c.mode === 'guest' && c.founding) || (c.mode === 'solitary' && (c.settlement || c.founding)))
+                throw Error('寄居不能独立建国，独居不能建立聚落或国家');
+            if (!Array.isArray(c.faiths)) throw Error('初始宗教必须为列表');
+            const faiths = new Set<string>();
+            for (const f of c.faiths) {
+                keys(f, ['id','weight'], '初始宗教');
+                if (!validId(f.id) || faiths.has(f.id) || !percent(f.weight))
+                    throw Error('初始宗教不能重复，权重须在 0～100 之间');
+                faiths.add(f.id);
+            }
+            if (c.faiths.length && !c.faiths.some(f => f.weight > 0))
+                throw Error('初始宗教权重不能全部为零');
+        }
+        if (s.cultures.length && !s.cultures.some(c => c.weight > 0))
+            throw Error('文化倾向权重不能全部为零');
+    }
+    function validateLibrary(l: any, scope: string) {
         if (!l || typeof l !== 'object' || Array.isArray(l) || !['species', 'culture', 'religion'].includes(scope))
             throw Error('库定义无效');
         if (typeof l.id !== 'string' || !/^[a-zA-Z0-9_.:-]{1,100}$/.test(l.id) || RESERVED_IDS.has(l.id))
@@ -342,7 +566,7 @@
             if (t.strength !== 1)
                 throw Error('库内词条为勾选制，强度必须为 1');
         }
-        if ((scope === 'species' || l.color !== undefined) && (!Array.isArray(l.color) || l.color.length !== 3 || l.color.some((v: any) => !Number.isInteger(v) || v < 0 || v > 255)))
+        if ((scope === 'species' || l.color !== undefined) && (!Array.isArray(l.color) || l.color.length !== 3 || l.color.some((v: unknown) => typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > 255)))
             throw Error('颜色必须为三个 0～255 的整数');
         if (scope === 'culture') {
             enumField(l.cat, CATEGORIES, '文化类别');
@@ -392,17 +616,18 @@
                 text(l.relic, '圣物');
         }
         for (const t of l.traits || [])
-            for (const id of TRAIT_BY_ID.get(t.id).conflicts)
+            for (const id of TRAIT_BY_ID.get(t.id)!.conflicts)
                 if (seen.has(id))
-                    throw Error('互斥词条不能同时选择：' + TRAIT_BY_ID.get(t.id).label + '、' + TRAIT_BY_ID.get(id).label);
+                    throw Error('互斥词条不能同时选择：' + TRAIT_BY_ID.get(t.id)!.label + '、' + TRAIT_BY_ID.get(id)!.label);
         if (scope === 'species') {
-            const habitats=spaces(l);
+            const habitats: unknown = l.spaces;
             if (!Array.isArray(habitats)||!habitats.length||new Set(habitats).size!==habitats.length||
                 habitats.some(k=>typeof k!=='string'||!Object.hasOwn(SPACES,k)))
                 throw Error('生存空间至少选择地表、地下或海底中的一项，且不可重复');
             if (l.description !== undefined && (typeof l.description !== 'string' || l.description.length > 300))
-                throw Error('种族简介必须为不超过 300 字符的文本');
-            if (!Array.isArray(l.temperature) || l.temperature.length !== 2 || l.temperature.some((v: any) => !Number.isFinite(v) || v < -100 || v > 100) || l.temperature[0] >= l.temperature[1])
+                throw Error('物种简介必须为不超过 300 字符的文本');
+            validateSpeciesProfile(l);
+            if (!Array.isArray(l.temperature) || l.temperature.length !== 2 || l.temperature.some((v: unknown) => typeof v !== 'number' || !Number.isFinite(v) || v < -100 || v > 100) || l.temperature[0] >= l.temperature[1])
                 throw Error('温度范围无效');
             for (const k of ['mountainMobility', 'foodNeed'])
                 if (!Number.isFinite(l[k]) || l[k] < .5 || l[k] > 2)
@@ -419,24 +644,48 @@
         }
         return l;
     }
-    function species(cfg: any, layer='surface') {
+    // 权重只影响本族的抽取概率。勾选专属后，即使权重调到零，其他种族也不能占用。
+    function exclusiveCultures(defs: readonly PlanetSpecies[]) {
+        const owners = new Map<string, string>();
+        for (const race of defs) for (const rule of race.cultures) {
+            if (!rule.exclusive) continue;
+            const owner = owners.get(rule.id);
+            if (owner && owner !== race.id) throw Error('同一文化不能专属于多个智慧物种：' + rule.label);
+            owners.set(rule.id, race.id);
+        }
+        return owners;
+    }
+    function cultureAccess(cfg: {speciesLibraries?: readonly PlanetSpecies[]; reservedCultures?: readonly string[]}) {
+        const owners = exclusiveCultures(cfg.speciesLibraries ?? []);
+        const reserved = new Set(cfg.reservedCultures);
+        return (id: string, race: string) => !reserved.has(id) && (!owners.has(id) || owners.get(id) === race);
+    }
+    // 地理推演可以按发源地另选地名库（如新大陆），该库不一定是物种的社会倾向。
+    // 编辑已有文明时保留这份地名；手绘新增文明仍须明确匹配倾向。
+    function geographicCultureLibrary(race: PlanetSpecies, row?: { src?: string; libraryId?: string }) {
+        if (!row?.libraryId || (row.src !== 'auto' && row.src !== 'edited') || !race.cultures.length) return;
+        return race.cultures.some(c => c.weight > 0 && (c.id === '*' || c.id === row.libraryId)) ? undefined : row.libraryId;
+    }
+    function species(cfg: { speciesLibraries?: PlanetSpecies[] }, layer='surface'): PlanetSpecies[] {
         const defs = cfg.speciesLibraries === undefined ? [SPECIES[0]] : cfg.speciesLibraries;
         if (!Array.isArray(defs) || !defs.length)
-            throw Error('至少选择一个种族');
-        const ids = new Set();
+            throw Error('至少选择一个智慧物种');
+        const ids = new Set<string>();
         for (const l of defs) {
             validateLibrary(l, 'species');
             if (ids.has(l.id))
-                throw Error('重复种族 ID：' + l.id);
+                throw Error('重复物种 ID：' + l.id);
             ids.add(l.id);
         }
-        return JSON.parse(JSON.stringify(defs.filter(l=>spaces(l).includes(layer))));
+        exclusiveCultures(defs);
+        if (!defs.some(l => l.intelligent)) throw Error('至少选择一个智慧物种');
+        return JSON.parse(JSON.stringify(defs.filter(l => l.intelligent && l.spaces.includes(layer))));
     }
     // 文明记录使用稳定的种族库 ID。人口账本的种族编号只在当前世界内有效。
-    function cultureSpecies(libraries: any, culture: any) {
-        const k = libraries.findIndex((s: any) => s.id === culture.species);
+    function cultureSpecies(libraries: readonly PlanetSpecies[], culture: {species: string; name: string}) {
+        const k = libraries.findIndex(s => s.id === culture.species);
         if (k < 0) throw Error('请为文明「' + culture.name + '」选择一个已启用的地表种族。');
         return k;
     }
-    G.HumanRules = { VERSION, TRAITS, DOCTRINES, DOCTRINE_DEFAULTS, doctrineDefaults, doctrineOption, doctrineSum, SPECIES, SPACES, spaces, LIFE_DEFAULTS, strength, validateLibrary, species, cultureSpecies, effects, combine, multiplier, EFFECT_KEYS };
+    G.HumanRules = { VERSION, TRAITS, DOCTRINES, DOCTRINE_DEFAULTS, doctrineDefaults, doctrineOption, doctrineSum, SPECIES, SPECIES_KINGDOMS, SPACES, HABITATS, SPECIES_USES, spaces, LIFE_DEFAULTS, dynastyScale, DEFAULT_MAGIC_AFFINITY, strength, validateLibrary, species, canSetOrigin, exclusiveCultures, cultureAccess, geographicCultureLibrary, cultureSpecies, effects, combine, multiplier, needFactor, EFFECT_KEYS };
 })(typeof self !== 'undefined' ? self : this);

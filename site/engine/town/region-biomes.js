@@ -174,7 +174,8 @@ self.RegionBiomes = (() => {
                     let pen=false;
                     for(let k=0;k<line.length;k+=2) {
                         const u=line[k]*step,v=line[k+1]*step;
-                        if(wet[(j+Math.round(v))*res+i+Math.round(u)]){pen=false;continue;}
+                        const wi=Math.max(0,Math.min(res-1,i+Math.round(u))), wj=Math.max(0,Math.min(res-1,j+Math.round(v)));
+                        if(wet[wj*res+wi]){pen=false;continue;}
                         if(!pen)points.push(-1);
                         points.push(u*unit,v*unit);pen=true;
                     }

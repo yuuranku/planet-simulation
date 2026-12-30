@@ -1,8 +1,121 @@
-    function handle(m: any, post: any) {
+    // 主线程与单线程 shim 共用的请求。按 type 区分载荷，扩展专题时不借用其他专题的参数。
+    type WorkerConfigWor = StageConfigWor & Record<string, unknown> & {codeKey?: string};
+    type GenerationFieldsWor = {
+        cfg: WorkerConfigWor; snapshotSignature?: string; earthSignature?: string;
+        earthReference?: Record<string, unknown> & {identity: string};
+        terrainRaster?: Record<string, unknown>; creation?: unknown; current?: unknown; creationFull?: unknown;
+    };
+    type RequestWor = { id: number; importTask?: unknown; bindNature?: boolean; natureKey?: string;
+        useCurrentNature?: boolean; cfg?: WorkerConfigWor; base?: object; physicalElev?: Float32Array; previewKey?: number } & (
+        | { type:'snapshotPort'; port:unknown }
+        | { type:'snapshotDirectory'; directory:string | null; layoutV2:boolean }
+        | { type:'snapshotReadOnly'; readOnly:boolean }
+        | ({ type:'generate' } & GenerationFieldsWor)
+        | { type:'soloReroll'; topic:string; count:number; cfg:WorkerConfigWor }
+        | { type:'copySoloHistory'; worldGen:number; fromSignature:string; signature:string; keepSource:boolean }
+        | { type:'creationPrepareCurrent'; input:unknown }
+        | { type:'creationCommitCurrent'; hasGeography?:boolean }
+        | { type:'creationConfirmCurrent'; fromSignature?:string; signature?:string }
+        | { type:'creationRollbackCurrent'|'creationCancelCurrent'|'creationTerrain'|
+            'creationLakePreview'|'creationRebuildTerrain'|'creationMagicPreview'|'creationNature'|'creationExport'|
+            'creationRelief'|'creationTheme'|'creationHuman'|'creationTransport'|'creationCities'|
+            'creationSuitability'|'creationProvinces'|'creationSeatScores' }
+        | { type:'creationRenderBrush'; lakeKey:unknown; patch:unknown; req:StripRenderReq }
+        | { type:'creationClearTerrain'; key:string; close?:boolean }
+        | { type:'render'|'exportHeight'; req:StripRenderReq & {terrainKey?:string; strips?:boolean} }
+        | { type:'cancelRender'|'history'|'historyNext'|'historyCancel'|'estimateWorldPack' }
+        | { type:'compoFields'; terrainKey?:string }
+        | { type:'globeAssets'; w:number; h:number }
+        | ({ type:'tradeMap' } & TradeSelection)
+        | { type:'productionRanking'; product:string }
+        | ({ type:'distributionLabels'; topic:string } & DistributionView)
+        | ({ type:'probe'; gx:number; gy:number; topic?:string; season?:number; terrainKey?:string;
+            wantBasin?:boolean; wantResources?:boolean; focusResource?:string } & DistributionView)
+        | { type:'deepAtlas'; layerKind:string }
+        | { type:'deepCityInput'|'deepSiteInput'; layerKind:string; idx:number; worldKey:string; year?:number }
+        | { type:'regionInput'; x:number; y:number; half:number }
+        | { type:'cityInput'; idx:number; worldKey:string; year?:number }
+        | { type:'fortInput'|'fortSite'; fortId:number; worldKey?:string; year?:number }
+        | { type:'wonderInput'; wonderId:number; worldKey:string; year?:number }
+        | { type:'workInput'; workId:number; segIndex:number; worldKey:string; year?:number }
+        | { type:'heritageInput'; heritageId:number; worldKey:string }
+        | { type:'naturalInput'; naturalId:number; worldKey:string }
+        | { type:'historyCampaign'; historyId:number; campaignId:string }
+        | { type:'route'; layerKind?:string; points:Parameters<typeof roadRoute>[0]; mode?:string; year?:number; departureMonth?:number }
+        | { type:'exportWorldPack'; meta:Record<string, unknown>; cityLayouts?:unknown[]; overlays?:unknown }
+        | { type:'decodeWorldPack'; file:unknown; engineVersion?:string; rulesVersion?:string }
+        | ({ type:'commitWorldPack'; token:number } & GenerationFieldsWor)
+        | { type:'cacheImportedWorld'; worldGen:number; snapshotSignature?:string; earthSignature?:string }
+        | { type:'discardWorldPack'; token:number }
+        | { type:'personGenerate'; request:{worldKey:string;layer?:'cave'|'seabed'} }
+    );
+    function isWorkerRequestWor(input: unknown): input is RequestWor {
+        return !!input && typeof input === 'object' && 'type' in input && typeof input.type === 'string' &&
+            (input.type !== 'productionRanking' || ('product' in input && typeof input.product === 'string'));
+    }
+    type PostWor = (reply: Record<string, unknown>, transfer?: Transferable[]) => void;
+    let savingImportedBase: { owner: object; done: Promise<unknown> } | undefined;
+    function flushImportedBase() {
+        if (!packSnapshotTimer) return;
+        clearTimeout(packSnapshotTimer.id);
+        packSnapshotTimer.run();
+        packSnapshotTimer = null;
+    }
+    function beginGenerationWor(m: GenerationFieldsWor, post: PostWor, epoch: number, checkpoint?: GenerateCheckpoint) {
+        const run = () => {
+            if (epoch !== genEpoch) return;
+            return generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference, checkpoint);
+        };
+        return checkpoint?.base ? run() : withHistoryWorkers(m.cfg, run);
+    }
+    function withHistoryWorkers(cfg: WorkerConfigWor, run: () => void | Promise<void>) {
+        const items = cfg['resourceLibraries'];
+        return inWorker && Array.isArray(items) && items.length
+            ? MarketWorkers.withPool(RESOURCE_BUILD, Number(cfg['W']), run) : run();
+    }
+    function handle(m: unknown, post: PostWor) {
+        if (!isWorkerRequestWor(m)) {
+            const raw = m && typeof m === 'object' ? (m as Record<string, unknown>) : null;
+            const id = raw && typeof raw['id'] === 'number' ? raw['id'] : undefined;
+            const reqType = raw && typeof raw['type'] === 'string' ? raw['type'] : undefined;
+            post({ type: 'error', id, requestType: reqType, message: '推演请求格式无效', stack: '推演请求格式无效' });
+            return;
+        }
+        const requestType: string = m.type;
+        if (m.type === 'snapshotPort') {
+            if (m.port instanceof MessagePort) GWor.WorldSnapshot.bindPort(m.port);
+            return;
+        }
+        if (m.type === 'snapshotDirectory') {
+            GWor.WorldSnapshot.setDirectory(m.directory, m.layoutV2);
+            return;
+        }
+        if (m.type === 'snapshotReadOnly') {
+            GWor.WorldSnapshot.setReadOnly(!!m.readOnly);
+            return;
+        }
         if (m.importTask !== undefined) {
             const send = post;
             post = (message:Record<string,unknown>, transfers?:Transferable[]) => send({...message,importTask:m.importTask},transfers);
         }
+        const generationError = (epoch: number) => (error: unknown) => {
+            if (epoch !== genEpoch) return;
+            const message = error instanceof Error ? error.message : String(error);
+            post({ type: 'error', id: m.id, requestType: 'generate', message,
+                stack: error instanceof Error ? String(error.stack || message) : message });
+        };
+        const requestError = (err: unknown) => {
+            if (m.type === 'history' || m.type === 'historyNext')
+                historyJobs.delete(m.id);
+            if (m.type === 'decodeWorldPack' && m.id === activeDecodeId) {
+                activeDecodeId = null;
+                stagedPack = null;
+            }
+            const failure: Record<string, unknown> = { type: 'error', id: m.id, requestType: m.type === 'historyNext' ? 'history' : m.type, message: err instanceof Error ? err.message : String(err && (err as { message?: unknown }).message || err), stack: err instanceof Error ? String(err.stack || err.message) : String(err && (err as { stack?: unknown }).stack || err) };
+            if (typeof err === 'object' && err && 'provinceSeat' in err && err.provinceSeat)
+                failure['provinceSeat'] = err.provinceSeat;
+            post(failure);
+        };
         let prevCoastVersion: number | undefined;
         try {
             if (m.natureKey != null && (!boundNature || boundNature.key !== m.natureKey || boundNature.world !== world ||
@@ -12,21 +125,24 @@
             }
             if (m.bindNature) {
                 const send = post;
-                post = (message: any, buffers: any) => {
-                    if (message.type === m.type && boundNature)
-                        message.natureRef = { key: boundNature.key, current: boundNature.current };
+                post = (message: Record<string,unknown>, buffers?: Transferable[]) => {
+                    if (message['type'] === m.type && boundNature)
+                        message['natureRef'] = { key: boundNature.key, current: boundNature.current };
                     send(message, buffers);
                 };
             }
-            // 编辑器的地形、湖泊、自然与人文预览都是作者画定的海岸（应用后按 terrainInput 渲染）：海岸不加 v2 扭曲，预览与应用一致
+            // 空白底稿、实测和导入图保留画定的海岸。修改程序地形时，河口、城址应与重开时沿用同一海岸规则。
             if (/^creation(Terrain|LakePreview|RebuildTerrain|Nature|Relief|MagicPreview|Theme|Human|Transport|Cities|Suitability|Provinces|SeatScores)$/.test(m.type)) {
-                // 预览用 v1 海岸，处理完（同步分支或抛错）恢复进入时的版本，避免污染在跑的 v2 后台任务
-                prevCoastVersion = GWor.Noise.coastVersionOf ? GWor.Noise.coastVersionOf() : undefined;
-                GWor.Noise.setCoastVersion(1);
+                const linked = m.base || m.useCurrentNature || m.physicalElev || m.previewKey;
+                const cfg = linked && world?.cfg;
+                const version = m.natureKey != null && boundNature ? boundNature.coastVersion
+                    : cfg && !cfg.earthReference && !cfg.terrainInput ? cfg.terrainV : 1;
+                prevCoastVersion = GWor.Noise.coastVersionOf();
+                GWor.Noise.setCoastVersion(version);
             }
-            if (m.type === 'generate' && m.earthReference && m.earthCacheKey) {
+            if (m.type === 'generate' && m.earthReference && m.earthSignature) {
                 const myEpoch = ++genEpoch;
-                const key = '1703r9:' + m.earthCacheKey + ':' + m.earthReference.identity;
+                const key = m.earthSignature;
                 const run = async () => {
                     if (myEpoch !== genEpoch)
                         return;
@@ -34,41 +150,37 @@
                     const base = await GWor.EarthCache.read(key).catch(() => null);
                     if (myEpoch !== genEpoch)
                         return;
-                    await generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference, { key, base, epoch: myEpoch });
+                    await beginGenerationWor(m, post, myEpoch, { key, base, epoch: myEpoch });
                 };
                 const task = GWor.navigator?.locks ? GWor.navigator.locks.request('planet-earth-generation', run) : run();
-                task.catch((error: unknown) => {
-                    if (myEpoch !== genEpoch)
-                        return;
-                    post({ type: 'error', id: m.id, requestType: 'generate', message: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? String(error.stack || error.message) : String(error) });
-                });
+                task.catch(generationError(myEpoch));
             }
             else if (m.type === 'generate') {
-                // 普通世界完整快照：带创作底稿/手绘/当前编辑/魔法地形塑形的世界不走快照
-                // （快照不保存 P，魔法地形塑形会改动 P.elev 且 reconcile 会原地裁剪 M），
-                // 命中走 checkpoint.base 复用路径，未命中照常推演并在收尾存快照；读失败静默回退重算。
+                // 程序世界的魔法快照保存塑形前后两套高程。外部地形仍以给定的原图为准。
                 const magicTerrain = !!(m.cfg?.magic?.enabled && m.cfg.magic.terrain);
-                const snapshotUsable = m.snapshotSignature && !magicTerrain && !m.earthReference && !m.creation && !m.creationFull && !m.current && !m.terrainRaster && GWor.WorldSnapshot?.read;
+                const signature = m.snapshotSignature;
+                const ordinary = !m.creation && !m.creationFull && (m.cfg?.['terrainInput']
+                    ? !!m.terrainRaster?.['gray'] && !m.cfg['creationTerrain'] && !m.current
+                    : !m.terrainRaster);
+                const publishedDraft = m.creation && m.creationFull && m.terrainRaster && signature?.includes('|creation=');
+                const snapshotUsable = signature && (ordinary || publishedDraft) && !(magicTerrain && m.terrainRaster) && !m.earthReference &&
+                    !!m.current === signature.endsWith('|pre-edit=1') && GWor.WorldSnapshot?.read;
                 if (snapshotUsable) {
                     const myEpoch = ++genEpoch;
                     const run = async () => {
                         if (myEpoch !== genEpoch)
                             return;
                         post({ type: 'progress', stage: '世界 · 读取本机快照', f: 0 });
-                        const base = await GWor.WorldSnapshot.read(m.snapshotSignature).catch(() => null);
+                        const base = await GWor.WorldSnapshot.read(signature).catch(() => null);
                         if (myEpoch !== genEpoch)
                             return;
-                        await generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference, { key: m.snapshotSignature, base, epoch: myEpoch, snapshot: true });
+                        await beginGenerationWor(m, post, myEpoch, { key: signature, base, epoch: myEpoch, snapshot: true });
                     };
-                    run().catch((error: unknown) => {
-                        if (myEpoch !== genEpoch)
-                            return;
-                        post({ type: 'error', id: m.id, requestType: 'generate', message: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? String(error.stack || error.message) : String(error) });
-                    });
+                    run().catch(generationError(myEpoch));
                 }
                 else {
-                    ++genEpoch;
-                    generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference);
+                    const myEpoch = ++genEpoch;
+                    beginGenerationWor(m, post, myEpoch)?.catch(generationError(myEpoch));
                 }
             }
             else if (m.type === 'soloReroll') {
@@ -76,28 +188,52 @@
                     throw Error('当前没有打开的世界');
                 const t0 = Date.now();
                 const progress = (stage: string, f: number) => post({ type: 'progress', stage, f });
-                const prevCfg = world.cfg, prevCount = prevCfg?.soloRolls?.[m.topic] | 0;
-                try {
-                    world.cfg = m.cfg;
-                    applySoloTopic(world, m.topic, m.count | 0, progress);
+                if (m.topic === 'geology' && (world.geoEdits?.geoRockVal.some(Boolean) || world.geoEdits?.geoOreGrade.some(Boolean)))
+                    throw Error('手绘岩性与矿藏已锁定');
+                // 单图重摇会原地改图。刚导入的底稿若仍在压缩，必须先让它完成。
+                flushImportedBase();
+                if (savingImportedBase && savingImportedBase.owner === world) {
+                    const generation = worldGen;
+                    savingImportedBase.done.then(() => {
+                        if (generation === worldGen) handle(m, post);
+                    });
+                    return;
                 }
-                catch (err: any) {
-                    // 没算完就放回这张图原来的那一版，世界保持原样
-                    world.cfg = prevCfg;
-                    restoreSoloBackup(world, m.topic);
-                    if (prevCount > 0)
-                        applySoloTopic(world, m.topic, prevCount, null);
+                // 只保存这次会替换的字段引用。计算、准备图层或复制回执失败时可直接恢复，无需再推演一次。
+                const undo: (() => void)[] = [];
+                const remember = (owner: Record<string, unknown>, keys: string[]) => {
+                    for (const key of keys) {
+                        const prev = Object.getOwnPropertyDescriptor(owner, key);
+                        undo.push(() => {
+                            if (prev) Object.defineProperty(owner, key, prev);
+                            else delete owner[key];
+                        });
+                    }
+                };
+                remember(world, ['cfg', 'generationMs', 'history', '_soloBackup', '_soloGeoOverlay']);
+                if (world.historySource) remember(world.historySource, ['history']);
+                if (world._soloBackup) remember(world._soloBackup, [m.topic]);
+                if (!['plates', 'geology', 'hazard'].includes(m.topic))
+                    for (const [owner, keys] of soloFields(world, m.topic)) remember(owner, keys);
+                try {
+                    world.cfg = { ...m.cfg, geoEditRev: world.Geo.rev };
+                    applySoloTopic(world, m.topic, m.count | 0, progress);
+                    world.generationMs = Date.now() - t0;
+                    progress('地图 · 准备图层与渲染', 0.99);
+                    publishWorld(world, post, 'ready');
+                }
+                catch (err: unknown) {
+                    for (const restore of undo) restore();
                     throw err;
                 }
-                world.generationMs = Date.now() - t0;
-                progress('地图 · 准备图层与渲染', 0.99);
-                publishWorld(world, post, 'ready');
             }
             else if (m.type === 'creationPrepareCurrent') {
                 if (!world)
                     throw Error('当前没有打开的世界');
                 if (preparedCurrent || rollbackCurrent)
                     throw Error('已有待完成的修改');
+                // 导入后直接应用编辑时，先让原图进入快照写入队列，确认保存后才能沿用其历史。
+                flushImportedBase();
                 const next = prepareCurrentWorld(world, m.input), renderer = GWor.Render.create(next);
                 renderer.political();
                 preparedCurrent = { base: world, next, renderer };
@@ -111,15 +247,24 @@
                 // Both sides must have the same complete physical layers. A river
                 // or terrain edit creates new field objects and forces a full publish.
                 const reuse = m.hasGeography && next.P === prior.P && next.Hy === prior.Hy &&
-                    next.K === prior.K && next.Cl === prior.Cl;
+                    next.K === prior.K && next.Cl === prior.Cl && next.Geo === prior.Geo && next.Geo?.rev === prior.Geo?.rev &&
+                    next.cfg.geoEditRev === prior.cfg.geoEditRev;
                 publishWorld(next, post, m.type, m.id, renderer, reuse);
                 rollbackCurrent = prior;
             }
-            else if (m.type === 'creationConfirmCurrent') {
-                rollbackCurrent = null;
-                scheduleOverlays();
-                preparedCurrent = null;
-                post({ type: m.type, id: m.id });
+            else if (m.type === 'creationConfirmCurrent' || m.type === 'copySoloHistory') {
+                const done = () => post({ type: m.type, id: m.id });
+                if (m.type === 'creationConfirmCurrent') {
+                    rollbackCurrent = null;
+                    scheduleOverlays();
+                    preparedCurrent = null;
+                } else if (m.worldGen !== worldGen) return done();
+                if (m.fromSignature && m.signature && GWor.WorldSnapshot?.copyHistory) {
+                    // 只转存已提交的底稿。无法复用时下次打开再重算，保存结果仍有效。
+                    const solo = m.type === 'copySoloHistory' ? { keepSource: m.keepSource } : undefined;
+                    GWor.WorldSnapshot.copyHistory(m.fromSignature, m.signature, world?.Hc?.Pol?.military, solo)
+                        .catch((err: unknown) => console.warn('未能复用历史快照', err)).then(done);
+                } else done();
             }
             else if (m.type === 'creationRollbackCurrent') {
                 preparedCurrent = null;
@@ -170,7 +315,7 @@
             else if (m.type === 'creationTheme')
                 creationTheme(m, post);
             else if (['creationHuman', 'creationTransport', 'creationCities', 'creationSuitability', 'creationProvinces', 'creationSeatScores'].includes(m.type))
-                creationHuman(m, post);
+                creationHuman(m, post)?.catch(requestError);
             else if (m.type === 'render') {
                 if (!RWor)
                     throw Error('当前没有打开的世界');
@@ -206,20 +351,33 @@
                 post({ type: 'compoFields', id: m.id, data: f }, f ? [f.ev.buffer, f.rg.buffer, f.bi.buffer, f.vg.buffer, f.fl.buffer, f.sd.buffer, f.rd.buffer, ...(f.magicStrength ? [f.magicStrength.buffer] : [])] : []);
             }
             else if (m.type === 'globeAssets') {
+                if (!world) throw new Error('当前没有打开的世界');
                 const a = globeAssets(m.w, m.h);
                 post({ type: 'globeAssets', id: m.id, ...a }, [a.albedo.buffer, a.water.buffer, a.relief.buffer]);
+            }
+            else if (m.type === 'tradeMap') {
+                post({type:m.type,id:m.id,data:world ? TradeAtlas.display(world,m) : undefined});
+            }
+            else if (m.type === 'productionRanking') {
+                const data = world ? productionRanking(world, m.product) : undefined;
+                post({ type: m.type, id: m.id, data });
+            }
+            else if (m.type === 'distributionLabels') {
+                const zones = world ? GWor.DistributionLabels.zones(world, m) : [];
+                post({ type: m.type, id: m.id, zones });
             }
             else if (m.type === 'probe') {
                 const preview = m.terrainKey ? terrainPreviews.get(m.terrainKey) : null;
                 const fields = m.terrainKey ? preview?.previewWorld : world;
                 const renderer = m.topic === 'pop' ? (preview?.renderer || RWor) : null;
-                post({ type: 'probe', id: m.id, data: fields ? probe(m.gx, m.gy, m.season || 0, fields, m.wantBasin, renderer) : null });
+                post({ type: 'probe', id: m.id, data: fields ? probe(m.gx, m.gy, m.season || 0, fields, m.wantBasin, renderer, m.topic, m.wantResources, m.focusResource, m) : null });
             }
             else if (m.type === 'deepAtlas') {
                 post({type:m.type,id:m.id,data:deepLayer(m.layerKind)});
             }
-            else if (m.type === 'deepCityInput') {
-                const input=GWor.CityInput.buildDeep(world,deepLayer(m.layerKind),m.idx,m.worldKey);
+            else if (m.type === 'deepCityInput' || m.type === 'deepSiteInput') {
+                const build=m.type==='deepCityInput'?GWor.CityInput.buildDeep:GWor.CityInput.buildDeepSite;
+                const input=build(world,deepLayer(m.layerKind),m.idx,m.worldKey,m.year);
                 post({type:m.type,id:m.id,data:input},input?GWor.CityInput.transfers(input):[]);
             }
             else if (m.type === 'regionInput') {
@@ -227,7 +385,7 @@
                 post({ type: m.type, id: m.id, data: input }, input ? GWor.CityInput.transfers(input) : []);
             }
             else if (m.type === 'cityInput') {
-                const input = world ? GWor.CityInput.build(atlas, RWor, m.idx, m.worldKey) : null;
+                const input = world ? GWor.CityInput.build(atlas, RWor, m.idx, m.worldKey, m.year) : null;
                 post({ type: 'cityInput', id: m.id, data: input }, input ? GWor.CityInput.transfers(input) : []);
             }
             else if (m.type === 'fortInput') {
@@ -261,9 +419,9 @@
                         if (!waitingHistory.delete(m.id)) return;
                         if ((world?.historySource || world) === source) handle(m, post);
                         else post({ type: 'aborted', requestType: 'history', id: m.id });
-                    }, (error: any) => {
+                    }, (error: unknown) => {
                         if (waitingHistory.delete(m.id))
-                            post({ type: 'error', requestType: 'history', id: m.id, message: String(error && error.message || error) });
+                            post({ type: 'error', requestType: 'history', id: m.id, message: error instanceof Error ? error.message : String(error) });
                     });
                     return;
                 }
@@ -272,7 +430,7 @@
                 else {
                     if (!world.history) {
                         const past = source.historyCv ? { ...source, Cv: source.historyCv } : source;
-                        world.history = GWor.History.run(past, (stage: any, f: any) => post({ type: 'histProgress', stage, f }), world.Cv);
+                        world.history = GWor.History.run(past, (stage: string, f: number) => post({ type: 'histProgress', stage, f }), world.Cv);
                     }
                     if (world.historySource)
                         world.historySource.history = world.history;
@@ -280,8 +438,8 @@
                     if (!historyIds.has(world.history)) historyIds.set(world.history, m.id);
                     historyJobs.set(m.id, { military, fields: ['campaigns', 'armies'], field: 0, offset: 0 });
                     const historyWorld = world.historySource || world, lanes = world.history.lanes;
-                    const views = riverLaneViews(historyWorld.Hy, lanes.filter((l: any) => l.kind === 'river').flatMap((l: any) => l.lines));
-                    const visibleLanes = views.size ? lanes.map((l: any) => l.kind === 'river' ? { ...l, lines: l.lines.map((line: any) => views.get(line) || line) } : l) : lanes;
+                    const views = riverLaneViews(historyWorld.Hy, lanes.filter((l: {kind:string}) => l.kind === 'river').flatMap((l: {lines:number[]}) => l.lines));
+                    const visibleLanes = views.size ? lanes.map((l: {kind:string;lines:number[]}) => l.kind === 'river' ? { ...l, lines: l.lines.map((line: number) => views.get(line) || line) } : l) : lanes;
                     post({ type: 'historyStart', id: m.id, data: { ...world.history, lanes: visibleLanes, military: { ...military, historyId: historyIds.get(world.history), campaigns: [], effects: undefined, armies: [] } } });
                 }
             }
@@ -300,7 +458,7 @@
                 historyJobs.delete(m.id);
             }
             else if (m.type === 'route')
-                post({ type: 'route', id: m.id, data: world ? roadRoute(m.points, m.mode || 'walk', m.year) : null });
+                post({ type: 'route', id: m.id, data: !world ? null : m.layerKind ? GWor.DeepHistory.planRoute(deepLayer(m.layerKind),m.points,m.year) : roadRoute(m.points, m.mode || 'walk', m.year, m.departureMonth) });
             else if (m.type === 'estimateWorldPack') {
                 post({ type: 'estimateWorldPack', id: m.id, data: world ? estimateWorldPackSummary(world as Record<string, unknown>) : null });
             }
@@ -310,14 +468,14 @@
                 const reqId = m.id;
                 const activeWorld = world as Record<string, unknown>;
                 const meta = {
-                    ...(m.meta as Record<string, unknown>),
+                    ...m.meta,
                     includeTerrain: true,
                     onProgress: (stage: string, f: number) => post({ type: 'packProgress', id: reqId, stage, f }),
                 };
                 Promise.resolve(GWor.WorldPackage.encodeFull(activeWorld, meta, Array.isArray(m.cityLayouts) ? m.cityLayouts : [], GWor.WorldSnapshot, m.overlays))
                     .then((blob: Blob) => {
                         post({ type: 'exportWorldPack', id: reqId, blob });
-                    }, (error: unknown) => {
+                    }).catch((error: unknown) => {
                         post({
                             type: 'error', id: reqId, requestType: 'exportWorldPack',
                             message: error instanceof Error ? error.message : String(error),
@@ -362,9 +520,11 @@
                         overlays: decoded.overlays,
                         assets: decoded.assets,
                     });
-                }, (error: unknown) => {
+                }).catch((error: unknown) => {
+                    // 回执复制失败也必须释放暂存世界并结束原请求。
                     if (activeDecodeId !== reqId) return;
                     activeDecodeId = null;
+                    stagedPack = null;
                     post({
                         type: 'error', id: reqId, requestType: 'decodeWorldPack',
                         message: error instanceof Error ? error.message : String(error),
@@ -377,9 +537,9 @@
                 activeDecodeId = null;
                 const packedWorld = stagedPack.world;
                 stagedPack = null;
-                const cfg = m.cfg as Record<string, unknown>;
-                const earthReference = m.earthReference as Record<string, unknown> | undefined;
-                const terrainRaster = m.terrainRaster as Record<string, unknown> | undefined;
+                const cfg = m.cfg;
+                const earthReference = m.earthReference;
+                const terrainRaster = m.terrainRaster;
                 const prevPackCoastV = GWor.Noise.coastVersionOf ? GWor.Noise.coastVersionOf() : undefined;
                 const targetCoastV = earthReference || cfg['terrainInput'] ? 1 : cfg['terrainV'];
                 let packPublished = false;
@@ -394,51 +554,50 @@
                     publishWorld(nextWorld, post, 'ready');
                     packPublished = true;
                     post({ type: 'commitWorldPack', id: m.id });
-                    // 等待首帧瓦片与覆盖层补算空闲后再异步写入本机快照库，避免抢占首帧出图
-                    const snapshotSignature = typeof m.snapshotSignature === 'string' ? m.snapshotSignature : '';
-                    const earthCacheKey = typeof m.earthCacheKey === 'string' ? m.earthCacheKey : '';
-                    let pendingSave: (() => Promise<unknown>) | null = null;
-                    if (earthReference && earthCacheKey && GWor.EarthCache?.save) {
-                        const earthIdentity = String((earthReference as { identity?: unknown }).identity || '');
-                        if (earthIdentity) {
-                            const key = '1703r9:' + earthCacheKey + ':' + earthIdentity;
-                            pendingSave = () => GWor.EarthCache.save(key, nextWorld);
-                        }
-                    } else if (snapshotSignature && GWor.WorldSnapshot?.save) {
-                        const magicCfg = cfg['magic'] as { enabled?: boolean; terrain?: boolean } | undefined;
-                        if (!(magicCfg?.enabled && magicCfg.terrain) && !cfg['terrainInput'] && !cfg['creation'] && !cfg['humanEdit']) {
-                            pendingSave = () => GWor.WorldSnapshot.save(snapshotSignature, nextWorld);
-                        }
-                    }
-                    if (pendingSave) {
-                        const runSave = pendingSave;
-                        const scheduleSnapshotSave = (delayMs: number): void => {
-                            packSnapshotTimer = setTimeout(() => {
-                                packSnapshotTimer = null;
-                                if (world !== nextWorld) return;
-                                if (STRIP_JOBS.size > 0 || OVERLAY_TASKS.length > 0) {
-                                    scheduleSnapshotSave(1000);
-                                    return;
-                                }
-                                runSave().catch(() => {});
-                            }, delayMs);
-                        };
-                        pendingPackCache = {token:m.token,publish:()=>scheduleSnapshotSave(2000)};
-                    }
                 } finally {
                     if (!packPublished && prevPackCoastV !== undefined) {
                         GWor.Noise.setCoastVersion(prevPackCoastV);
                     }
                 }
             }
-            else if (m.type === 'confirmWorldPack') {
-                if (pendingPackCache && pendingPackCache.token === m.token) {
-                    pendingPackCache.publish();
-                    pendingPackCache = null;
-                }
+            else if (m.type === 'cacheImportedWorld') {
+                const nextWorld = world;
+                if (!nextWorld || m.worldGen !== worldGen || packSnapshotTimer !== null) return;
+                const cfg: WorkerConfigWor = nextWorld.cfg;
+                // 只保存未编辑、未重摇的底图。与正常推演时应用编辑和单项重摇之前的存盘点一致。
+                const soloRolls = cfg['soloRolls'] as Record<string, number> | undefined;
+                if (nextWorld.historySource || nextWorld.terrainBase || nextWorld._soloBackup || nextWorld.geoEdits ||
+                    cfg['geoEditRev'] || cfg['creation'] || cfg['humanEdit'] || cfg['authoredPresent'] ||
+                    Object.values(soloRolls || {}).some(count => count > 0)) return;
+                const { snapshotSignature, earthSignature } = m;
+                let save: () => Promise<unknown>;
+                if (cfg['earthReference'] && earthSignature && GWor.EarthCache?.save) {
+                    save = () => GWor.EarthCache.save(earthSignature, nextWorld);
+                } else if (!cfg['earthReference'] && !cfg['terrainInput'] && snapshotSignature && GWor.WorldSnapshot?.save &&
+                    !(cfg.magic?.enabled && cfg.magic.terrain) && !snapshotSignature.endsWith('|pre-edit=1')) {
+                    save = () => GWor.WorldSnapshot.save(snapshotSignature, nextWorld, undefined, { includeTerrain: true });
+                } else return;
+                // 首帧瓦片和覆盖层优先。切换世界时作废，原地改图前提前执行。
+                const run = () => {
+                    if (world !== nextWorld || m.worldGen !== worldGen) return;
+                    const done = save().catch((reason: unknown) => console.warn('导入成功，未能写入本机快照', reason));
+                    savingImportedBase = { owner: nextWorld, done };
+                    done.then(() => {
+                        if (savingImportedBase?.done === done) savingImportedBase = undefined;
+                    });
+                };
+                const schedule = (delay: number): void => {
+                    const id = setTimeout(() => {
+                        packSnapshotTimer = null;
+                        if (world !== nextWorld || m.worldGen !== worldGen) return;
+                        if (STRIP_JOBS.size || OVERLAY_TASKS.length) return schedule(1000);
+                        run();
+                    }, delay);
+                    packSnapshotTimer = { id, run };
+                };
+                schedule(0);
             }
             else if (m.type === 'discardWorldPack') {
-                if (pendingPackCache?.token === m.token) pendingPackCache = null;
                 if (activeDecodeId !== null && m.token === activeDecodeId) {
                     if (!stagedPack) post({ type: 'error', id: activeDecodeId, requestType: 'decodeWorldPack', message: '解码已取消' });
                     activeDecodeId = null;
@@ -447,24 +606,23 @@
                 post({ type: 'discardWorldPack', id: m.id });
             }
             else if (m.type === 'personGenerate') {
-                if (!world || !world.history)
-                    throw Error('请先载入该世界已有历史。');
-                const person = GWor.Life.generate(world.history, world.cfg, m.request, GWor.Navigation.historyRouter(world.historySource || world));
+                const kind=m.request.layer;
+                const layer=kind ? deepLayer(kind) : null;
+                const history=kind ? layer.history : world?.history;
+                if (!world || !history) throw Error('请先载入该层已有历史。');
+                const router=kind ? GWor.DeepHistory.router(layer) : GWor.Navigation.historyRouter(world.historySource || world);
+                const person = GWor.Life.generate(history, world.cfg, m.request, router);
+                if(kind)person.layer=kind;
                 GWor.Life.validateRecord(person, m.request.worldKey);
                 post({ type: 'personGenerate', id: m.id, data: person });
             }
-            else throw Error('未知推演请求：' + m.type);
-            if (prevCoastVersion !== undefined)
-                GWor.Noise.setCoastVersion(prevCoastVersion);
+            else throw Error('未知推演请求：' + requestType);
         }
         catch (err) {
+            requestError(err);
+        }
+        finally {
             if (prevCoastVersion !== undefined)
                 GWor.Noise.setCoastVersion(prevCoastVersion);
-            if (m.type === 'history' || m.type === 'historyNext')
-                historyJobs.delete(m.id);
-            const failure: Record<string, unknown> = { type: 'error', id: m.id, requestType: m.type === 'historyNext' ? 'history' : m.type, message: err instanceof Error ? err.message : String(err && (err as { message?: unknown }).message || err), stack: err instanceof Error ? String(err.stack || err.message) : String(err && (err as { stack?: unknown }).stack || err) };
-            if (typeof err === 'object' && err && 'provinceSeat' in err && err.provinceSeat)
-                failure['provinceSeat'] = err.provinceSeat;
-            post(failure);
         }
     }

@@ -4,6 +4,13 @@ interface CreekHit {
     distance: number;
     angle: number;
 }
+interface CreekApproach {
+    node: number;
+    cut: number[];
+    trim: boolean;
+    edge: number;
+    bank: number;
+}
   function findCrossings(g: any, creek: any): CreekHit[] {
     const hits: CreekHit[] = [];
     for (let i = 2; i < creek.P.length; i += 2) {
@@ -42,9 +49,20 @@ interface CreekHit {
     if (!length) return;
     const nx = (ay - by) / length, ny = (bx - ax) / length;
     const main = hits.reduce((best, hit) => g.ecls[hit.edge] < g.ecls[best.edge] || g.ecls[hit.edge] === g.ecls[best.edge] && g.ew[hit.edge] > g.ew[best.edge] ? hit : best);
-    const width = g.ew[main.edge], radius = (last - first) / 2 + Math.max(20, width * 2.2);
+    const width = g.ew[main.edge], reach = (last - first) / 2 + Math.max(20, width * 2.2);
     const center = [x, y], cd = site.fine.cd;
     const creekGap = (a: number[]): number => site.fbil(cd, a[0], a[1]);
+    // 先量两岸桥头位置。汇合点必须落在裁切圆内，否则支路会折返并穿过已接好的邻路。
+    let radius = reach;
+    const bankPoints = [-1, 1].map(sign => {
+      const at = (d: number): [number, number] => [x + sign * nx * d, y + sign * ny * d];
+      let distance = 2;
+      while (distance <= reach && creekGap(at(distance)) < 1.5) distance += 2;
+      if (distance > reach) return null;
+      const setback = distance + width / 2 + 4;
+      radius = Math.max(radius, setback + width);
+      return { foot: at(distance), junction: at(setback) };
+    });
     const dry3 = (a: number[], b: number[], roadWidth: number): boolean => {
       if (!clear(a, b, roadWidth)) return false;
       const steps2 = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
@@ -54,7 +72,7 @@ interface CreekHit {
       }
       return true;
     };
-    const queue2 = hits.map((h) => h.edge), visited: Set<number> = /* @__PURE__ */ new Set(), replace: number[] = [], approaches: any[] = [];
+    const queue2 = hits.map((h) => h.edge), visited: Set<number> = /* @__PURE__ */ new Set(), replace: number[] = [], approaches: CreekApproach[] = [];
     for (let i = 0; i < queue2.length; i++) {
       const edge = queue2[i];
       if (visited.has(edge)) continue;
@@ -66,7 +84,8 @@ interface CreekHit {
       const begin = pointAt(range[0]), end = pointAt(range[1]);
       if (g.ebridge[edge] || !clear(begin, end, g.ew[edge])) return;
       replace.push(edge);
-      for (const [node2, cut, trim] of [[a, begin, range[0] > 0], [b, end, range[1] < 1]]) {
+      const ends: [number, number[], boolean][] = [[a, begin, range[0] > 0], [b, end, range[1] < 1]];
+      for (const [node2, cut, trim] of ends) {
         if (trim || g.degree(node2) === 1 && g.nodeKeep[node2]) {
           const bank = (cut[0] - x) * nx + (cut[1] - y) * ny < 0 ? 0 : 1;
           approaches.push({ node: node2, cut, trim, edge, bank });
@@ -75,7 +94,7 @@ interface CreekHit {
     }
     if (approaches.length < 2) return;
     const banks = [approaches.filter((a) => a.bank === 0), approaches.filter((a) => a.bank === 1)];
-    const cutsToConnect = (a: any): number => {
+    const cutsToConnect = (a: CreekApproach): number => {
       if (!a.trim) return a.node;
       const node2 = g.addNode(...a.cut);
       g.link(a.node, node2, g.ew[a.edge], g.ecls[a.edge], false);
@@ -88,13 +107,10 @@ interface CreekHit {
       return;
     }
     const landings = banks.map((bank, i) => {
-      if (!bank.length) return null;
-      const sign = i === 0 ? -1 : 1;
-      const at2 = (d: number): [number, number] => [x + sign * nx * d, y + sign * ny * d];
-      let distance4 = 2;
-      while (distance4 <= radius && creekGap(at2(distance4)) < 1.5) distance4 += 2;
-      const foot = at2(distance4), junction = at2(distance4 + width / 2 + 4);
-      if (distance4 > radius || !clear(foot, junction, width) || !bank.every((a) => dry3(a.cut, junction, g.ew[a.edge]))) return null;
+      const points = bankPoints[i];
+      if (!bank.length || !points) return null;
+      const { foot, junction } = points;
+      if (!clear(foot, junction, width) || !bank.every((a) => dry3(a.cut, junction, g.ew[a.edge]))) return null;
       return { foot, junction, bank };
     });
     if (banks.some((bank, i) => bank.length && !landings[i])) return;

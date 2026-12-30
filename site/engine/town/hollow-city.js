@@ -108,7 +108,8 @@
             trees.push([...polar(a,r),6+random()*17,random()>.88?1:0,random()*TAU]);
         }
         for(let i=0;i<170;i++)lights.push([...at(i*TAU/170,185+random()*7),1+random()*1.7]);
-        const island=path(t=>polar(TAU*t,82+6*sin(8*t*TAU)+2*cos(t*TAU*4)),146);
+        const shore=a=>polar(a,82+6*sin(8*a)+2*cos(4*a));
+        const island=path(t=>shore(TAU*t),146);
         const ripples=Array.from({length:26},(_,i)=>path(t=>at(t*TAU,93+i*3.63+2*sin(t*TAU*11+i)),167));
         // 树心的苔地、树皮细纹和泉眼。几何只在建城时采样一次。
         const grain=Array.from({length:5},()=>new Path2D());
@@ -126,8 +127,9 @@
         sk.stats.blocks=8;
         sk.stats.bridges=bridges.length;
         sk.stats.docks=docks.length;
-        sk.stats.housing={buildings:houses.length,meanFloors:floorArea/footprint,footprint:area,
-            floorArea:round(floorArea),capacity,vacancy:max(0,1-city.population/capacity),household:4,unitArea:72};
+        const units=max(1,round(floorArea/72)), vacant=max(0,units-Math.ceil(city.population/4));
+        sk.stats.housing={population:city.population,history:city.housingHistory,units,vacant,buildings:houses.length,meanFloors:floorArea/footprint,footprint:area,
+            floorArea:round(floorArea),capacity,vacancy:vacant/units,household:4,unitArea:72};
         sk.params.builtArea=area+round(buildings.reduce((s,b)=>s+PI*b.size**2,0)+PI*55*55);
         // 树冠落在宅地一旁，不能压住屋面、入口或巷道。
         const greens=trees.filter(([x,y,r])=>{
@@ -135,7 +137,7 @@
             return !houses.some(o=>(x-o.x)**2+(y-o.y)**2<(r+o.size+1.5)**2)
                 && !buildings.some(o=>(x-o.x)**2+(y-o.y)**2<(r+o.size+3)**2);
         });
-        return {houses,walks,grain,pads,buildings,lights,bridges,docks,roads,steps,grooves,wall,terraces,trees:greens,gates,island,ripples};
+        return {at,shore,ring,spokes,houses,walks,grain,pads,buildings,lights,bridges,docks,roads,steps,grooves,wall,terraces,trees:greens,gates,island,ripples};
     }
 
     const roofs=[
@@ -150,7 +152,7 @@
         ['#1e3040','#214a52','#36706c','#67a189','#90c7a0'],
         ['#3f3551','#524770','#7867a1','#aa94c1','#dec4da']
     ];
-    function draw(c,p,cam) {
+    function draw(c,p,cam,city3d) {
         const {cx,cy,w,h,s}=cam, W=w/(2*s),H=h/(2*s);
         if(abs(cx)>W+740||abs(cy)>H+740)return;
         const visible=(x,y,r)=>abs(x-cx)<W+r && abs(y-cy)<H+r;
@@ -200,6 +202,8 @@
                 circle(x,y,.83,'#ffda86');
             }
         }
+        // The 3D pass shares the plan and supplies all occupied surfaces above the spring.
+        if(city3d){c.restore();return;}
         for(const [i,level] of p.terraces.entries()) {
             const q=level.p, road=level.road;
             line(q,'#12242d8f',22);line(q,'#432f29',13);line(q,'#b87f49',8);line(q,'#503a29',3);

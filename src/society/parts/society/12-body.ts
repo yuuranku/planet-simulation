@@ -1,18 +1,19 @@
         // ================= 7. 城市选址（配额 + 缺口审计） =================
         progressSoc(options.transportCities ? '人文 · 读取现有城址' : '人文 · 城市选址', 0.9);
-        const streams = Uint8Array.from(order, (v: any) => v > 0 ? 1 : 0), major = Uint8Array.from(order, (v: any) => v >= 2 ? 1 : 0);
+        // 时令河仍是交通走廊，但通水不足八个月的河段不能扩散常年取水便利。
+        const streams = Uint8Array.from(order, (v, i) => v > 0 && (!waterSoc || waterSoc.riverReliability(riverCell[i]) >= 2 / 3) ? 1 : 0);
+        const major = Uint8Array.from(order, v => v >= 2 ? 1 : 0);
         const sc = Math.min(WSoc, HSoc);
         const riverAccess = proximity(streams, Math.max(2, Math.min(12, Math.round(sc / 96)))), majorAccess = proximity(major, Math.max(2, Math.min(10, Math.round(sc / 110))));
-        const lakeAccess = proximity(lake, Math.max(1, Math.min(5, Math.round(sc / 180))));
-        const confluence = proximity(Uint8Array.from(incoming, (v: any, i: any) => v >= 2 && order[i] ? 1 : 0), Math.max(2, Math.min(8, Math.round(sc / 144))));
-        const groundwater = new Float32Array(N);
-        {
+        const lakeAccess = waterSoc ? freshShore : proximity(lake, Math.max(1, Math.min(5, Math.round(sc / 180))));
+        const confluence = proximity(Uint8Array.from(incoming, (v, i) => v >= 2 && order[i] ? 1 : 0), Math.max(2, Math.min(8, Math.round(sc / 144))));
+        if (!waterSoc) {
             let ref = 1;
-            const qs: any = [];
+            const qs: number[] = [];
             for (let i = 0; i < N; i++)
                 if (domain[i] && qSoc[i] > 0)
                     qs.push(qSoc[i]);
-            qs.sort((a: any, b: any) => a - b);
+            qs.sort((a, b) => a - b);
             ref = Math.max(1, qs[Math.floor(qs.length * 0.96)] || 1);
             for (let i = 0; i < N; i++)
                 if (domain[i])
@@ -21,6 +22,8 @@
         const fresh = new Float32Array(N);
         for (let i = 0; i < N; i++)
             fresh[i] = domain[i] ? Math.max(riverAccess[i], lakeAccess[i], groundwater[i]) : 0;
+        if (geoSitesSoc) for (const [i, flow] of geoSitesSoc.springSupply)
+            fresh[i] = Math.max(fresh[i], Math.sqrt(flow));
         const riverBank = new Uint8Array(N);
         for (let i = 0; i < N; i++)
             if (domain[i] && (order[i] || [1, 3, 4, 6].some((d: any) => { const j = NB[i * 8 + d]; return j >= 0 && order[j]; })))
@@ -52,7 +55,7 @@
         const siteScore = new Float32Array(N);
         if (options.M) G.MagicCivil.attract(options.M, WSoc, HSoc, siting.towns);
         for (let i = 0; i < N; i++) {
-            if (!domain[i] || !civ[i] || (options.siteCulture != null && options.draftCultures.layer[i] !== options.siteCulture)) {
+            if (!domain[i] || !civ[i] || !canSettleAt(i) || (options.siteCulture != null && options.draftCultures.layer[i] !== options.siteCulture)) {
                 siteScore[i] = -Infinity;
                 continue;
             }
@@ -62,8 +65,30 @@
             const human = 0.16 * access[i] + 0.05 * influence[i] / 3 + 0.08 * pSacred[i] + 0.07 * pJunction[i] + 0.04 * pLanding[i];
             siteScore[i] = 0.4 * popRel[i] + 0.15 * pot[i] + 0.14 * hab[i] + 0.1 * fresh[i] + 0.03 * riverScore + 0.03 * confluence[i] + 0.05 * oceanCoast[i] + 0.06 * lakeCoast[i] + 0.1 * hab[i]
                 - 0.18 * dryNeed * (1 - fresh[i]) - 0.22 * terrainPen + human + 0.035 * layout[i] + siting.towns[i];
+            if (geoSitesSoc && geoSoc) {
+                // 同一人文格常含河滩和台地。按实际陆地覆盖计风险，轻度泛滥保留滨水优势。
+                const f = 2 * (Math.floor(i / WSoc) * FW + i % WSoc);
+                let exposed = 0, count = 0;
+                for (let k = 0; k < 4; k++) {
+                    const j = f + (k & 1) + (k >> 1) * FW;
+                    if (PE[j] <= 0 || HL[j] || CS[j] === 2) continue;
+                    exposed += geoSoc.surface.flood[j];
+                    count++;
+                }
+                // 内海港与盐湖港只有交通优势。极旱地即使邻近矿藏，也须有可饮用的本地水源。
+                if (!count || (Pr[i] < 80 && !freshShore[i] && groundwater[i] < .12 &&
+                    !geoSitesSoc.springSupply.has(i) && !(riverBank[i] && riverAccess[i] >= .5))) {
+                    siteScore[i] = -Infinity;
+                    continue;
+                }
+                siteScore[i] -= 0.1 * (exposed / (255 * count)) ** 2;
+                if (geoSitesSoc.portScores[i])
+                    siteScore[i] += 0.24 * (geoSitesSoc.portScores[i] / 255 - 0.32);
+                siteScore[i] += 0.28 * (geoSitesSoc.mine.get(i) || 0);
+            }
         }
-        const watered = (i: any) => (oceanCoast[i] || lakeCoast[i] || fresh[i] >= 0.26) && popRel[i] >= popFloor * 0.45;
+        const watered = (i: number) => (fresh[i] >= .26 || ((oceanCoast[i] || lakeCoast[i]) &&
+            (!waterSoc || Pr[i] >= 150 || fresh[i] >= .12))) && popRel[i] >= popFloor * .45;
         const urbanValid = new Uint8Array(N);
         for (let i = 0; i < N; i++)
             urbanValid[i] = urbanPhysical[i] && civ[i] && isFinite(siteScore[i]) && (popRel[i] >= popFloor || watered(i)) ? 1 : 0;
@@ -79,7 +104,7 @@
                 if (urbanValid[i])
                     values[i] = 0.01 + 0.99 * (siteScore[i] - low) / (high - low || 1);
             // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return
-            return { values, seatScores: provinceSeatScores({ hab, pot, oceanCoast, order }) };
+            return { values, seatScores: provinceSeatScores({ hab, pot, oceanCoast, order, portScores }) };
         }
         let eligibleCells = 0, settledArea = 0, residents = 0;
         for (let i = 0; i < N; i++) {
@@ -96,7 +121,11 @@
         const lateReserve = Math.round(target * .07), preservedCells = new Set();
         // 海峡先由两岸地形确定。预留成对的港址后，其余城市按同一套间距、人口与供养规则生成。
         const straitSites: any = [], straitPorts = new Map();
-        const oasisSites = new Map();
+        interface OasisSoc {
+            cell: number; x: number; y: number; px: number; py: number; q: number; elev: number; score: number;
+            water?: number; spring?: number;
+        }
+        const oasisSites = new Map<number, OasisSoc>();
         // 远古地貌优先在有居民供养、确有临海陆格的岸段留出港址。
         // 城市仍由通常的文明、政权、人口、道路与历史流程生成。
         const ancientPorts = new Map();
@@ -143,29 +172,39 @@
             siteScore[best.i] += .24;
         }
         // 沙漠水源和城址在修路前配对。保留水边的可居住陆格，城镇仍须满足最低供养条件。
-        function selectOasisTowns(limit: any) {
+        function selectOasisTowns(limit: number) {
             if (!limit) return;
-            const candidates: any = [];
-            const desert = (i: any) => Cl.biome[i] === 7 || Cl.biome[i] === 8;
+            const candidates: OasisSoc[] = [];
+            const desert = (i: number) => Cl.biome[i] === 7 || Cl.biome[i] === 8;
             for (let y = 4; y < PSoc.H - 4; y++) for (let x = 0; x < FW; x++) {
                 const i = y * FW + x;
-                if (!desert(i) || HQ[i] <= qth * .35 || PE[i] <= 0 || HL[i]) continue;
+                if (PE[i] <= 0 || HL[i]) continue;
+                const index = geoSitesSoc?.springIndex.get(i);
+                if (!desert(i) && index === undefined) continue;
+                // flow 是相对补给强度。折为选址用的等效供水量，不写回水系，也不与同源河流相加。
+                const flow = index !== undefined && waterSoc ? waterSoc.spring(i) : 0;
+                const river = waterSoc && !waterSoc.riverOpen(i) ? 0 : HQ[i];
+                const q = Math.max(river, qth * 3 * flow);
+                if (q <= qth * .35) continue;
                 const cell = (y >> 1) * WSoc + (x >> 1);
                 if (!urbanPhysical[cell] || !Number.isFinite(siteScore[cell]) || oceanCoast[cell] || lakeCoast[cell]) continue;
                 let dry = 0;
                 for (let dy = -3; dy <= 3; dy += 2) for (let dx = -3; dx <= 3; dx += 2)
                     if (desert((y + dy) * FW + (x + dx + FW) % FW)) dry++;
-                if (dry < 9 || !supportsTown(cell)) continue;
-                const px = (x ^ 1) + .5, py = (y ^ 1) + .5;
+                if (dry < (flow ? 5 : 9) || !supportsTown(cell)) continue;
+                const px = (flow ? x : x ^ 1) + .5, py = (flow ? y : y ^ 1) + .5;
                 if (!settlementClimateAt(settlementTerrain, px, py) || !routeSurface.segment(px, py, x+.5, y+.5, 0)) continue;
-                candidates.push({ cell, x: x+.5, y: y+.5, px, py, q: HQ[i], elev: PE[i],
-                    score: dry * Math.log1p(HQ[i] / qth) * (1 + Math.max(0, siteScore[cell])) });
+                const score = dry * Math.log1p(q / qth) * (1 + Math.max(0, siteScore[cell]));
+                candidates.push({ cell, x: x+.5, y: y+.5, px, py, q, elev: PE[i],
+                    ...(index !== undefined && geoSoc && { water: i, spring: geoSoc.springs.kind[index] }),
+                    // 有常年河水时只奖励泉源额外提供的水量，让独立复出口优先成为绿洲。
+                    score: score + 16 * Math.max(0, flow - river / (3 * qth)) });
             }
-            candidates.sort((a: any,b: any) => b.score - a.score);
+            candidates.sort((a, b) => b.score - a.score);
             const spacing = G.DataNaturals.BY_ID['nat-oasis'].minSpacingKm * clampSoc(R / 6371, .55, 1.6);
             for (const site of candidates) {
                 if ([...straitPorts.keys()].some((c: any) => gdist(c, site.cell) * cellKm < 360)) continue;
-                if ([...oasisSites.keys()].some((c: any) => gdist(c, site.cell) * cellKm < spacing)) continue;
+                if ([...oasisSites.keys()].some(c => gdist(c, site.cell) * cellKm < spacing)) continue;
                 oasisSites.set(site.cell, site);
                 if (oasisSites.size >= limit) break;
             }
@@ -253,13 +292,24 @@
             }
             if (!preservedCells.size && routeSurface && G.DataNaturals) {
                 const quota = Math.round(G.DataNaturals.BY_ID['nat-oasis'].quota[1] * clampSoc(R / 6371, .55, 1.6));
-                selectOasisTowns(Math.min(quota, Math.floor(target / 30), Math.max(0, baseN - straitPorts.size)));
+                selectOasisTowns(Math.min(quota, geoSoc ? Math.ceil(target / 30) : Math.floor(target / 30), Math.max(0, baseN - straitPorts.size)));
             }
             for (const cell of oasisSites.keys()) {
                 occupied.push(cell);
                 resolved.push([cell, siteScore[cell], 'oasis', 'urban']);
             }
-            push(spacedSelect(byScore(urbanValid, siteScore), budget(baseN - straitPorts.size - oasisSites.size), spacing, occupied), siteScore, null, 'urban');
+            // 浅井聚落沿枯季仍有稳定补给的旱地分布。占用普通城镇名额，不虚构天然绿洲、泉眼或河道。
+            const urbanOrder = byScore(urbanValid, siteScore);
+            let ordinary = baseN - straitPorts.size - oasisSites.size;
+            if (waterSoc && ordinary > 0 && !preservedCells.size) {
+                const wells = urbanOrder.filter((i: number) => Pr[i] < 250 && groundwater[i] >= .26 &&
+                    !freshShore[i] && !riverBank[i] && !geoSitesSoc?.springSupply.has(i) && supportsTown(i));
+                const towns = spacedSelect(wells, Math.min(ordinary, Math.round(target * .02)), spacing, occupied);
+                for (const i of towns)
+                    resolved.push([i, siteScore[i], oceanCoast[i] ? 'port' : lakeCoast[i] ? 'lake-port' : 'oasis', 'urban']);
+                ordinary -= towns.length;
+            }
+            push(spacedSelect(urbanOrder, budget(ordinary), spacing, occupied), siteScore, null, 'urban');
             // 海峡/内海出口的门户港
             const narrow = new Uint8Array(N);
             for (let i = 0; i < N; i++)
@@ -422,7 +472,7 @@
             for (const r of resolved) {
                 if (seenCell.has(r[0]))
                     continue;
-                if (!preservedCells.has(r[0]) && !supportsTown(r[0]))
+                if (!preservedCells.has(r[0]) && (!canSettleAt(r[0]) || (waterSoc && !Number.isFinite(siteScore[r[0]])) || !supportsTown(r[0])))
                     continue;
                 seenCell.add(r[0]);
                 finalSites.push(r);
@@ -443,7 +493,7 @@
             const metroN = Math.min(28, Math.max(8, Math.round(Math.sqrt(urbanR.length) * 1.45)));
             const cityLimit = Math.min(urbanR.length, metroN + Math.max(12, Math.round(urbanR.length * 0.3)));
             const settlements: any = [];
-            urbanR.concat(plainR).forEach((r: any, rank: any) => {
+            urbanR.concat(plainR).forEach((r: any, rank: number) => {
                 const [c, score, forced, cat] = r;
                 let type = ancientPorts.has(c) ? 'port' : oasisSites.has(c) ? 'oasis' : forced || (oceanCoast[c] ? 'port' : lakeCoast[c] ? 'lake-port' : riverBank[c] ? 'river-city' : annualN[c] < 0.065 ? 'oasis' : 'market');
                 let tier = cat === 'plain-town' ? 'town' : rank < metroN ? 'metropolis' : rank < cityLimit ? 'city' : 'town';
@@ -466,7 +516,7 @@
             const fx = worldTree.x+.5, fy = worldTree.y+.5, cell = treeCell, fcell = treePixel;
             const existing = settlements.find((s: any)=>s.cell===cell && (s.editX===undefined || (s.editX===fx && s.editY===fy)));
             // 手工锁定整张城市清单时只关联已有城镇，其余世界保留唯一树城。
-            if (existing || !options.transportCities) {
+            if (existing || (!options.transportCities && canSettleAt(cell))) {
                 const town = existing || {cell,score:Number.isFinite(siteScore[cell]) ? siteScore[cell] : .35};
                 if (!existing) settlements.push(town);
                 if (town.editX === undefined) Object.assign(town,{fx,fy,fcell});
@@ -476,7 +526,7 @@
         if (options.M?.settings.terrain && options.M.settings.enabled && !options.transportCities && !options.citiesOnly && !options.authored && !preservedCells.size) {
             const refuge = G.IceRefuge.select({ P: PSoc, Cl, Hy, M:options.M, domain, civ, weight, popTotal, pot, oceanCoast, seaIce,
                 cosL, cellKm, supportsTown, settlements, surface:routeSurface });
-            if (refuge) {
+            if (refuge && canSettleAt(refuge.cell)) {
                 settlementTerrain.refugeCell = refuge.fcell;
                 settlements.push(refuge);
             }
@@ -493,7 +543,7 @@
                 if (!group) { group = { area: 0, people: 0, cells: [], sites: [] }; groups.set(id, group); }
                 group.area += areaSoc[(i / WSoc) | 0];
                 group.people += weight[i] * popTotal;
-                if (group.area <= 2000000 && domain[i] && civ[i] > 0 && !ice[i]) group.cells.push(i);
+                if (group.area <= 2000000 && domain[i] && civ[i] > 0 && !ice[i] && canSettleAt(i) && (!waterSoc || Number.isFinite(siteScore[i]))) group.cells.push(i);
             }
             for (const site of settlements) groups.get(comp[site.cell])?.sites.push(site.cell);
             for (const group of groups.values()) {

@@ -10,9 +10,11 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 const ROOT = path.join(__dirname, "..");
-const PINNED_HASH = "b988a059afd0040d";
-const COASTAL_HASH = "667d043d7f589c51";
-const VALLEY_HASH = "8d6ed893c3d31481";
+const PINNED_HASH = "e908f01a0f053ece";
+// 港口沿修圆后的海岸轮廓选址，码头和连接道路随轮廓生成。
+const COASTAL_HASH = "8909e0df975f87f6";
+// 河谷依据实测水陆边界布置两岸宅地和接街小巷。
+const VALLEY_HASH = "c7f3ce0aa931d055";
 
 function loadWorker(onPost) {
     const sandbox = { console, URL, performance, WebAssembly, setTimeout, clearTimeout, queueMicrotask };
@@ -124,7 +126,7 @@ function valleyInput(seed) {
     return inp;
 }
 
-async function generate(withWasm, makeInput = syntheticInput) {
+async function generate(withWasm, makeInput = syntheticInput, culture) {
     const msgs = [];
     const worker = loadWorker(m => msgs.push(m));
     if (withWasm) {
@@ -136,6 +138,7 @@ async function generate(withWasm, makeInput = syntheticInput) {
         worker.TownPathKernel.bindTerrainPrep(wasm);
     }
     const axes = { culture: "auto", material: "auto", terrain: "auto", kind: "auto", plan: "auto" };
+    if (culture) axes.culture = culture;
     await worker.onmessage({ data: { type: "skeleton", job: 1, input: makeInput(7), axes, variant: 0 } });
     const err1 = msgs.find(m => m.type === "error");
     assert.ok(!err1, "skeleton 报错: " + (err1 && err1.message));
@@ -180,3 +183,173 @@ for (const sc of SCENARIOS) {
         sc.check(sk);
     });
 }
+
+test("微型聚落按人口安置住户，普通居民点不生成城堡", async () => {
+    const { report, skeleton } = await generate(false, seed => {
+        const input = syntheticInput(seed);
+        Object.assign(input.city, { tier: "site", population: 3, type: "market" });
+        return input;
+    });
+    assert.equal(report.ok, true);
+    assert.equal(skeleton.city.kind, "town");
+    assert.equal(skeleton.stats.housing.buildings, 1);
+});
+
+test("大图同向道路分别接入城图，优先于窗口外推导的来路", async () => {
+    const { report, skeleton } = await generate(false, seed => {
+        const input = syntheticInput(seed);
+        input.roads = [100, 112, 260].map(y => ({ cls: "regional", pts: Float32Array.of(0, 0, 1250, y * 1.25) }));
+        // 窗口外擦过的干路也朝这个方向，不能顶替实测入口。
+        input.roads.push({ cls: "trunk", pts: Float32Array.of(1100, 110, 1350, 110) });
+        return input;
+    });
+    assert.equal(report.ok, true);
+    for (const y of [100, 112, 260]) {
+        assert.ok(skeleton.roads.some(({ pts }) => [0, 2].some(i =>
+            Math.hypot(pts[i] - 1000, pts[i + 1] - y) < 1)));
+    }
+});
+
+test("世界道路跨过宽河仍与城内连通，各孔桥面不超过材料跨径", async () => {
+    const { report, skeleton: sk } = await generate(false, seed => {
+        const input = valleyInput(seed);
+        input.rivers[0].pts = Float32Array.of(-1400, -320, 215, 0, 100, 215, 1400, 520, 215);
+        input.roads = [{ cls: "regional", pts: Float32Array.of(0, -1400, 0, 1400) }];
+        return input;
+    });
+    assert.equal(report.ok, true);
+    assert.equal(report.roads.components, 1);
+    for (const y of [-1000, 1000]) {
+        assert.ok(sk.roads.some(({ cls, pts }) => cls <= 1 && [0, 2].some(i =>
+            Math.hypot(pts[i], pts[i + 1] - y) < 1)));
+    }
+    const deck = sk.roads.filter(road => road.bridge && road.abutments.includes(false));
+    assert.ok(deck.length >= 2);
+    for (const { pts } of deck) {
+        assert.ok(Math.hypot(pts[2] - pts[0], pts[3] - pts[1]) <= sk.params.maxBridgeSpan + .01);
+    }
+});
+
+test("山口按偏离中心的过境路生成，两门前坡度平缓，两翼连接山脊", () => {
+    const input = syntheticInput(5);
+    input.city.type = "pass";
+    input.city.fort = { siteType: "mountain-pass", capacity: 760, guards: 640 };
+    input.city.population = 640;
+    input.elevation.fill(230);
+    const y = 125;
+    input.roads = [{ cls: "trunk", pts: new Float32Array([-1200, y, 1200, y]) }];
+    const town = loadWorker(() => {});
+    const site = new town.Site(town.shapeLand(input, null));
+    const z = site.groundAt(0, y);
+    for (const side of [-1, 1]) {
+        assert.ok(Math.abs(site.groundAt(side * 120, y) - z) < 7);
+        assert.ok(site.groundAt(0, y + side * 230) - z > 36);
+    }
+});
+
+test("湖岸按连续水陆分界生成，斜岸不被粗格裁成台阶", () => {
+    const input = syntheticInput(5);
+    input.city.type = "lake-port";
+    input.region.sigma = 5;
+    input.climate.precipMm = 170;
+    input.elevation.fill(32);
+    const { cell, n, half } = input.frame;
+    for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) {
+        const wet = i * cell - half > 350 + (j * cell - half) * .14;
+        input.waterKind[k] = wet ? 2 : 0;
+        input.land[k] = wet ? -1 : 1;
+    }
+    const { kind, nf } = loadWorker(() => {}).shapeLand(input, null).fine;
+    let last;
+    for (let j = 0; j < nf; j++) {
+        const bank = kind.subarray(j * nf + Math.floor(nf / 2), (j + 1) * nf).indexOf(2);
+        assert.ok(bank > 0);
+        if (j) assert.ok(Math.abs(last - bank) <= 2, "斜岸突然跨过多个细格，行 " + j);
+        last = bank;
+    }
+});
+
+test("相对水深相同的高原湖与低地湖生成同一小岛，岛外不露出矩形湖床", () => {
+    const worker = loadWorker(() => {});
+    function island(z) {
+        const nf = 351, cf = 12;
+        const dem = new Float32Array(nf * nf).fill(z - 3);
+        const level = new Float32Array(nf * nf).fill(z);
+        const kind = new Uint8Array(nf * nf).fill(2);
+        for (let k = 0; k < kind.length; k++) if (k % nf <= 205) {
+            dem[k] = z + 1;
+            level[k] = -1e9;
+            kind[k] = 0;
+        }
+        const result = worker.dressCoast({}, { nf, cf, dem, kind, level }, [], 1, 200, .22);
+        assert.equal(result.islets, 1);
+        const dry = [];
+        for (let k = 0; k < kind.length; k++) if (k % nf > 205 && !kind[k]) {
+            assert.ok(dem[k] >= z);
+            dry.push(k);
+        }
+        assert.ok(dry.length > 10);
+        return dry;
+    }
+    const reference = island(0);
+    assert.deepEqual(island(-30), reference);
+    assert.deepEqual(island(3920), reference);
+});
+
+test("百人沿街集镇按实际户数分宅，一两座大院不能替代整座镇", { timeout: 90000 }, async () => {
+    for (const [make, seed, population, culture, seat] of [
+        [syntheticInput, 19, 100, "east", false],
+        [coastalInput, 700, 103, "mideast", true],
+        [coastalInput, 331, 240, "east", false],
+    ]) {
+        const { report, skeleton } = await generate(false, () => {
+            const input = make(seed);
+            input.key.worldSeed = seed;
+            Object.assign(input.city, { population, seat, type: make === coastalInput ? "port" : "market" });
+            input.city.realm.pop = population * 4;
+            return input;
+        }, culture);
+        assert.ok(report.ok);
+        const h = skeleton.stats.housing;
+        assert.ok(h.buildings >= population / 8, seed + " 临街住宅不足");
+        assert.ok(h.capacity >= population);
+        assert.ok(h.vacancy < .25);
+        assert.equal(h.vacant, Math.max(0, h.units - Math.ceil(population / h.household)));
+    }
+});
+
+test("海床城市按地势接出外街，密封城保留气闸与穹室，中世纪不凭空围上城墙", { timeout: 180000 }, async () => {
+    function seabed(aquatic, seed) {
+        const input = syntheticInput(7);
+        input.city.lib.plan = {
+            tradition: "astral", plan: aquatic ? "organic" : "radial", wall: "none", moat: "none",
+            suburb: aquatic ? "ribbon" : "none"
+        };
+        Object.assign(input.city, {
+            era: "medieval", type: "seabed", realm: null,
+            deep: {
+                kind: "seabed", seed, aquatic, domes: aquatic ? 0 : 6, source: "海鱼", level: -441,
+                terrain: "热泉", geology: 5, flow: 73, food: 85, ore: 62, heat: 81, directions: [0.6]
+            }
+        });
+        input.roads = [{ cls: "regional", pts: Float32Array.of(0, 0, 1100, 750) }];
+        return input;
+    }
+    const open = await generate(false, () => seabed(true, 89));
+    const repeat = await generate(true, () => seabed(true, 89));
+    const other = await generate(true, () => seabed(true, 514));
+    const sealed = await generate(true, () => seabed(false, 89));
+    assert.equal(repeat.report.hash, open.report.hash);
+    assert.notEqual(other.report.hash, open.report.hash);
+    for (const { report, skeleton } of [open, other, sealed]) {
+        assert.ok(report.ok);
+        assert.equal(skeleton.city.wall, "none");
+        assert.ok(skeleton.labels.some(label => label.text === "渔获行会"));
+        assert.ok(!skeleton.labels.some(label => label.text === "采藻作坊"));
+    }
+    assert.ok(open.skeleton.blocks.some(b => b.suburb));
+    assert.equal(open.skeleton.deep.shells.length, 0);
+    assert.equal(sealed.skeleton.deep.shells.length, 6);
+    assert.ok(!sealed.skeleton.blocks.some(b => b.suburb));
+    assert.ok(sealed.skeleton.blocks.some(b => b.wonderQuarter === "deep-seal"));
+});

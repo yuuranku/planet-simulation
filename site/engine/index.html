@@ -2,39 +2,48 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <script src="entry-init.js"></script>
+  <script src="entry-init.js?v=180010"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-  <title>星球推演 1.7.11</title>
-  <link rel="stylesheet" href="style.css?build=1703r1">
-  <link rel="stylesheet" href="app/timeline.css?build=1703r1">
-  <link rel="stylesheet" href="app/power-rank.css?build=1703r1">
-  <link rel="stylesheet" href="app/military-map.css?build=1703r1">
-  <link rel="stylesheet" href="app/person.css?build=1703r1">
-  <link rel="stylesheet" href="app/mobile.css?build=1703r1">
-  <link rel="stylesheet" href="app/theme.css?build=1703r1">
-  <link rel="stylesheet" href="app/sheet.css?build=1703r1">
-  <link rel="stylesheet" href="app/depth.css?build=1703r1">
-  <link rel="stylesheet" href="app/left-dock.css?build=1703r1">
-  <link rel="stylesheet" href="app/creation-studio.css?build=1711perf1">
-  <link rel="stylesheet" href="app/export-studio.css?build=1711perf1">
-  <link rel="stylesheet" href="town/town.css?build=1703r1">
-  <script src="../app/viewport.js?v=1703r2"></script>
-  <script src="app/mobile.js?build=1711perf1"></script>
-  <script src="app/sheet.js?build=1703r1"></script>
-  <link rel="stylesheet" href="../app/engine-theme.css?v=1703r1">
-  <link rel="stylesheet" href="app/poi.css?build=1703r1">
-  <link rel="stylesheet" href="app/map-detail.css?build=1703r1">
-  <link rel="stylesheet" href="app/android.css?build=1703r1">
+  <title>星球推演 1.8.0</title>
+  <link rel="stylesheet" href="style.css?build=180010">
+  <link rel="stylesheet" href="app/timeline.css?build=180010">
+  <link rel="stylesheet" href="app/power-rank.css?build=180010">
+  <link rel="stylesheet" href="app/military-map.css?build=180010">
+  <link rel="stylesheet" href="app/person.css?build=180010">
+  <link rel="stylesheet" href="app/mobile.css?build=180010">
+  <link rel="stylesheet" href="app/theme.css?build=180010">
+  <link rel="stylesheet" href="app/sheet.css?build=180010">
+  <link rel="stylesheet" href="app/depth.css?build=180010">
+  <link rel="stylesheet" href="app/left-dock.css?build=180010">
+  <link rel="stylesheet" href="app/creation-studio.css?build=180010">
+  <link rel="stylesheet" href="app/export-studio.css?build=180010">
+  <link rel="stylesheet" href="town/town.css?build=180010">
+  <script src="../app/viewport.js?v=180010"></script>
+  <script src="app/mobile.js?build=180010"></script>
+  <script src="app/sheet.js?build=180010"></script>
+  <link rel="stylesheet" href="../app/engine-theme.css?v=180010">
+  <link rel="stylesheet" href="app/poi.css?build=180010">
+  <link rel="stylesheet" href="app/map-detail.css?build=180010">
+  <link rel="stylesheet" href="app/android.css?build=180010">
 </head>
 <body>
   <!-- 顶栏：标志 · 标题 · 远山线描 · 罗盘 -->
   <header class="appbar" id="appbar">
-    <div class="appbar-brand"><span class="appbar-logo" data-ui-icon="logo"></span><b>星球推演<i>·</i>1.7.11</b><em></em><span class="appbar-sub">构建世界 · 推演演化 · 绘制文明</span></div>
+    <div class="appbar-brand"><span class="appbar-logo" data-ui-icon="logo"></span><b>星球推演<i>·</i>1.8.0</b><em></em><span class="appbar-sub">构建世界 · 推演演化 · 绘制文明</span></div>
     <span class="appbar-art" data-ui-icon="mountains" aria-hidden="true"></span>
     <span class="appbar-compass" data-ui-icon="compass" aria-hidden="true"></span>
   </header>
   <main id="stage">
     <canvas id="map" aria-label="世界地图"></canvas>
+    <div id="cityArrival" role="status" aria-atomic="true" aria-hidden="true">
+      <div>
+        <svg width="36" height="30" viewBox="0 0 36 30" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M2 27h32M5 27V9h6v5h14V9h6v18M3 9l5-6 5 6M23 9l5-6 5 6M14 27v-4a4 4 0 0 1 8 0v4M8 15v4m20-4v4"/>
+        </svg>
+        <strong id="cityArrivalName"></strong>
+        <small id="cityArrivalStage"></small>
+      </div>
+    </div>
     <div class="map-frame" aria-hidden="true"><i data-ui-icon="corner"></i><i data-ui-icon="corner"></i><i data-ui-icon="corner"></i><i data-ui-icon="corner"></i></div>
     <div id="tip" class="tip" hidden></div>
   </main>
@@ -86,18 +95,38 @@
     <button class="layer-btn" id="layerBtn"><img id="layerThumb" alt=""><span><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>辅助图层</span></button>
     <div class="legend-wrap">
       <button class="card legend-btn" id="legendBtn"><span id="legendTitle">地形与水系图例</span><span id="currentKey" class="current-key" hidden></span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
-      <div class="card legend" id="legend" hidden></div>
+      <div class="card legend" id="legend" role="region" aria-labelledby="legendTitle" hidden></div>
     </div>
     <button class="card roll-chip" id="rollBtn" title="单独重摇当前这张专题图：上游的地形与环境不变" hidden><span data-ui-icon="dice"></span><b>重摇本图</b><small id="rollVer"></small></button>
   </div>
 
   <!-- 右下：缩放 + 比例尺 -->
   <div class="bottomright">
+    <div id="terrainControl" hidden>
+      <button id="terrainToggle" type="button" aria-pressed="false" title="切换三维地形">3D</button>
+      <div id="terrainAngles" hidden>
+        <button type="button" id="terrainNorth" title="恢复北向和默认倾角" aria-label="恢复北向和默认倾角">
+          <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" stroke-dasharray="1 3.712"/><path d="M20 4 14 23 20 20 26 23Z" fill="var(--signal,#f54e00)"/><path d="M20 36 14 23 20 20 26 23Z" fill="currentColor"/></svg>
+        </button>
+        <button type="button" id="terrainOptions" title="调整三维视角" aria-controls="terrainPanel" aria-expanded="false">45°</button>
+      </div>
+      <div id="terrainPanel" hidden>
+        <header>三维地形<button id="terrainClose" type="button" aria-label="收起视角设置">×</button></header>
+        <label>倾角<input id="terrainTilt" type="range" min="0" max="65" value="45"><output></output></label>
+        <label>旋转<input id="terrainYaw" type="range" min="-180" max="180" value="0"><output></output></label>
+        <label>起伏<input id="terrainLift" type="range" min="25" max="200" step="5" value="100"><output></output></label>
+        <label><input type="checkbox" id="terrainLines" checked>等高线</label>
+        <label><input type="checkbox" id="terrainModels" checked>城镇与关隘图标</label>
+        <label><input type="checkbox" id="terrainWorks" checked>大型工程</label>
+        <label><input type="checkbox" id="terrainPaper">纸色浮雕</label>
+        <p>拖动平移 · 右键拖动旋转和倾斜<br>滚轮缩放 · 点击指北针复位</p>
+      </div>
+    </div>
     <div id="detailNav" hidden>
-      <button id="detailMenu" type="button" aria-expanded="false" aria-controls="detailSites" title="放大到附近的城市、人文奇观、自然奇观或重大工程">实景</button>
+      <button id="detailMenu" type="button" aria-expanded="false" aria-controls="detailSites" title="查看附近实景">实景</button>
       <div id="detailSites" hidden>
         <div class="detail-head"><b>附近实景</b><button type="button" id="detailClose" aria-label="关闭">×</button></div>
-        <p>点击地图标记居中放大，或对准地点滚动滚轮。</p>
+        <p>点击地图标记拉近查看。三维地图中，选择下方地点进入实景。</p>
         <div id="detailChoices"></div>
       </div>
       <aside id="detailInfo" aria-labelledby="detailPlace" hidden>
@@ -124,7 +153,7 @@
   <section class="card panel" id="layerPanel" hidden>
     <header><h2>辅助图层</h2><button class="x" data-close="layerPanel" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
     <div class="tabs" id="tabs" hidden>
-      <button data-tab="geo" class="on">地理</button><button data-tab="human">人文</button><button data-tab="season">季风与洋流</button><button data-tab="plates">板块</button>
+      <button data-tab="geo" class="on">地理</button><button data-tab="human">人文</button><button data-tab="season">季风与洋流</button><button data-tab="plates">板块与地质</button>
     </div>
     <div class="panel-body" id="panelBody"></div>
   </section>
@@ -147,7 +176,8 @@
     <button data-act="home">首页 · 我的世界</button>
     <button data-act="library">文化库</button>
     <button data-act="religions">宗教库</button>
-    <button data-act="species">种族库</button>
+    <button data-act="species">物种库</button>
+    <button data-act="resources">资源库</button>
     <button data-act="wizard">创建世界…</button>
     <button data-act="studio">编辑地图<small>切到哪张图就改哪张：地形、国家、省份、文化、城市、道路</small></button>
     <button data-act="reseed">同样设定，换一颗星球</button>
@@ -197,14 +227,14 @@
     <div class="home-inner">
       <header class="home-head">
         <div class="home-logo"><span data-ui-icon="logo"></span><b>世界生成器</b></div>
-        <div class="home-actions"><button class="hbtn" id="homeLib"><svg viewBox="0 0 24 24"><path d="M4 5.5h6.5a2 2 0 0 1 2 2V19a1.6 1.6 0 0 0-1.6-1.6H4zM20 5.5h-6.5a2 2 0 0 0-2 2V19a1.6 1.6 0 0 1 1.6-1.6H20z"/></svg>文化库 <small id="homeLibCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeRel"><svg viewBox="0 0 24 24"><path d="M12 4c2.2 2.6 2.2 5.4 0 8-2.2-2.6-2.2-5.4 0-8zM12 12c3.2-1.6 6-1 8 1.6-3 1.8-5.8 1.2-8-1.6zM12 12c-3.2-1.6-6-1-8 1.6 3 1.8 5.8 1.2 8-1.6zM12 12v8M8 20h8"/></svg>宗教库 <small id="homeRelCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeSpecies"><svg viewBox="0 0 24 24"><circle cx="7" cy="9" r="1.9"/><circle cx="12" cy="6.6" r="1.9"/><circle cx="17" cy="9" r="1.9"/><path d="M12 12.5c3.3 0 5 3.6 3.6 5.6-1 1.4-2.4.6-3.6.6s-2.6.8-3.6-.6C7 16.1 8.7 12.5 12 12.5z"/></svg>种族库 <small id="homeSpeciesCount"></small></button><button class="btn primary" id="homeCreate">＋ 创建世界</button></div>
+        <div class="home-actions"><button class="hbtn" id="homeLib"><svg viewBox="0 0 24 24"><path d="M4 5.5h6.5a2 2 0 0 1 2 2V19a1.6 1.6 0 0 0-1.6-1.6H4zM20 5.5h-6.5a2 2 0 0 0-2 2V19a1.6 1.6 0 0 1 1.6-1.6H20z"/></svg>文化库 <small id="homeLibCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeRel"><svg viewBox="0 0 24 24"><path d="M12 4c2.2 2.6 2.2 5.4 0 8-2.2-2.6-2.2-5.4 0-8zM12 12c3.2-1.6 6-1 8 1.6-3 1.8-5.8 1.2-8-1.6zM12 12c-3.2-1.6-6-1-8 1.6 3 1.8 5.8 1.2 8-1.6zM12 12v8M8 20h8"/></svg>宗教库 <small id="homeRelCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeSpecies"><svg viewBox="0 0 24 24"><circle cx="7" cy="9" r="1.9"/><circle cx="12" cy="6.6" r="1.9"/><circle cx="17" cy="9" r="1.9"/><path d="M12 12.5c3.3 0 5 3.6 3.6 5.6-1 1.4-2.4.6-3.6.6s-2.6.8-3.6-.6C7 16.1 8.7 12.5 12 12.5z"/></svg>物种库 <small id="homeSpeciesCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeResources"><svg viewBox="0 0 24 24"><path d="M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>资源库 <small id="homeResourceCount"></small></button><button class="btn primary" id="homeCreate">＋ 创建世界</button></div>
       </header>
       <div id="homeJobSec" hidden><h2>正在推演</h2><div class="home-sub"><span>推演完成后会出现在下方“已保存的世界”。</span><span id="homeJobCount"></span></div>
       <div class="wgrid" id="homeJobs"></div>
       <div class="home-sep"></div></div>
       <h2 class="home-title">已保存的世界<span class="home-flourish" data-ui-icon="flourish" aria-hidden="true"></span></h2><div class="home-sub"><span>打开地图，继续探索。双击世界名称可改名。 <button class="link" id="homeDrafts" hidden>继续编辑草稿</button></span><span><button class="link" id="homeImport">导入世界文件</button> · <span id="homeCount"></span></span></div>
       <div class="wgrid" id="homeSaved"></div>
-      <footer class="home-foot"><span>世界生成器 1.7.11 <a href="#" id="homeNotes" class="home-notes">更新说明</a></span><span>你的世界保存在本机浏览器中，可导出为文件。世界文件包含设定、原图、人物与标记，打开时重新推演；支持的旧版 ZIP 存档可以在本版重新推演。</span></footer>
+      <footer class="home-foot"><span>世界生成器 1.8.0 <a href="#" id="homeNotes" class="home-notes">更新说明</a></span><span>你的世界保存在本机浏览器中，可导出为文件。世界文件包含设定、原图、人物与标记，打开时重新推演；支持的旧版 ZIP 存档可以在本版重新推演。</span></footer>
     </div>
   </section>
 
@@ -234,14 +264,7 @@
     </div>
     <input type="file" id="relFile" accept=".json,application/json" hidden>
   </section>
-  <!-- 种族库 -->
-  <section class="home lib" id="speciesPage" hidden>
-    <div class="home-inner">
-      <header class="home-head"><div class="home-logo"><button class="btn ghost" id="speciesBack">← 返回</button><b>种族库</b></div>
-        <div class="home-actions"><button class="btn ghost" id="speciesAll">全选</button><button class="btn ghost" id="speciesImport">导入 JSON</button><button class="btn ghost" id="speciesExport">导出所选</button><button class="btn primary" id="speciesNew">＋ 新建种族</button></div></header>
-      <p class="home-sub" id="speciesSummary"></p><div class="lgrid" id="speciesGrid"></div>
-    </div><input type="file" id="speciesFile" accept=".json,application/json" hidden>
-  </section>
+  <input type="file" id="speciesFile" accept=".json,application/json" hidden>
   <div class="overlay" id="libModal" hidden><div class="card libmodal" id="libModalBody"></div></div>
 
   <div class="card style-panel" id="stylePanel" hidden>
@@ -252,118 +275,178 @@
   <div class="card city-card" id="cityCard" hidden></div>
   <div class="toast" id="toast" hidden></div>
 
-  <script src="app/ui-icons.js?build=1703r1"></script>
-  <script src="core/admin.js?build=1711perf1"></script>
-  <script src="core/noise-core.js?build=1711perf1"></script>
-  <script src="core/noise.js?build=1711perf1"></script>
-<script src="core/world-tree.js?build=1711perf1"></script>
-  <script src="core/libraries.js?build=1711perf1"></script>
-  <script src="city/city-libraries.js?build=1703r1"></script>
-  <script src="core/culture-ext.js?build=1711perf1"></script>
-  <script src="core/naming.js?build=1711perf1"></script>
-  <script src="core/human-rules.js?build=1711perf1"></script>
-  <script src="core/history/date.js?build=1711perf1"></script>
-  <script src="core/military.js?build=1711perf1"></script>
-  <script src="core/terrain-coast.js?build=1711perf1"></script>
-  <script src="core/terrain-import.js?build=1711perf1"></script>
-  <script src="core/hydro.js?build=1711perf1"></script>
-  <script src="core/soil.js?build=1711perf1"></script>
-  <script src="app/world-assets.js?build=1711r3"></script>
-  <script src="app/world-package.js?build=1711perf1"></script>
-  <script src="app/assets/png-decoder-libs.js?build=1711perf1"></script>
-  <script src="app/png-decoder.js?build=1711perf1"></script>
-  <script src="app/map-import.js?build=1711perf1"></script>
-  <link rel="stylesheet" href="app/magic-settings.css?build=1703r1">
-<script src="app/magic-settings.js?build=1703r1"></script>
-<link rel="stylesheet" href="app/mod-manager.css?build=1711playset2">
-<script src="core/mod-manifest.js?build=1711perf1"></script>
-<script src="../app/mod-navigation.js?v=1711overlay8"></script>
-<script src="core/mod-archive.js?build=1711compat1"></script>
-<script src="core/mod-overlay.js?build=1711compat3"></script>
-<script src="app/config.js?build=1711perf1"></script>
-  <script src="app/military-settings.js?build=1703r1"></script>
-  <script src="app/trait-editor.js?build=1703r1"></script>
-  <script src="app/wizard.js?build=1711perf1"></script>
-  <script src="data/naturals.js?build=1711perf1"></script>
-  <script src="data/works.js?build=1711perf1"></script>
-  <script src="data/wonders.js?build=1711perf1"></script>
-  <script src="app/icons.js?build=1703r1"></script>
-  <script src="app/poi-render.js?build=1711perf1"></script>
-  <script src="app/poi-ui.js?build=1703r1"></script>
-  <script src="app/fort-lifecycle.js?build=1703r1"></script>
-  <script src="app/tile-store.js?build=1711perf1"></script>
-  <script src="app/map.js?build=1711perf1"></script>
-<link rel="stylesheet" href="app/deep-map.css?build=1703r1">
-<script src="app/deep-relief.js?build=1703r1"></script>
-<script src="app/deep-map.js?build=1711perf1"></script>
-  <script src="app/compo-map.js?build=1703r3"></script>
-  <script src="app/home.js?build=1711perf1"></script>
-  <script src="app/religion-lib.js?build=1711perf1"></script>
-  <script src="app/species-lib.js?build=1703r2"></script>
-  <script src="app/library-desk.js?build=1703r1"></script>
-  <script src="town/institution-art.js?build=1711-town10"></script>
-  <script src="town/prefab-kit.js?build=1703r1"></script>
-  <script src="town/civic-prefabs.js?build=1703r1"></script>
-  <script src="town/wonder-compounds.js?build=1703r1"></script>
-  <script src="town/wonder-grounds.js?build=1703r1"></script>
-  <script src="town/work-grounds.js?build=1703r1"></script>
-  <script src="town/natural-grounds.js?build=1703r1"></script>
-  <script src="town/region-works.js?build=1703r1"></script>
-  <script src="town/hollow-city.js?build=1703r1"></script>
-  <script src="town/town-view.js?build=1711-town10"></script>
-  <script src="app/city.js?build=1711perf1"></script>
-  <script src="core/history/query.js?build=1711perf1"></script>
-  <script src="core/history/dejure.js?build=1711perf1"></script>
-  <script src="core/navigation-overland.js?build=1711perf1"></script>
-  <script src="core/navigation.js?build=1711perf1"></script>
-  <script src="core/life-paths.js?build=1711perf1"></script>
-  <script src="core/life-story.js?build=1711perf1"></script>
-  <script src="core/life.js?build=1711perf1"></script>
-  <script src="core/life-text.js?build=1711perf1"></script>
-  <script src="app/person.js?build=1711perf1"></script>
-  <script src="app/military-panel.js?build=1711perf1"></script>
-  <script src="app/military-map.js?build=1711perf1"></script>
-  <script src="app/ruler-life.js?build=1711perf1"></script>
-  <script src="app/power-rank.js?build=1711perf1"></script>
-  <script src="app/religion-card.js?build=1711perf1"></script>
-  <script src="app/pontiff-life.js?build=1711perf1"></script>
-  <script src="app/history-alliances.js?build=1711perf1"></script>
-  <script src="app/timeline.js?build=1711r7"></script>
-  <script src="app/builtin-earth.js?build=1703r1"></script>
-  <script src="app/world-store.js?build=1711perf1"></script>
-  <script src="app/world-repository.js?build=1711perf1"></script>
-  <script src="core/render.js?build=1711perf1"></script>
-  <script src="core/coast-noise.js?build=1711perf1"></script>
-<script src="core/coast-field.js?build=1711perf1"></script>
-<script src="core/creation.js?build=1711perf1"></script>
-  <script src="core/borders.js?build=1711perf1"></script>
-  <script src="core/creation-human.js?build=1711perf1"></script>
-  <script src="core/edges.js?build=1711perf1"></script>
-  <script src="app/creation-human-preview.js?build=1703r1"></script>
-  <script src="app/terrain-analysis.js?build=1711perf1"></script>
-  <script src="core/ancient-placement.js?build=1711perf1"></script>
-    <script src="app/magic-editor.js?build=1711perf1"></script>
-    <link rel="stylesheet" href="app/magic-editor.css?build=1703r1">
-    <script src="app/play-trace.js?build=1705"></script>
-    <script src="app/creation-studio.js?build=1711perf1"></script>
-  <link rel="stylesheet" href="evidence/evidence-fonts.css?build=1703r1">
-  <link rel="stylesheet" href="evidence/evidence.css?build=1703r1">
-  <script src="evidence/evidence.js?build=1711perf1"></script>
-  <script src="app/inscribe.js?build=1711perf1"></script>
-  <script src="app/magic-map.js?build=1711perf1"></script>
-  <script src="app/zoom-sites.js?build=1703r1"></script>
-  <script src="app/detail-labels.js?build=1703r1"></script>
-  <script src="app/detail-info.js?build=1703r1"></script>
-  <script src="app/detail-inspector.js?build=1703r1"></script>
-  <script src="app/map-detail.js?build=1711perf1"></script>
-  <script src="app/mod-library.js?build=1711compat2"></script>
-  <script src="app/mod-launch.js?build=1711compat3"></script>
-  <script src="app/mod-manager.js?build=1711playset2"></script>
-  <script src="app/main.js?build=1711perf1"></script>
-  <script src="app/map-image-export.js?build=1703r1"></script>
-  <script src="app/map-layer-export.js?build=1703r1"></script>
-  <script src="app/export-studio.js?build=1711perf1"></script>
-  <script src="app/left-dock.js?build=1703r1"></script>
-<script src="../app/engine-bridge.js?v=1711perf1"></script>
+  <script src="app/ui-icons.js?build=180010"></script>
+  <script src="core/admin.js?build=180010"></script>
+  <script src="core/noise-core.js?build=180010"></script>
+  <script src="core/noise.js?build=180010"></script>
+<script src="core/world-tree.js?build=180010"></script>
+  <script src="core/libraries.js?build=180010"></script>
+  <script src="city/city-libraries.js?build=180010"></script>
+  <script src="core/culture-ext.js?build=180010"></script>
+  <script src="core/naming.js?build=180010"></script>
+  <script src="core/institutions.js?build=180010"></script>
+  <script src="core/human-rules.js?build=180010"></script>
+  <script src="core/geology.js?build=180010"></script>
+  <script src="core/resource-rules.js?build=180010"></script>
+  <script src="core/resource-balance.js?build=180010"></script>
+  <script src="core/trade-atlas.js?build=180010"></script>
+  <script src="core/distribution-atlas.js?build=180010"></script>
+  <script src="core/history/date.js?build=180010"></script>
+  <script src="core/military.js?build=180010"></script>
+  <script src="core/terrain-coast.js?build=180010"></script>
+  <script src="core/terrain-import.js?build=180010"></script>
+  <script src="core/hydro.js?build=180010"></script>
+  <script src="core/soil.js?build=180010"></script>
+  <script src="app/world-assets.js?build=180010"></script>
+  <script src="app/world-package.js?build=180010"></script>
+  <script src="app/assets/png-decoder-libs.js?build=180010"></script>
+  <script src="app/png-decoder.js?build=180010"></script>
+  <script src="app/map-import.js?build=180010"></script>
+  <link rel="stylesheet" href="app/magic-settings.css?build=180010">
+<script src="app/magic-settings.js?build=180010"></script>
+<link rel="stylesheet" href="app/mod-manager.css?build=180010">
+<script src="core/mod-manifest.js?build=180010"></script>
+<script src="../app/mod-navigation.js?v=180010"></script>
+<script src="core/mod-archive.js?build=180010"></script>
+<script src="core/mod-overlay.js?build=180010"></script>
+<script src="app/config.js?build=180010"></script>
+  <script src="app/military-settings.js?build=180010"></script>
+  <script src="app/trait-editor.js?build=180010"></script>
+  <script src="app/wizard.js?build=180010"></script>
+  <script src="data/naturals.js?build=180010"></script>
+  <script src="data/works.js?build=180010"></script>
+  <script src="data/wonders.js?build=180010"></script>
+  <script src="app/icons.js?build=180010"></script>
+  <script src="app/poi-render.js?build=180010"></script>
+  <script src="app/poi-ui.js?build=180010"></script>
+  <script src="app/fort-lifecycle.js?build=180010"></script>
+  <script src="app/tile-store.js?build=180010"></script>
+  <link rel="stylesheet" href="app/terrain-view.css?build=180010">
+  <script src="town/building-traditions.js?build=180010"></script>
+  <script src="app/scene-mods.js?build=180010"></script>
+  <script src="town/landmark-plan.js?build=180010"></script>
+  <script src="town/landmark-sections.js?build=180010"></script>
+  <script src="town/landmark-terrain.js?build=180010"></script>
+  <script src="app/landmark-parts.js?build=180010"></script>
+  <script src="app/landmark-relief.js?build=180010"></script>
+  <script src="app/landmark-halls.js?build=180010"></script>
+  <script src="app/landmark-docks.js?build=180010"></script>
+  <script src="app/landmark-arcana.js?build=180010"></script>
+  <script src="app/landmark-ruins.js?build=180010"></script>
+  <script src="app/landmark-depths.js?build=180010"></script>
+  <script src="app/landmark-underways.js?build=180010"></script>
+  <script src="app/landmark-reefs.js?build=180010"></script>
+  <script src="app/landmark-derelicts.js?build=180010"></script>
+  <script src="app/landmark-sea-courts.js?build=180010"></script>
+  <script src="app/landmark-buildings.js?build=180010"></script>
+  <script src="app/landmark-districts.js?build=180010"></script>
+  <script src="app/landmark-kits.js?build=180010"></script>
+  <script src="app/terrain-architecture.js?build=180010"></script>
+  <script src="app/ancient-art.js?build=180010"></script>
+  <script src="app/terrain-works.js?build=180010"></script>
+  <script src="app/terrain-settlements.js?build=180010"></script>
+  <script src="app/terrain-roads.js?build=180010"></script>
+  <script src="app/terrain-paper.js?build=180010"></script>
+  <script src="app/terrain-surface.js?build=180010"></script>
+  <script src="app/city-scene.js?build=180010"></script>
+  <script src="app/city-roads.js?build=180010"></script>
+  <script src="app/city-fields.js?build=180010"></script>
+  <script src="app/city-water.js?build=180010"></script>
+  <script src="app/harbor-ships.js?build=180010"></script>
+  <script src="app/city-harbor.js?build=180010"></script>
+  <script src="app/city-courtyards.js?build=180010"></script>
+  <script src="app/city-regional.js?build=180010"></script>
+  <script src="app/city-gardens.js?build=180010"></script>
+  <script src="app/city-shadows.js?build=180010"></script>
+  <script src="app/city-domes.js?build=180010"></script>
+  <script src="app/city-masonry.js?build=180010"></script>
+  <script src="app/city-wonder-structures.js?build=180010"></script>
+  <script src="app/city-wonders.js?build=180010"></script>
+  <script src="app/city-terraces.js?build=180010"></script>
+  <script src="app/city-walkways.js?build=180010"></script>
+  <script src="app/city-districts.js?build=180010"></script>
+  <script src="app/city-works.js?build=180010"></script>
+  <script src="app/city-ruins.js?build=180010"></script>
+  <script src="app/city-naturals.js?build=180010"></script>
+  <script src="app/city-pastures.js?build=180010"></script>
+  <script src="app/city-buildings.js?build=180010"></script>
+  <script src="app/city-scenery.js?build=180010"></script>
+  <script src="app/terrain-view.js?build=180010"></script>
+  <script src="app/map.js?build=180010"></script>
+<link rel="stylesheet" href="app/deep-map.css?build=180010">
+<script src="app/deep-relief.js?build=180010"></script>
+<script src="app/deep-map.js?build=180010"></script>
+  <script src="app/compo-map.js?build=180010"></script>
+  <script src="app/home.js?build=180010"></script>
+  <script src="app/religion-lib.js?build=180010"></script>
+  <script src="app/species-lib.js?build=180010"></script>
+  <script src="app/resource-symbols.js?build=180010"></script>
+  <script src="app/trade-view.js?build=180010"></script>
+  <script src="app/resource-lib.js?build=180010"></script>
+  <script src="app/library-desk.js?build=180010"></script>
+  <script src="town/institution-art.js?build=180010"></script>
+  <script src="town/prefab-kit.js?build=180010"></script>
+  <script src="town/civic-prefabs.js?build=180010"></script>
+  <script src="town/wonder-compounds.js?build=180010"></script>
+  <script src="town/wonder-grounds.js?build=180010"></script>
+  <script src="town/work-grounds.js?build=180010"></script>
+  <script src="town/natural-grounds.js?build=180010"></script>
+  <script src="town/region-works.js?build=180010"></script>
+  <script src="town/hollow-city.js?build=180010"></script>
+  <script src="town/town-view.js?build=180010"></script>
+  <script src="app/city.js?build=180010"></script>
+  <script src="core/history/query.js?build=180010"></script>
+  <script src="core/history/dejure.js?build=180010"></script>
+  <script src="core/navigation-overland.js?build=180010"></script>
+  <script src="core/navigation.js?build=180010"></script>
+  <script src="core/life-paths.js?build=180010"></script>
+  <script src="core/life-story.js?build=180010"></script>
+  <script src="core/life.js?build=180010"></script>
+  <script src="core/life-text.js?build=180010"></script>
+  <script src="app/person.js?build=180010"></script>
+  <script src="app/military-panel.js?build=180010"></script>
+  <script src="app/military-map.js?build=180010"></script>
+  <script src="app/ruler-life.js?build=180010"></script>
+  <script src="app/power-rank.js?build=180010"></script>
+  <script src="app/religion-card.js?build=180010"></script>
+  <script src="app/pontiff-life.js?build=180010"></script>
+  <script src="app/history-alliances.js?build=180010"></script>
+  <script src="app/timeline.js?build=180010"></script>
+  <script src="app/builtin-earth.js?build=180010"></script>
+  <script src="app/world-store.js?build=180010"></script>
+  <script src="app/world-repository.js?build=180010"></script>
+  <script src="core/render.js?build=180010"></script>
+  <script src="core/coast-noise.js?build=180010"></script>
+<script src="core/coast-field.js?build=180010"></script>
+<script src="core/creation.js?build=180010"></script>
+  <script src="core/borders.js?build=180010"></script>
+  <script src="core/creation-human.js?build=180010"></script>
+  <script src="core/edges.js?build=180010"></script>
+  <script src="app/creation-human-preview.js?build=180010"></script>
+  <script src="app/terrain-analysis.js?build=180010"></script>
+  <script src="core/ancient-placement.js?build=180010"></script>
+    <script src="app/magic-editor.js?build=180010"></script>
+    <link rel="stylesheet" href="app/magic-editor.css?build=180010">
+    <script src="app/play-trace.js?build=180010"></script>
+    <script src="app/creation-studio.js?build=180010"></script>
+  <link rel="stylesheet" href="evidence/evidence-fonts.css?build=180010">
+  <link rel="stylesheet" href="evidence/evidence.css?build=180010">
+  <script src="evidence/evidence.js?build=180010"></script>
+  <script src="app/inscribe.js?build=180010"></script>
+  <script src="app/magic-map.js?build=180010"></script>
+  <script src="app/zoom-sites.js?build=180010"></script>
+  <script src="app/detail-labels.js?build=180010"></script>
+  <script src="app/detail-info.js?build=180010"></script>
+  <script src="app/detail-inspector.js?build=180010"></script>
+  <script src="app/map-detail.js?build=180010"></script>
+  <script src="app/mod-library.js?build=180010"></script>
+  <script src="app/mod-launch.js?build=180010"></script>
+  <script src="app/mod-manager.js?build=180010"></script>
+  <script src="app/main.js?build=180010"></script>
+  <script src="app/map-image-export.js?build=180010"></script>
+  <script src="app/map-layer-export.js?build=180010"></script>
+  <script src="app/export-studio.js?build=180010"></script>
+  <script src="app/left-dock.js?build=180010"></script>
+<script src="../app/engine-bridge.js?v=180010"></script>
 </body>
 </html>

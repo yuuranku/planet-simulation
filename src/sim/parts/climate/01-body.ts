@@ -111,11 +111,11 @@
             const { memory, chamfer_prepare, chamfer_buffer, chamfer_run } = kernel;
             if (!chamfer_prepare(W, H, cellKm))
                 return chamferJs(W, H, isSrc, cellKm, cosLat);
-            new Uint8Array(memory.buffer, chamfer_buffer(0), n).set(mask);
-            new Float64Array(memory.buffer, chamfer_buffer(2), H).set(dxRow);
-            new Float64Array(memory.buffer, chamfer_buffer(3), H).set(dgRow);
+            new Uint8Array(memory.buffer, (chamfer_buffer(0) >>> 0), n).set(mask);
+            new Float64Array(memory.buffer, (chamfer_buffer(2) >>> 0), H).set(dxRow);
+            new Float64Array(memory.buffer, (chamfer_buffer(3) >>> 0), H).set(dgRow);
             chamfer_run();
-            return new Float32Array(memory.buffer, chamfer_buffer(1), n).slice();
+            return new Float32Array(memory.buffer, (chamfer_buffer(1) >>> 0), n).slice();
         } catch (e) { poisonWasmCl(kernel, () => { if (chamferKernel === kernel) bindChamferFallback(); }); return chamferJs(W, H, isSrc, cellKm, cosLat); }
     }
     let blurKernel: any;
@@ -138,10 +138,10 @@
             if (!blur_prepare(W, H))
                 return blurJs(a, W, H, r, passes);
             let buffer = memory.buffer;
-            new Float32Array(buffer, blur_buffer(0), a.length).set(a);
+            new Float32Array(buffer, (blur_buffer(0) >>> 0), a.length).set(a);
             blur_run(r, passes);
             buffer = memory.buffer;
-            return new Float32Array(buffer, blur_buffer(0), a.length).slice();
+            return new Float32Array(buffer, (blur_buffer(0) >>> 0), a.length).slice();
         } catch (e) {
             // WASM trap 时联动熔断同实例并走 JS 兜底。
             poisonWasmCl(kernel, () => { if (blurKernel === kernel) bindBlurFallback(); });
@@ -306,15 +306,15 @@
             const { memory, ocean_prepare, ocean_buffer, ocean_run } = kernel;
             if (!ocean_prepare(W, H))
                 return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir);
-            new Uint8Array(memory.buffer, ocean_buffer(3), N).set(isLand);
-            new Float32Array(memory.buffer, ocean_buffer(4), N).set(distLand);
-            new Float32Array(memory.buffer, ocean_buffer(5), N).set(westD);
-            new Float32Array(memory.buffer, ocean_buffer(6), N).set(eastD);
-            new Float32Array(memory.buffer, ocean_buffer(7), H).set(C.lat);
-            new Float32Array(memory.buffer, ocean_buffer(8), H).set(C.cosLat);
-            new Float32Array(memory.buffer, ocean_buffer(9), H).set(annualAir);
+            new Uint8Array(memory.buffer, (ocean_buffer(3) >>> 0), N).set(isLand);
+            new Float32Array(memory.buffer, (ocean_buffer(4) >>> 0), N).set(distLand);
+            new Float32Array(memory.buffer, (ocean_buffer(5) >>> 0), N).set(westD);
+            new Float32Array(memory.buffer, (ocean_buffer(6) >>> 0), N).set(eastD);
+            new Float32Array(memory.buffer, (ocean_buffer(7) >>> 0), H).set(C.lat);
+            new Float32Array(memory.buffer, (ocean_buffer(8) >>> 0), H).set(C.cosLat);
+            new Float32Array(memory.buffer, (ocean_buffer(9) >>> 0), H).set(annualAir);
             ocean_run(cellKm, hE, fE, retro);
-            const sl = (k: number) => new Float32Array(memory.buffer, ocean_buffer(k), N).slice();
+            const sl = (k: number) => new Float32Array(memory.buffer, (ocean_buffer(k) >>> 0), N).slice();
             return { curU: sl(0), curV: sl(1), anomaly: sl(2) };
         } catch (e) { poisonWasmCl(kernel, () => { if (oceanKernel === kernel) bindOceanTransportFallback(); }); return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir); }
     }
@@ -395,14 +395,14 @@
                 rechargeRow[y] = Math.exp(-km / 800);
                 wRow[y] = smoothstepSim(-12, 12, C.lat[y]);
             }
-            new Uint8Array(memory.buffer, mexp_buffer(8), N).set(land);
-            new Float32Array(memory.buffer, mexp_buffer(9), N).set(elevation);
-            new Float64Array(memory.buffer, mexp_buffer(10), H).set(keepRow);
-            new Float64Array(memory.buffer, mexp_buffer(11), H).set(ridgeRow);
-            new Float64Array(memory.buffer, mexp_buffer(12), H).set(rechargeRow);
-            new Float64Array(memory.buffer, mexp_buffer(13), H).set(wRow);
+            new Uint8Array(memory.buffer, (mexp_buffer(8) >>> 0), N).set(land);
+            new Float32Array(memory.buffer, (mexp_buffer(9) >>> 0), N).set(elevation);
+            new Float64Array(memory.buffer, (mexp_buffer(10) >>> 0), H).set(keepRow);
+            new Float64Array(memory.buffer, (mexp_buffer(11) >>> 0), H).set(ridgeRow);
+            new Float64Array(memory.buffer, (mexp_buffer(12) >>> 0), H).set(rechargeRow);
+            new Float64Array(memory.buffer, (mexp_buffer(13) >>> 0), H).set(wRow);
             mexp_run(retro, Math.exp(-cellKm / 950), Math.exp(-cellKm / 3200), Math.exp(-cellKm / 1500), Math.exp(-cellKm / 800), Math.exp(-cellKm / 1700));
-            const sl = (k: number) => new Float32Array(memory.buffer, mexp_buffer(k), N).slice();
+            const sl = (k: number) => new Float32Array(memory.buffer, (mexp_buffer(k) >>> 0), N).slice();
             return {
                 east: { sea: sl(0), lee: sl(1) }, west: { sea: sl(2), lee: sl(3) },
                 equator: { sea: sl(4), lee: sl(5) }, equatorDeep: { sea: sl(6), lee: sl(7) },
@@ -519,11 +519,11 @@
             const n = C.W * C.H;
             if (!coastland_prepare(C.W, C.H))
                 return nearestCoastLandJs(C, land, distance, cellKm);
-            new Uint8Array(memory.buffer, coastland_buffer(1), n).set(land);
-            new Float32Array(memory.buffer, coastland_buffer(2), n).set(distance);
-            new Float32Array(memory.buffer, coastland_buffer(3), C.H).set(C.cosLat);
+            new Uint8Array(memory.buffer, (coastland_buffer(1) >>> 0), n).set(land);
+            new Float32Array(memory.buffer, (coastland_buffer(2) >>> 0), n).set(distance);
+            new Float32Array(memory.buffer, (coastland_buffer(3) >>> 0), C.H).set(C.cosLat);
             coastland_run(cellKm);
-            return new Int32Array(memory.buffer, coastland_buffer(0), n).slice();
+            return new Int32Array(memory.buffer, (coastland_buffer(0) >>> 0), n).slice();
         } catch (e) { poisonWasmCl(kernel, () => { if (coastLandKernel === kernel) bindNearestCoastLandFallback(); }); return nearestCoastLandJs(C, land, distance, cellKm); }
     }
     // Low-order calibration of the circulation model. Latitude bands follow the simulated
@@ -583,13 +583,13 @@
                 pole[y] = Math.max(0, Math.min(H - 1, y - Math.round(dy * dir)));
                 dxRow[y] = Math.min(W >> 2, Math.max(1, Math.round(dy / Math.max(0.15, C.cosLat[y])))) * retro;
             }
-            new Float32Array(memory.buffer, circ_buffer(7), N).set(land);
-            new Float32Array(memory.buffer, circ_buffer(8), N).set(highland);
-            new Int32Array(memory.buffer, circ_buffer(9), H).set(nearEq);
-            new Int32Array(memory.buffer, circ_buffer(10), H).set(pole);
-            new Int32Array(memory.buffer, circ_buffer(11), H).set(dxRow);
+            new Float32Array(memory.buffer, (circ_buffer(7) >>> 0), N).set(land);
+            new Float32Array(memory.buffer, (circ_buffer(8) >>> 0), N).set(highland);
+            new Int32Array(memory.buffer, (circ_buffer(9) >>> 0), H).set(nearEq);
+            new Int32Array(memory.buffer, (circ_buffer(10) >>> 0), H).set(pole);
+            new Int32Array(memory.buffer, (circ_buffer(11) >>> 0), H).set(dxRow);
             circ_run();
-            return Array.from({ length: 7 }, (_, k) => new Float32Array(memory.buffer, circ_buffer(k), N).slice());
+            return Array.from({ length: 7 }, (_, k) => new Float32Array(memory.buffer, (circ_buffer(k) >>> 0), N).slice());
         } catch (e) { poisonWasmCl(kernel, () => { if (circKernel === kernel) bindCirculationFallback(); }); return circulationContextJs(C, land, terrain, cellKm, retro); }
     }
     function moistureTerms(out: Float64Array, fields: ArrayLike<ArrayLike<number>>, i: number, tropical: number, subtropical: number, middle: number, warm: number, spring: number) {
@@ -625,7 +625,7 @@
     // Maritime exposure of passing weather systems, independent of a quarter's mean wind.
     // Integrate finite ocean fetch along eight bearings. Water behind a divide is discounted;
     // the same ocean-free interior cannot recharge itself. Sample on physical km scales.
-    function transientFetchJs(C: any, land: ArrayLike<number>, height: ArrayLike<number>, km: number, reachKm: number) {
+    function transientFetchJs(C: { W: number; H: number; cosLat: ArrayLike<number> }, land: ArrayLike<number>, height: ArrayLike<number>, km: number, reachKm: number) {
         const W=C.W, H=C.H, dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
         const fields=dirs.map(()=>new Float32Array(W*H));
         const step=190, decay=Math.exp(-step/reachKm);
@@ -664,12 +664,12 @@
             const { memory, tfetch_prepare, tfetch_buffer, tfetch_run } = kernel;
             if (!tfetch_prepare(W, H))
                 return transientFetchJs(C, land, height, km, reachKm);
-            new Float32Array(memory.buffer, tfetch_buffer(8), N).set(land);
-            new Float32Array(memory.buffer, tfetch_buffer(9), N).set(height);
-            new Float32Array(memory.buffer, tfetch_buffer(10), H).set(C.cosLat);
+            new Float32Array(memory.buffer, (tfetch_buffer(8) >>> 0), N).set(land);
+            new Float32Array(memory.buffer, (tfetch_buffer(9) >>> 0), N).set(height);
+            new Float32Array(memory.buffer, (tfetch_buffer(10) >>> 0), H).set(C.cosLat);
             tfetch_run(km, Math.exp(-190 / reachKm));
             const dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
-            return { fields: Array.from({ length: 8 }, (_, d) => new Float32Array(memory.buffer, tfetch_buffer(d), N).slice()), dirs };
+            return { fields: Array.from({ length: 8 }, (_, d) => new Float32Array(memory.buffer, (tfetch_buffer(d) >>> 0), N).slice()), dirs };
         } catch (e) { poisonWasmCl(kernel, () => { if (tfetchKernel === kernel) bindTransientFetchFallback(); }); return transientFetchJs(C, land, height, km, reachKm); }
     }
     // 用气温图同一递减率把参考气压换算到地表，取类地重力和干空气气体常数。
@@ -681,8 +681,8 @@
 
     // 四季都以毫米计。先求周期初值，再按月序分配水量。净积雪不作为当年径流。
     // 单格计算无回调，复用四季缓冲，避免全图逐格分配数组。
-    const liquid = new Float64Array(4), demand = new Float64Array(4);
-    function waterYear(Ts: ArrayLike<ArrayLike<number>>, Ps: Float32Array[], i: number, elevation: number, flow: { [index: number]: number } | null, evaporation: { [index: number]: number } | null) {
+    const liquid = new Float64Array(4), demand = new Float64Array(4), snowWater = new Float64Array(4);
+    function waterYear(Ts: ArrayLike<ArrayLike<number>>, Ps: Float32Array[], i: number, elevation: number, flow: { [index: number]: number } | null, evaporation: { [index: number]: number } | null, snowRunoff?: Float64Array): number {
         const lapse = 0.0065 * Math.max(0, elevation);
         let snow = 0;
         for (let s = 0; s < 4; s++) {
@@ -691,6 +691,7 @@
             const melt = 180 * Math.max(0, t);
             snow = Math.max(0, snow + solid - melt);
             liquid[s] = solid - melt;
+            if (snowRunoff) snowWater[s] = solid;
             demand[s] = Math.max(0, Math.min(375, 13.75 * t + 95)) * 0.72;
         }
 
@@ -701,6 +702,8 @@
         for (let s = 0; s < 4; s++) {
             const nextSnow = Math.max(0, snow + liquid[s]);
             liquid[s] = Math.max(0, Ps[s][i] + snow - nextSnow);
+            // 同一积雪库的实际释放量。无降雪的暖区即使潜融能力很高也没有融水。
+            if (snowRunoff) snowWater[s] = Math.min(liquid[s], Math.max(0, snow + snowWater[s] - nextSnow));
             snow = nextSnow;
             const net = 0.88 * liquid[s] - demand[s];
             offset = retain * (offset + net);
@@ -709,16 +712,29 @@
         }
         let soil = Math.min(high, Math.max(low, offset / (1 - retain ** 4)));
         let annual = 0;
+        // 土层内均匀混合。年初土层所含融水为 x，各季留存与累计径流均可写成 a*x+b。
+        let soilA = 1, soilB = 0, runoffA = 0, runoffB = 0;
         for (let s = 0; s < 4; s++) {
             const supply = soil + 0.88 * liquid[s];
             const et = Math.min(supply, demand[s]);
             const excess = supply - et;
             soil = retain * Math.min(capacity, excess);
             const runoff = 0.12 * liquid[s] + (excess - soil);
+            if (snowRunoff) {
+                const baseFraction = supply > 0 ? (excess - soil) / supply : 0;
+                const keptFraction = supply > 0 ? soil / supply : 0;
+                soilB += 0.88 * snowWater[s];
+                runoffA += baseFraction * soilA;
+                runoffB += 0.12 * snowWater[s] + baseFraction * soilB;
+                soilA *= keptFraction;
+                soilB *= keptFraction;
+            }
             if (flow) flow[s] = runoff;
             if (evaporation) evaporation[s] = et;
             annual += runoff;
         }
+        // 周期边界 x = soilA*x + soilB；soilA <= retain^4，因此分母严格为正。
+        if (snowRunoff) snowRunoff[0] = Math.min(annual, runoffA * soilB / (1 - soilA) + runoffB);
         return annual;
     }
 
@@ -776,15 +792,15 @@
             if (!swater_prepare(N))
                 return seasonalWaterJs(T0, Ps, land, height, fronts, weight);
             for (let s = 0; s < 4; s++) {
-                new Float32Array(memory.buffer, swater_buffer(s), N).set(Ps[s]);
-                new Float32Array(memory.buffer, swater_buffer(4 + s), N).set(T0[s]);
-                new Float32Array(memory.buffer, swater_buffer(8 + s), N).set(fronts[s]);
-                new Float32Array(memory.buffer, swater_buffer(12 + s), N).set(weight[s]);
+                new Float32Array(memory.buffer, (swater_buffer(s) >>> 0), N).set(Ps[s]);
+                new Float32Array(memory.buffer, (swater_buffer(4 + s) >>> 0), N).set(T0[s]);
+                new Float32Array(memory.buffer, (swater_buffer(8 + s) >>> 0), N).set(fronts[s]);
+                new Float32Array(memory.buffer, (swater_buffer(12 + s) >>> 0), N).set(weight[s]);
             }
-            new Float32Array(memory.buffer, swater_buffer(16), N).set(land);
-            new Float32Array(memory.buffer, swater_buffer(17), N).set(height);
+            new Float32Array(memory.buffer, (swater_buffer(16) >>> 0), N).set(land);
+            new Float32Array(memory.buffer, (swater_buffer(17) >>> 0), N).set(height);
             swater_run(1 - Math.pow(0.60, 4));
-            const out = Array.from({ length: 4 }, (_, s) => new Float32Array(memory.buffer, swater_buffer(s), N).slice());
+            const out = Array.from({ length: 4 }, (_, s) => new Float32Array(memory.buffer, (swater_buffer(s) >>> 0), N).slice());
             for (let s = 0; s < 4; s++)
                 Ps[s].set(out[s]);
         } catch (e) {

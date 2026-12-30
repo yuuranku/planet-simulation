@@ -2,7 +2,7 @@
         // 城市化的高低（发展阶段、首都、破城后的萧条、古城盛衰）沿用城市推演给出的城乡比；人口多寡则一律读区块的户口——
         // 区块遭兵燹、饥荒、瘟疫而减员，城里的人也随之减少；太平年间区块人口滋长，城市也跟着长大。终点就是现在地图上的城市人口。
         {
-            const humanAt = (y: any) => { const j = pIdx(y); return (r: any) => popRec[r * nTp + j]; };
+            const humanAt = (y: number) => { const j = pIdx(y); return (r: number) => popRec[r * nTp + j]; };
             for (const [A, nT, st, RA] of [[CPol.pop, CPol.popN, CPol.popStep, CPol.regionPop], [CPol.popF, CPol.popNF, CPol.popStepF, CPol.regionPopF]]) {
                 if (!A || !RA)
                     continue;
@@ -42,22 +42,6 @@
             CPol.regionPop = coarse;
             CPol.regionPopF = popRec;
         }
-        // 大瘟疫的死者：在人口账本上结算后补记进编年史，并记下受害最重的国家（单国编年里看得到）
-        for (const e of CPol.events) {
-            if (e.kind !== 'plague' || e.plague === undefined)
-                continue;
-            const pl = plagueList[e.plague];
-            if (!pl || !pl.dead)
-                continue;
-            let world = 0;
-            const j = pIdx(Math.max(0, pl.year - PSTEP));
-            for (let r = 1; r <= nR; r++)
-                world += popRec[r * nTp + j];
-            e.text = e.text.replace('城市人口锐减', `死者约 ${fmtHeadPol(pl.dead)}，约占当时世上人口的 ${Math.max(1, Math.round(pl.dead / Math.max(1, world) * 100))}%`);
-            e.major = true;
-            e.dead = Math.round(pl.dead);
-            e.kids = [...pl.kids].filter(([, n]: any) => n >= 0.1 * pl.dead || n >= 2e5).sort((a: any, b: any) => b[1] - a[1]).slice(0, 8).map(([p]: any) => p);
-        }
         const bareOf = (nm: any) => G.CultureExt && G.CultureExt.bareName ? G.CultureExt.bareName(nm) : nm; // 去掉前缀后的本名（后唐 → 唐；“关闭前缀”时显示）
         // 公国（王国之下一级）：文化库显式填写的优先（自定义库可以写任何语言的称号）；没填就从君主国称号里找“公国 / 侯国”，再没有就不设这一级
         const duchyOf = (lib: any, t: any) => {
@@ -91,7 +75,20 @@
             const q = PPol[id], civ = rulingCultureAtPol(q, year), lib = libOf(civOr(civ, q.caps[0] && q.caps[0].r));
             if (settled === 1 && q.restoreYear === year)
                 continue;
-            const dpa = q.parents.find((x: any) => x.kind === 'dynasty'), keepDyn = !dpa || !!q.republic || (!q.newRealm && succOf(rulingCultureAtPol(PPol[dpa.id], Math.min(q.born, PPol[dpa.id].died === null ? q.born : PPol[dpa.id].died))) === 'house');
+            const dpa = q.parents.find((x: {kind: string}) => x.kind === 'dynasty');
+            // 沿用旧国号 short 的两种正统情形：
+            // 1) 政体革命改制（如王国→共和国，后缀不同，如法兰西王国→法兰西共和国）；
+            // 2) 以地名为国名的文化（succOf === 'house'）遭遇篡权或王朝更替（非松散部落易主、非起义推翻、非共和国换共和）：
+            //    地名国号保留，通过换新地图色与显式新执政王朝家族名区分前后朝代，绝不混淆为“自己取代自己”。
+            const oldP = dpa ? PPol[dpa.id] : null;
+            const oldAt = oldP ? Math.min(q.born, oldP.died === null ? q.born : oldP.died) : q.born;
+            const oldCiv = oldP ? rulingCultureAtPol(oldP, oldAt) : -1;
+            const newCiv = rulingCultureAtPol(q, q.born);
+            const isTribeShift = !!(q.bornWhy === 'tribe' || looseAt(q, q.born) || (oldP && looseAt(oldP, oldAt)));
+            const isRepublicSame = !!(oldP && constitutionalRegime(q, q.born) === 'republic' && constitutionalRegime(oldP, oldAt) === 'republic');
+            const regimeShiftName = !!(oldP && constitutionalRegime(q, q.born) === 'republic' && constitutionalRegime(oldP, oldAt) !== 'republic');
+            const housePlaceRealm = !!(oldP && !isTribeShift && !isRepublicSame && q.outcome !== 'overthrow' && succOf(oldCiv) === 'house' && succOf(newCiv) === 'house' && libKeyOf(oldCiv) === libKeyOf(newCiv));
+            const keepDyn = !dpa || regimeShiftName || housePlaceRealm;
             let name = settled === 1 ? null : inheritedStateName(q, PPol, year, libKeyOf, RPol.cx, RPol.cy, h.W, used, settled === 2, keepDyn);
             if (!name && settled === 2 && q.names.length && libKeyOf(rulingCultureAtPol(q, year - 1)) === libKeyOf(civ))
                 continue;
@@ -114,8 +111,8 @@
                 const T = titlesOf(lib, settled && tp === 'pastoral' ? 'agrarian' : tp);
                 if (cl && cl.theocracy && !(lib.t || {}).theocracy)
                     T.theo = cl.theocracy;
-                if (settled && tp === 'pastoral' && q.leftSteppe) {
-                    const nom = (lib.t || {}).nomadic || [], khan = (v: any) => !v || /汗|兀鲁思/.test(v) || nom.includes(v);
+                if (!nomadAt(q, year)) {
+                    const khan = (v: string) => /^(?:大?汗国|兀鲁思|汗帐)$/.test(v);
                     if (khan(T.kingdom))
                         T.kingdom = '王国';
                     if (khan(T.empire))
@@ -144,7 +141,12 @@
                 continue;
             } // 殖民地的省：宗主国的地名
             if (X.fromState >= 0 && PPol[X.fromState].short) {
-                const nm = PPol[X.fromState].short + (RANKW[X.stage] || '郡');
+                const ownerQ = PPol[X.owner];
+                const CE = G.CultureExt, ch = ownerQ?.charter;
+                const dMode = G.Institutions?.districtModeOf ? G.Institutions.districtModeOf(ch) : 'admin';
+                const pTerms = CE?.provinceTerms ? CE.provinceTerms(libOf(ownerQ ? ownerQ.civ : -1), dMode, ch?.terms) : null;
+                const pSuf = (X.stage >= 6 ? pTerms?.major : pTerms?.mid) || RANKW[X.stage] || '郡';
+                const nm = PPol[X.fromState].short + pSuf;
                 if (!temporaryProvNames.has(nm)) {
                     temporaryProvNames.add(nm);
                     X.name = nm;
@@ -183,39 +185,27 @@
         const kingAt = (q: any, y: any) => q.king !== undefined && (y === undefined || y >= q.king);
         const formOf = (q: any, n: any, cs: any, vas: any, y: any) => looseAt(q, y) === 'tribal' ? 'tribal' : looseAt(q, y) === 'primitive' ? 'primitive' : looseAt(q, y) === 'nomadic' && nomadAt(q, y) ? 'nomad' : q.theo !== undefined && (y === undefined || y >= q.theo) ? 'theo' : empAtPol(q, y) ? 'empire' : nomadAt(q, y) ? (cs >= 3 ? 'nomad' : 'chief') : n <= 2 && cs <= 3 ? 'city' : vas && cs >= 3 ? 'vassal' : cs <= 2 ? 'chief' : 'kingdom';
         // 政体（与等级分开）：君主制 / 封建 / 集权 / 游牧 / 神权 / 共和 / 城邦 / 酋邦 / 附庸
-        const regimeOf = (q: any, y: any) => { const n = nAt(q, y), cs = stageAtPol(capAtPol(q, y).r, y); {
-            const lo = looseAt(q, y);
-            if (lo === 'tribal' || lo === 'primitive')
-                return lo;
-        } if (q.theo !== undefined && y >= q.theo)
-            return 'theo'; if (q.republic)
-            return 'republic'; if (nomadAt(q, y))
-            return 'nomad'; if (vasAt(q, y) && cs >= 3)
-            return 'vassal'; const e = empAtPol(q, y); if (!e && n <= 2 && cs <= 3)
-            return 'city'; if (cs <= 2)
-            return e ? 'monarchy' : 'chief'; if (q.gov && q.gov.length) {
-            let g = null;
-            for (const x of q.gov) {
-                if (x[0] > y)
-                    break;
-                g = x;
-            }
-            if (g && (g[2] === 'central' || g[2] === 'clan' || g[2] === 'feudal'))
-                return g[2];
-            if (g && g[3] === 'bureaucratic' && (g[2] === 'king' || g[2] === 'empire'))
-                return 'central';
-            if (v2 && g && (g[2] === 'king' || g[2] === 'empire'))
-                return 'monarchy'; // 1.6.5：君主亲政、贵族辅政，既非郡县官僚也非分封
-        } return cs >= 7 && !v2 ? 'central' : cs >= 7 ? 'monarchy' : cs === 6 ? 'feudal' : 'monarchy'; };
+        const regimeOf = constitutionalRegime;
         const REGW: any = { monarchy: '君主制', feudal: '封建', central: '集权', clan: '氏族', nomad: '游牧', theo: '神权' };
         const formLabelOf = (q: any, y: any) => {
             const g = regimeOf(q, y);
+            const ch = charterAtPol(q, Math.max(q.institutions?.[0]?.year ?? q.born, y));
+            const frontier = G.AdminSys.subjectAt(q, y)?.protectorate;
+            if (frontier && vasAt(q, y))
+                return `边疆属地 · ${frontier.label}`;
+            if (ch && G.Institutions?.localizedLabel) {
+                const lib = libOf(rulingCultureAtPol(q, y));
+                const loc = G.Institutions.localizedLabel(ch, lib);
+                const mCnt = isConfederationPolity(q) ? countConfedMembersPol(q.id) : 0;
+                const confedTag = mCnt >= 4 ? '共主邦联 · ' : mCnt >= 1 ? '共主联统 · ' : '';
+                if (empAtPol(q, y) && !loc.label.includes('帝国')) return `${confedTag}${loc.label}（帝国）`;
+                return confedTag + loc.label;
+            }
+            if (g==='republic') return '共和国';
             if (empAtPol(q, y))
                 return (REGW[g] || '君主制') + '帝国';
             if (g === 'theo')
                 return '神权政体（政教合一）';
-            if (g === 'republic')
-                return '共和国';
             if (g === 'nomad')
                 return '游牧政体（松散）';
             if (g === 'tribal')
@@ -231,12 +221,19 @@
             const T = titlesAt(q, y);
             return REGW[g] + (!kingAt(q, y) && T.duchy ? '公国' : '王国');
         }; // 附庸：用文化库的附庸称号（公国、藩国、萨特拉普辖地……），不称帝
-        const vasAt = (q: any, y: any) => { let l = -1; for (let i = 0; i < q.vas.length; i += 2) {
-            if (q.vas[i] > y)
-                break;
-            l = q.vas[i + 1];
-        } return l >= 0; };
-        const nAt = (q: any, y: any) => { let n = q.ext.length ? q.ext[1] : 1; for (let i = 0; i < q.ext.length; i += 2) {
+        const vasAt = (q: { id: number; vas: number[] }, y: number) => {
+            let l = -1;
+            for (let i = 0; i < q.vas.length; i += 2) {
+                if (q.vas[i] > y)
+                    break;
+                l = q.vas[i + 1];
+            }
+            if (l < 0 || l === q.id)
+                return false;
+            const lord = PPol[l];
+            return !!lord && lord.born <= y && (lord.died === null || y < lord.died);
+        };
+        const nAt = (q: { ext: number[] }, y: number) => { let n = q.ext.length ? q.ext[1] : 1; for (let i = 0; i < q.ext.length; i += 2) {
             if (q.ext[i] > y)
                 break;
             n = q.ext[i + 1];
@@ -247,12 +244,74 @@
             c = x;
         } return c; };
         // 现在的国名沿用现在地图上的国名——但只在政体相同时；推演的终局政体不同（如游牧部落成了酋邦）就按文化库里该政体的称号重新组名
-        const shortAt = (p: any, y: any) => (datedName(PPol[p].names, y) || PPol[p].names[0])[1];
-        const nameAt = (p: any, y: any) => { const q = PPol[p], short = shortAt(p, y); if (q.rebelName && (q.rebelUntil === undefined || y < q.rebelUntil))
-            return q.rebelName; const c = capAtPol(q, y); const fm = formOf(q, nAt(q, y), stageAtPol(c.r, y), vasAt(q, y), y), T = titlesAt(q, y); if (q.republic)
-            return short + T.republic; if (fm === 'kingdom' && T.duchy && !kingAt(q, y))
-            return short + T.duchy; if (fm === 'empire' && T.nomadEmpire && nomadAt(q, y))
-            return short + T.nomadEmpire; return short + T[fm]; };
+        const shortAt = (p: number, y: number) => (datedName(PPol[p].names, y) || PPol[p].names[0])[1];
+        const nameAt = (p: number, y: number) => {
+            const q = PPol[p];
+            y = Math.max(y, q.born);
+            const short = shortAt(p, y);
+            if (q.rebelName && (q.rebelUntil === undefined || y < q.rebelUntil)) return q.rebelName;
+            const subject = vasAt(q, y);
+            const term = subject && G.AdminSys.subjectAt(q, y);
+            if (term?.protectorate) return G.AdminSys.frontierName(short, term);
+            const c = capAtPol(q, y);
+            const fm = formOf(q, nAt(q, y), stageAtPol(c.r, y), subject, y), T = titlesAt(q, y);
+            if (regimeOf(q, y) === 'republic') return short + T.republic;
+            if (fm === 'kingdom' && T.duchy && !kingAt(q, y)) return short + T.duchy;
+            if (fm === 'empire' && T.nomadEmpire && nomadAt(q, y)) return short + T.nomadEmpire;
+            return short + T[fm];
+        };
+        // 防同名自替代守卫：
+        // - 对国号国（state）、部落易主、起义推翻、共和改建及分裂/自立，交接时刻完整国名绝对不得与父政权同名；
+        // - 对以地名为国名的文化（house）在同文化篡权/改朝换代时，保留地名国名，并由换色 + 新执政王朝家族名区分。
+        for (const id of orderPol) {
+            const q = PPol[id];
+            if (!q.parents || !q.parents.length || !q.names || !q.names.length)
+                continue;
+            const pa = q.parents.find((x: { kind: string; id: number }) => (x.kind === 'dynasty' || x.kind === 'split' || x.kind === 'secede') && PPol[x.id]);
+            if (!pa)
+                continue;
+            const A = PPol[pa.id];
+            const checkYear = q.rebelUntil !== undefined && q.rebelUntil !== null ? q.rebelUntil : q.born;
+            const prevYear = Math.max(A.born, Math.min(A.died === null ? checkYear - 1 : A.died, checkYear - 1));
+            const oldFull = nameAt(pa.id, prevYear);
+            if (nameAt(id, checkYear) !== oldFull)
+                continue;
+            const oldCiv = rulingCultureAtPol(A, prevYear), newCiv = rulingCultureAtPol(q, checkYear);
+            const keepHousePlace = pa.kind === 'dynasty' && q.bornWhy !== 'tribe' && !looseAt(q, checkYear) && !looseAt(A, prevYear) && q.outcome !== 'overthrow'
+                && constitutionalRegime(q, checkYear) !== 'republic' && succOf(oldCiv) === 'house' && succOf(newCiv) === 'house' && libKeyOf(oldCiv) === libKeyOf(newCiv);
+            if (keepHousePlace)
+                continue;
+            const civ = newCiv, lib = libOf(civOr(civ, q.caps[0] && q.caps[0].r));
+            let fixed: string | null = null;
+            for (let tries = 0; tries < 10; tries++) {
+                const cand = drawRulingName(lib, 'state', used, rndName);
+                if (!cand || cand === q.names[0][1])
+                    continue;
+                const prevEntry = q.names[0];
+                q.names[0] = [prevEntry[0], cand, bareOf(cand)];
+                if (nameAt(id, checkYear) !== oldFull) {
+                    fixed = cand;
+                    break;
+                }
+                q.names[0] = prevEntry;
+            }
+            if (!fixed) {
+                const base = q.names[0][2] || q.names[0][1];
+                for (const pfx of ['新', '后', '大', '续', '二世']) {
+                    const cand = pfx === '二世' ? base + '二世' : pfx + base;
+                    if (cand !== q.names[0][1] && !used.has(cand)) {
+                        used.add(cand);
+                        q.names[0] = [q.names[0][0], cand, base];
+                        fixed = cand;
+                        break;
+                    }
+                }
+            }
+            if (fixed) {
+                q.short = q.names[q.names.length - 1][1];
+                q.bare = q.names[q.names.length - 1][2];
+            }
+        }
         const cityNamePol = (i: any) => i >= 0 && CPol.cities[i] ? G.HistoryCities.reference(i) : '';
         const own0 = new Map();
         for (let i = 0; i < log.length; i += 3) {

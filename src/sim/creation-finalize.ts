@@ -9,13 +9,25 @@
         const { P, Cv } = world, N = P.W * P.H, H = full.human;
         if (H.W !== P.W || H.H !== P.H || !H.land || H.land.length !== N)
             throw new Error('历史重推的人文网格与世界不一致');
-        const retained = G.Creation.retainedLayers(full, (k: any) => {
+        const hasTableData = (k: string): boolean => {
+            if (K.includes(k)) {
+                const list = full[T[k]];
+                return Array.isArray(list) && list.length > 0;
+            }
+            if (k === 'cities') return Array.isArray(full.cities) && full.cities.length > 0;
+            if (k === 'roads') return Array.isArray(full.roads) && full.roads.length > 0;
+            if (k === 'waterways') return Array.isArray(full.waterways) && full.waterways.length > 0;
+            return true;
+        };
+        const retained = G.Creation.retainedLayers(full, (k: string) => {
             const mode = full.modes[k];
+            if (!hasTableData(k)) return false;
             return mode === 'manual' || mode === 'edited' ||
                 (mode === 'auto' && !recomputeAutoHuman && Object.hasOwn(creation.layers,k));
         });
-        const selected = (k: any) => {
+        const selected = (k: string) => {
             if (K.includes(k)) return retained.has(k);
+            if (!hasTableData(k)) return false;
             const mode = full.modes[k];
             return mode === 'manual' || mode === 'edited' ||
                 (mode === 'auto' && !recomputeAutoHuman && Object.hasOwn(creation,k));
@@ -105,7 +117,15 @@
             if (!plan && input.countries.length)
                 throw Error('生成世界缺少当前国界下的省份划分');
             input.provinces = plan ? plan.provinces.map((p: any, id: number) => matchHistory(Cv.provinces, { id, name: p.name, country: plan.countries[p.country].creation })) : [];
-            input.human.layers.province = plan ? plan.human.layers.province : new Int16Array(N).fill(-1);
+            const provLayer = plan ? Int16Array.from(plan.human.layers.province) : new Int16Array(N).fill(-1);
+            // 魔法塑形改变海陆轮廓后，清理任何归属国家不匹配的边缘格防止收尾校验失败。
+            const provCountry = new Map(input.provinces.map((p: { id: number; country: number }) => [p.id, p.country]));
+            for (let i = 0; i < N; i++) {
+                const pid = provLayer[i];
+                if (pid >= 0 && (!land[i] || provCountry.get(pid) !== input.human.layers.country[i]))
+                    provLayer[i] = -1;
+            }
+            input.human.layers.province = provLayer;
         }
         const citySelected = selected('cities');
         input.inheritCapitals = true;
@@ -161,9 +181,9 @@
                 for (const field of ['seat', 'autoSeat'])
                     if (p[field] != null) {
                         const old = (full.cities || []).find((c: any) => c.id === p[field]), ci = old && (Cv.cities || []).findIndex((c: any) => c.creation === old.id);
-                        if (ci == null || ci < 0) {
-                            if (field === 'seat')
-                                throw new Error('手工指定的省治所在重推后没有对应城市');
+                        const validLiving = ci != null && ci >= 0 && Cv.cities[ci]?.tier !== 'site';
+                        if (!validLiving) {
+                            // 历史推演中该治所可能毁灭为废墟或因地形变化迁址；降级为空由省内最大活城自动接替，不中断 98% 收尾。
                             p[field] = null;
                         }
                         else

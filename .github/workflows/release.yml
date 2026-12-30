@@ -283,6 +283,10 @@ jobs:
             export CGO_CXXFLAGS="-arch ${{ matrix.cgoarch }}"
             export CGO_LDFLAGS="-arch ${{ matrix.cgoarch }}"
           fi
+          if [ "$GOOS" = "darwin" ]; then
+            # 直接执行 go build 时补上 Wails 文件对话框所用的 UTType 框架。
+            export CGO_LDFLAGS="${CGO_LDFLAGS:-} -framework UniformTypeIdentifiers"
+          fi
           go build -tags "$TAGS" -trimpath -ldflags "$LDFLAGS" \
             -o "dist-desktop/planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}" ./server-go
           test -s "dist-desktop/planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}"

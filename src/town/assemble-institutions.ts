@@ -71,10 +71,14 @@ interface Window {
       labels.push({ kind: "seat-room", text: titles[use], x, y });
     }
   }
+  function courtLot(poly: number[]) {
+    const shape = Float32Array.from(poly);
+    return { poly: shape, face: shape, bbox: bbox(poly), area: area(poly), edgeCls: new Uint8Array(poly.length / 2).fill(1) };
+  }
   function assembleInstitutions(st: any, blocks: any[], labels: any[], input: any): void {
     const { params: p } = st, { culture, terrain, material } = p.axes, wood = material === "wood";
     const estateLanes = (st.skeleton?.fort?.features ?? []).filter((f: any) => f.kind === "estatePaving").flatMap((f: any) => f.paths.map((poly: any) => ({ poly, bounds: bbox(poly) })));
-    const previous: Map<any, any> = /* @__PURE__ */ new Map();
+    const previous = new Map<string, { x: number; y: number; i: number }[]>();
     const converted: Set<any> = /* @__PURE__ */ new Set();
     const faith = input.city.naming?.faith?.lib;
     for (const b of blocks) {
@@ -122,12 +126,31 @@ interface Window {
       const civicGround = !b.estateMember && b.role !== "castle" && b.role !== "palace" && b.role !== "palace-wing";
       const needsRoof = TownInstitutionCore.requiresRoof(b.role, b.kitPurpose, faithForm) && !b.estateMember;
       const ctx = { st, p, b, wallSegments: wallsNearBlock(st, b) };
-      const clean = clearRoads(ctx, { poly: Array.from(b.poly) })?.poly;
+      const opposite: OppositeFrontage[] | undefined = b.estateMember && !b.lakesideEntry ? [] : undefined;
+      const clean = clearRoads(ctx, { poly: Array.from(b.poly) }, opposite)?.poly;
       if (!clean && !needsRoof) continue;
       const front = b.entry || b.estateMember || b.role === "castle" || b.role === "palace" ? b.front : streetFront(b);
       const lanes = b.estateMember ? estateLanes.filter(({ bounds: [l, t, r, z] }: any) => l < b.bbox[2] && r > b.bbox[0] && t < b.bbox[3] && z > b.bbox[1]) : [];
       const frame = clean && instFrame(ctx, clean, front);
       if (!frame && !needsRoof) continue;
+      // 穿越宫城的长街会连续切开数座院落。保留主院，街对面可独立开门的地块另作配院。
+      for (const { poly, front, curb } of opposite ?? []) {
+        if (area(poly) < 270) continue;
+        const other = clearRoads(ctx, { poly })?.poly;
+        if (!other || area(other) < 270 || !isSimple(other)) continue;
+        const side = instFrame(ctx, other, front);
+        if (!side || Math.min(side.W, side.D) < 18) continue;
+        const [fx, fy] = side.P(0.5, 1), t = projSeg(fx, fy, ...curb);
+        const entry = [curb[0] + t * (curb[2] - curb[0]), curb[1] + t * (curb[3] - curb[1])];
+        if (!pointInPoly(entry[0] - front[0] * 0.1, entry[1] - front[1] * 0.1, other)) continue;
+        Object.assign(b, courtLot(clean));
+        const use = b.role === "palace" ? "office" : b.estateUse === "forecourt" ? "guard" : b.estateUse;
+        blocks.push({
+          ...courtLot(other), id: blocks.length, kind: BLOCK_KIND.civic, role: "palace-wing", front,
+          estateMember: true, estateCulture: culture, estateUse: use, estateEntry: entry,
+          imperial: b.imperial, density: b.density, wealth: b.wealth
+        });
+      }
       const narrow = frame && Math.max(frame.W, frame.D) > Math.min(frame.W, frame.D) * 3.2;
       const [x, y] = centroidOf(b.poly), seed = hash32(p.seed, "assembly", key, b.id);
       const nearby = previous.get(key) || [];

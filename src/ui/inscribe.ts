@@ -30,7 +30,7 @@
         if (!raw || typeof raw !== 'object')
             return null;
         const text = typeof raw.text === 'string' ? raw.text.slice(0, 120) : '';
-        if (!Array.isArray(raw.pts) || raw.pts.length > 64)
+        if (!Array.isArray(raw.pts) || raw.pts.length < 1 || raw.pts.length > 64)
             return null;
         const pts: [number, number][] = [];
         for (const p of raw.pts) {
@@ -126,6 +126,7 @@
     let undoStack: string[] = [];
     let redoStack: string[] = [];
     let lastInputUndo: any = { id: null, prop: null, at: 0 };
+    let lastRenderedListLv = -1;
     let keyBound = false;
 
     function list(): any[] {
@@ -157,13 +158,14 @@
     }
 
     function resetHistory() {
+        dragState = null;
         undoStack.length = 0;
         redoStack.length = 0;
         selectedNode = null;
         lastInputUndo = { id: null, prop: null, at: 0 };
     }
 
-    function restoreSnapshot(raw: any): void {
+    function restoreSnapshot(raw: any, persist: boolean = true): void {
         if (!host)
             return;
         let parsed: any;
@@ -178,10 +180,16 @@
         host.app.activeCustomLabelId = parsed.activeId && restored.some(x => x.id === parsed.activeId) ? parsed.activeId : null;
         selectedNode = null;
         lastInputUndo = { id: null, prop: null, at: 0 };
-        changed(true);
+        if (persist)
+            changed(true);
+        else {
+            host.map.draw();
+            host.updateCard();
+        }
     }
 
     function undo() {
+        dragState = null;
         if (!host || !undoStack.length)
             return false;
         redoStack.push(snapshot());
@@ -193,6 +201,7 @@
     }
 
     function redo() {
+        dragState = null;
         if (!host || !redoStack.length)
             return false;
         undoStack.push(snapshot());
@@ -219,6 +228,7 @@
     function setActive(id: any, switchToEdit: boolean = false): void {
         if (!host)
             return;
+        dragState = null;
         host.app.activeCustomLabelId = id || null;
         selectedNode = null;
         if (switchToEdit && id)
@@ -253,7 +263,7 @@
         return false;
     }
     function createLabel(gx: number, gy: number, presetId: string = defaultPreset) {
-        if (!canAddLabel()) return;
+        if (!host.app?.data || !canAddLabel()) return;
         commitUndo();
         const p = PRESET_BY_ID[presetId] || PRESETS[0];
         const W = host.app.data.W, H = host.app.data.H;
@@ -293,6 +303,7 @@
     function removeById(id: string, silent: boolean = false): boolean {
         if (!host)
             return false;
+        dragState = null;
         const arr = list();
         const idx = arr.findIndex(x => x.id === id);
         if (idx < 0)
@@ -313,6 +324,7 @@
     function deleteSelected() {
         if (!host)
             return false;
+        dragState = null;
         const cur = active();
         if (!cur)
             return false;
@@ -687,6 +699,7 @@
             }
         }
         card.innerHTML = h;
+        lastRenderedListLv = lv;
         if (focusInput) {
             const inp = card.querySelector('#insText');
             if (inp) {
@@ -706,8 +719,19 @@
         const card = document.getElementById('toolCard');
         if (card) {
             card.querySelectorAll('.ins-tier').forEach((b: any) => b.classList.toggle('now', +b.dataset.insLv === lv));
-            if (panelTab === 'list')
-                renderCard(card, false);
+            if (panelTab === 'list' && lv !== lastRenderedListLv) {
+                const searchInput = document.getElementById('insSearch');
+                const searching = document.activeElement === searchInput;
+                if (!searching) {
+                    const listEl = card.querySelector<HTMLElement>('.ins-list');
+                    const prevScroll = listEl ? listEl.scrollTop : 0;
+                    renderCard(card, false);
+                    const nextListEl = card.querySelector<HTMLElement>('.ins-list');
+                    if (nextListEl) nextListEl.scrollTop = prevScroll;
+                } else {
+                    lastRenderedListLv = lv;
+                }
+            }
         }
     }
 
@@ -851,6 +875,7 @@
         }
         const dup = e.target.closest('[data-ins-dup]');
         if (dup) {
+            if (!host.app?.data) return true;
             const cl = list().find(x => x.id === dup.dataset.insDup);
             if (cl && canAddLabel()) {
                 commitUndo();
@@ -942,8 +967,22 @@
         return true;
     }
 
+    function inscribeBlocked(): boolean {
+        if (!host || host.app.tool !== 'inscribe' || !host.app.data) return true;
+        if (document.querySelector('dialog[open]')) return true;
+        if (document.body.classList.contains('city-open')) return true;
+        if (G.Studio?.isOpen || G.Timeline?.on || host.map?.terrain3d?.active || host.map?.detail?.active) return true;
+        for (const id of ['globeWrap', 'wizard', 'libDesk', 'rollDialog', 'wonderListsModal', 'personPanel']) {
+            const el = document.getElementById(id);
+            if (el && !el.hidden) return true;
+        }
+        const ev = G.Evidence as { isOpen?: boolean; _S?: { sel?: unknown; editing?: unknown } } | undefined;
+        if (ev?.isOpen && (ev._S?.sel || ev._S?.editing)) return true;
+        return false;
+    }
+
     function handleShortcut(op: string): boolean {
-        if (!host || host.app.tool !== 'inscribe' || !host.app.data)
+        if (inscribeBlocked())
             return false;
         if (op === 'undo')
             return undo();
@@ -954,8 +993,8 @@
         return false;
     }
 
-    function handleKeyDown(e: any): void {
-        if (!host || host.app.tool !== 'inscribe' || !host.app.data || e.isComposing)
+    function handleKeyDown(e: KeyboardEvent): void {
+        if (inscribeBlocked() || e.isComposing || e.keyCode === 229)
             return;
         const ae = document.activeElement;
         if (ae && ae.id === 'insText') {
@@ -973,6 +1012,7 @@
         }
         if (isTypingTarget(ae))
             return;
+        if (e.repeat) return;
         const k = e.key.toLowerCase();
         if ((e.ctrlKey || e.metaKey) && k === 'z') {
             e.preventDefault();
@@ -1047,11 +1087,17 @@
             mv.draw();
         };
 
-        app.onCanvasPointerUp = () => {
+        app.onCanvasPointerUp = (ev?: PointerEvent) => {
             if (!dragState)
                 return;
             const moved = dragState.committed;
             dragState = null;
+            if (ev?.type === 'pointercancel') {
+                if (moved && undoStack.length) {
+                    restoreSnapshot(undoStack.pop(), false);
+                }
+                return;
+            }
             if (moved)
                 changed(true);
         };

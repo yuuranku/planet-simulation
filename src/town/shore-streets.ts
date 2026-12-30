@@ -16,10 +16,9 @@ interface ShoreStreetsGraph {
     addSegment(na: number, bx: number, by: number, w: number, cls: number, bridge: boolean, snapEnd: number): number;
 }
 interface ShoreStreetsSite {
-    fine?: { cf: number; wd: Float32Array; [key: string]: any } | null;
+    fine?: { cf: number; wd: Float32Array } | null;
     fbil(field: Float32Array, x: number, y: number): number;
     waterKindAt(x: number, y: number): number;
-    [key: string]: any;
 }
   function joinShoreStreets(g: ShoreStreetsGraph, site: ShoreStreetsSite, width: number, blockLength: number, canBuild: (ax: number, ay: number, bx: number, by: number, margin: number) => boolean, onBend?: (u: number, width: number) => void): number {
     const fine = site.fine;
@@ -39,7 +38,7 @@ interface ShoreStreetsSite {
       let meetsWater = false;
       for (let d = step; d <= distance4 + 3 * step; d += step) {
         const kind = site.waterKindAt(x + dx * d / length, y + dy * d / length);
-        if (kind === 2 || kind === 3 || kind === 4) {
+        if (kind === 1 || kind === 2 || kind === 3 || kind === 4) {
           meetsWater = true;
           break;
         }

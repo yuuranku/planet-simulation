@@ -1,21 +1,44 @@
         // ---------- 月份细化：沿用十年宏观轮次，关联事务在同一月份生效 ----------
         // 每个政权在每一步里有自己的“月份”：它的易手、迁都、称臣、建国与灭亡都落在同一个细化月份；同一件事的当事者（灭国者与被灭者、分裂出的诸国与母国）对齐到同一月
         {
-            const isTick = (y: any) => y !== null && y !== undefined && y >= ys && y < E && (y - ys) % TICK === 0;
-            const hj = (a: any) => { a = (a ^ 61) ^ (a >>> 16); a = (a + (a << 3)) | 0; a ^= a >>> 4; a = Math.imul(a, 0x27d4eb2d); a ^= a >>> 15; return (a >>> 0) / 4294967296; };
-            const par = new Map(), K = (y: any, p: any) => y * 100000 + p;
-            const find = (k: any) => { let x = k; while (par.has(x))
-                x = par.get(x); let c = k; while (par.has(c)) {
-                const n = par.get(c);
+            const isTick = (y: number | null | undefined) => y !== null && y !== undefined && y >= ys && y < E && (y - ys) % TICK === 0;
+            const hj = (a: number) => { a = (a ^ 61) ^ (a >>> 16); a = (a + (a << 3)) | 0; a ^= a >>> 4; a = Math.imul(a, 0x27d4eb2d); a ^= a >>> 15; return (a >>> 0) / 4294967296; };
+            const par = new Map<number, number>(), K = (y: number, p: number) => y * 100000 + p;
+            const find = (k: number) => { let x = k; while (par.has(x))
+                x = par.get(x)!; let c = k; while (par.has(c)) {
+                const n = par.get(c)!;
                 par.set(c, x);
                 c = n;
             } return x; };
-            const union = (y: any, a: any, b: any) => { if (a === undefined || b === undefined || a < 0 || b < 0 || a === b)
+            const union = (y: number, a: number, b: number) => { if (a === undefined || b === undefined || a < 0 || b < 0 || a === b)
                 return; const ra = find(K(y, a)), rb = find(K(y, b)); if (ra !== rb)
                 par.set(rb, ra); };
+            // 改朝、改选和主国降格会静默转封。仅按公开事件联结会让同一轮的成员分散到不同月份。
+            const changedLiege = new Set<number>(), elections = new Map<number, number>();
+            function linkElection(year: number, p: number) {
+                const prior = elections.get(year);
+                if (prior === undefined) elections.set(year, p);
+                else union(year, prior, p);
+            }
+            for (const q of PPol) {
+                let held = false;
+                for (const [year, , , , rule] of q.gov) {
+                    const next = G.Institutions.isConfederation(rule);
+                    if (next !== held) linkElection(year, q.id);
+                    held = next;
+                }
+                if (held && q.died !== null) linkElection(q.died, q.id);
+                for (let i = 0; i < q.vas.length; i += 2) {
+                    const y = q.vas[i];
+                    changedLiege.add(K(y, q.id));
+                    if (!isTick(y)) continue;
+                    if (i) union(y, q.id, q.vas[i - 1]);
+                    union(y, q.id, q.vas[i + 1]);
+                }
+            }
             // 盟约双方同月签订、同月散盟。派出援军的国家与该次交战同步结算，避免亡国后才来援。
             for (const A of alliances) {
-                (union as any)(A.from, ...A.founders);
+                union(A.from, A.founders[0], A.founders[1]);
                 if (A.to === null)
                     continue;
                 const last = A.roster.filter((x: any) => x[2] === A.to);
@@ -94,12 +117,52 @@
                     const key = find(K(year, q.id));
                     maxRollback.set(key, Math.min(maxRollback.get(key) ?? (TICK - 1), allowed));
                 }
+            // 白灾在当年任意冬月发生，次年起才可因这场灾害出征。
+            // 同一时间下界同时约束领土交接、战役回拨和军队实际出发日。
+            const earliest = (c: { attacker: number; defender: number; sourceYear?: number; objective: string }) =>
+                Math.max(PPol[c.attacker].born, c.defender >= 0 ? PPol[c.defender].born : 0,
+                    c.objective === 'raid' && c.sourceYear !== undefined ? c.sourceYear + 1 : 0);
+            const sailingReserve = (c: { naval?: object; source: number; target: number }) =>
+                geoPol && c.naval && military.openMonths(c.source, c.target) !== 4095 ? 1 : 0;
+            const handoverOwners = new Map<number, number[]>();
+            {
+                const cur = new Int32Array(nR + 1).fill(-1);
+                for (let i = 0; i < log.length; i += 3) {
+                    const r = log[i], y = log[i + 1], o = log[i + 2], p = o >= 0 ? o : cur[r];
+                    if (isTick(y) && p >= 0) {
+                        const hk = y * (nR + 1) + r;
+                        let arr = handoverOwners.get(hk);
+                        if (!arr) handoverOwners.set(hk, arr = []);
+                        if (!arr.includes(p)) arr.push(p);
+                    }
+                    cur[r] = o;
+                }
+            }
             for (const c of milOut.campaigns) {
                 if (!isTick(c.year))
                     continue;
-                const earliest = Math.max(PPol[c.attacker].born, c.defender >= 0 ? PPol[c.defender].born : 0);
-                const allowed = Math.max(0, c.year - earliest - (c.preResultDays || 0) / milOut.yearDays), key = find(K(c.year, c.attacker));
-                maxRollback.set(key, Math.min(maxRollback.get(key) ?? (TICK - 1), Math.floor(allowed * 12 + 1e-7) / 12));
+                const first = earliest(c);
+                const reserve = sailingReserve(c);
+                // 预留一整年择期开航，不能跨过上期易手日，提前使用尚未取得的港口。
+                const start = reserve ? Math.max(first, c.year - TICK) : first;
+                const allowed = Math.max(0, c.year - start - reserve - (c.preResultDays || 0) / milOut.yearDays);
+                const limit = Math.floor(allowed * 12 + 1e-7) / 12;
+                const capGroup = (p: number, beforeTransfer = false) => {
+                    if (!(p >= 0)) return;
+                    const key = find(K(c.year, p));
+                    const months = beforeTransfer ? Math.max(0, limit - 1 / 12) : limit;
+                    maxRollback.set(key, Math.min(maxRollback.get(key) ?? (TICK - 1), months));
+                };
+                capGroup(c.attacker);
+                if (c.status !== 'won') {
+                    for (const p of [c.attacker, c.defender]) {
+                        if (p >= 0 && changedLiege.has(K(c.year, p))) capGroup(p, true);
+                    }
+                    // 败仗必须在攻守双方的亡国和源/目标格易手之前结束：防止相关方单独回拨过头把退场月拉到战役最早可结算月之前。
+                    if (c.defender >= 0 && PPol[c.defender]?.died === c.year) capGroup(c.defender);
+                    for (const p of handoverOwners.get(c.year * (nR + 1) + c.target) || []) capGroup(p);
+                    for (const p of handoverOwners.get(c.year * (nR + 1) + c.source) || []) capGroup(p);
+                }
             }
             const dOf = (p: any, y: any) => { if (!isTick(y) || p === undefined || p < 0)
                 return 0; const key = find(K(y, p)); return Math.min(Math.floor(hj(key + (h.seed | 0) * 7919) * TICK * 12) / 12, Math.floor((maxRollback.get(key) ?? (TICK - 1)) * 12 + 1e-7) / 12, y); };
@@ -194,7 +257,7 @@
             // 政权：建国、灭亡、迁都、宗藩、鼎盛、建制、政教合一、定居、起义
             const rebelRefs = new Map();
             for (const q of PPol) {
-                const id = q.id, b0 = q.born, oldSettled = q.settled, oldCulture = q.rulingCulture.map((x: any) => x.slice());
+                const id = q.id, b0 = q.born, oldSettled = q.settled, oldLooseUntil = q.looseUntil, oldCulture = q.rulingCulture.map((x: any) => x.slice());
                 q.born = J(id, b0);
                 const db = q.born - b0;
                 if (q.died !== null)
@@ -212,16 +275,27 @@
                     x[0] = J(id, x[0]);
                 for (const c of q.caps)
                     c.year = J(id, c.year);
-                // 静默改奉不一定有解约事件。月份细化后再裁剪超出宗主存续期的记录，
-                // 不合并双方全部事件的随机月份，以免连带改写建国、战役和迁都。
-                for (let i = 0; i < q.vas.length; i += 2)
+                // 建置日期与创设事件同月。后世换宗主或属地自身改朝，仍保留创设记录。
+                for (let i = 0; i < q.vas.length; i += 2) {
                     q.vas[i] = J(id, q.vas[i]);
+                    const march = q.subjectTerms[i / 2]?.protectorate;
+                    if (march) march.created = J(march.founder, march.created);
+                }
+                if (q.electorLog) for (let i = 0; i < q.electorLog.length; i += 2) {
+                    const at = q.electorLog[i], seat = q.electorLog[i + 1];
+                    const head = seat < 0 ? q.electorLog[i - 1] : seat;
+                    q.electorLog[i] = Math.max(q.born, J(changedLiege.has(K(at, id)) ? id : head, at));
+                }
+                if (q.authorityLog) for (let i = 0; i < q.authorityLog.length; i += 2)
+                    q.authorityLog[i] = Math.max(q.born, J(id, q.authorityLog[i]));
                 for (let i = 0; i < q.ext.length; i += 2)
                     q.ext[i] = J(id, q.ext[i]);
                 q.peakYear = J(id, q.peakYear);
-                for (const f of ['org', 'theo', 'settled', 'rebelSince', 'rebelUntil', 'restoreYear', 'king', 'mandateYear'])
+                for (const f of ['org', 'theo', 'settled', 'looseUntil', 'rebelSince', 'rebelUntil', 'restoreYear', 'king', 'mandateYear'])
                     if (typeof q[f] === 'number')
                         q[f] = J(id, q[f]);
+                if (typeof q.looseUntil === 'number')
+                    q.looseUntil = Math.max(q.born, Math.min(q.died === null ? E : q.died, q.looseUntil));
                 if (q.rebelTargets)
                     for (const x of q.rebelTargets)
                         x[0] = J(id, x[0]);
@@ -257,25 +331,45 @@
                     }
                 } /* 新王朝的第一位君主与编年史同年即位 */
                 const govPeriods = oldCulture.map((x: any) => x.slice());
-                if (typeof oldSettled === 'number' && oldSettled > b0 && !govPeriods.some((x: any) => x[0] === oldSettled)) {
-                    govPeriods.push([oldSettled, null]);
-                    govPeriods.sort((a: any, b: any) => a[0] - b[0]);
-                }
-                const refinedGovPeriods = govPeriods.map((x: any) => [J(id, x[0]), x[1]]);
-                if (q.gov)
-                    for (const g of q.gov) {
-                        const old = g[0], atChange = govPeriods.some((x: any) => x[0] === old);
-                        g[0] = G.HistoryDate.ceil(Math.max(q.born, alignCultureYear(govPeriods, refinedGovPeriods, old, atChange ? J(id, old) : old + db)));
+                for (const boundary of [oldSettled, oldLooseUntil]) {
+                    if (typeof boundary === 'number' && boundary > b0 && !govPeriods.some((x: any) => x[0] === boundary)) {
+                        govPeriods.push([boundary, null]);
                     }
+                }
+                govPeriods.sort((a: any, b: any) => a[0] - b[0]);
+                const refinedGovPeriods = govPeriods.map((x: any) => [J(id, x[0]), x[1]]);
+                for(const row of q.ethos)
+                    row[0]=Math.min(q.died??E,Math.max(q.born,row[0]===b0?q.born:row[0]+db));
+                let held = false;
+                for (const g of q.gov) {
+                    const old = g[0], next = G.Institutions.isConfederation(g[4]);
+                    const atChange = govPeriods.some((x: [number, unknown]) => x[0] === old);
+                    const date = next !== held ? J(id, old) :
+                        alignCultureYear(govPeriods, refinedGovPeriods, old, atChange ? J(id, old) : old + db);
+                    g[0] = Math.min(q.died ?? E, G.HistoryDate.ceil(Math.max(q.born, date)));
+                    if (g[4].year === old) g[4].year = g[0];
+                    held = next;
+                }
             }
             // 所有政权都已定月。只发布双方都存在的宗藩区间，同月多次改奉取最终状态。
             for (const q of PPol) {
-                if (!q.vas.length) continue;
-                const log = q.vas, out: any[] = [], end = q.died ?? Infinity;
-                const set = (t: number, lord: number) => {
+                if (!q.vas.length) {
+                    if (q.died !== null) q.liege = -1;
+                    continue;
+                }
+                const log = q.vas, out: number[] = [], end = q.died ?? Infinity;
+                type Term = { kind: string; protectorate?: { label: string; suffix: string } };
+                const terms: (Term | null)[] = [];
+                const set = (t: number, lord: number, term: Term | null = null) => {
                     if (t >= end) return;
-                    if (out.length && out[out.length - 2] === t) out.length -= 2;
-                    if ((out.at(-1) ?? -1) !== lord) out.push(t, lord);
+                    if (out.length && out[out.length - 2] === t) {
+                        out.length -= 2;
+                        terms.pop();
+                    }
+                    if ((out.at(-1) ?? -1) !== lord || terms.at(-1)?.kind !== term?.kind) {
+                        out.push(t, lord);
+                        terms.push(term);
+                    }
                 };
                 for (let i = 0; i < log.length; i += 2) {
                     const id = log[i+1], lord = PPol[id];
@@ -285,10 +379,19 @@
                     const start = Math.max(from, lord.born), stop = Math.min(to, lord.died ?? Infinity);
                     if (start > from || start >= stop) set(from, -1);
                     if (start >= stop) continue;
-                    set(start, id);
+                    set(start, id, q.subjectTerms[i / 2]);
                     if (stop < to) set(stop, -1);
                 }
                 q.vas = out;
+                q.subjectTerms = terms;
+                let curLiege = -1, currentTerm: Term | null = null;
+                for (let i = 0; i < out.length && out[i] <= E; i += 2) {
+                    curLiege = out[i + 1];
+                    currentTerm = terms[i / 2];
+                }
+                q.liege = q.died === null && curLiege >= 0 && PPol[curLiege]?.died === null ? curLiege : -1;
+                q.vassalKind = q.liege < 0 ? null : currentTerm?.kind ?? null;
+                q.protectorate = q.liege < 0 ? null : currentTerm?.protectorate ?? null;
             }
             for (const A of alliances) {
                 A.from = J(A.founders[0], A.from);
@@ -304,19 +407,33 @@
             }
             // 攻占和臣服跟随交接月。遭击退的战役必须在原守方仍控制目标时结束，
             // 允许各条战线在十年间分别发生，避免把同一国家的战报全部挤在一月。
-            const earliest = (c: any) => Math.max(PPol[c.attacker].born, c.defender >= 0 ? PPol[c.defender].born : 0);
             const battleDate = (p: any, y: any, c: any) => {
                 const at = J(p, y);
-                if (!c || c.status === 'won')
+                if (!c)
                     return at;
+                const reserve = sailingReserve(c);
+                if (c.status === 'won') {
+                    const minWin = G.HistoryDate.ceil(earliest(c) + reserve + (c.preResultDays || 0) / milOut.yearDays);
+                    return Math.min(E, Math.max(at, minWin));
+                }
                 const leave = Math.min(firstHandover.get(y * (nR + 1) + c.target) ?? Infinity, firstHandover.get(y * (nR + 1) + c.source) ?? Infinity,
-                    PPol[c.attacker].died ?? Infinity, PPol[c.defender]?.died ?? Infinity);
-                const first = Math.ceil((Math.max(earliest(c), y - TICK) + c.preResultDays / milOut.yearDays) * 12 - 1e-7);
-                const last = Math.min(G.HistoryDate.index(at), G.HistoryDate.index(leave) - 1);
+                    PPol[c.attacker].died ?? Infinity, PPol[c.defender]?.died ?? Infinity,
+                    changedLiege.has(K(y, c.attacker)) ? at : Infinity,
+                    c.defender >= 0 && changedLiege.has(K(y, c.defender)) ? J(c.defender, y) : Infinity);
+                const first = Math.ceil((Math.max(earliest(c), y - TICK) + reserve + c.preResultDays / milOut.yearDays) * 12 - 1e-7);
+                const last = Math.min(G.HistoryDate.index(at), G.HistoryDate.index(leave) - 1, G.HistoryDate.index(E));
+                if (last < first)
+                    return Math.max(G.HistoryDate.ceil(earliest(c)), last / 12);
                 const fraction = hj(h.seed + y * 7919 + c.target * 131 + c.source);
-                return (first + Math.floor(fraction * Math.max(1, last - first + 1))) / 12;
+                return (first + Math.floor(fraction * (last - first + 1))) / 12;
             };
             military.refineYears(battleDate, { earliest });
+            if (geoPol) for (const c of milOut.campaigns) {
+                if (!c.naval) continue;
+                const sailed = c.events.find((e: { type: string }) => e.type === 'march');
+                if (sailed && !(military.openMonths(c.source, c.target) & (1 << (sailed.month - 1))))
+                    throw Error('战役出港日期落在封冻期：' + c.id);
+            }
             // 年份细化之后再对一次战史：战殁的君主，驾崩那一年本国必在交兵，否则改记病逝或寿终
             {
                 const wa = warTable();
@@ -352,7 +469,11 @@
             }
             // 编年史：跟着当事的政权（没有政权的按地点）
             for (const t of texts) {
-                t.year = t.kind === 'holyWarStart' ? warStart.get(t.war) : t.kind === 'convert' ? G.HistoryDate.ceil(t.year) : t.p !== undefined && t.p >= 0 ? J(t.p, t.year) : Jr(t.r || 0, t.year);
+                if (t.kind === 'pastureRaid')
+                    t.occurredAt = G.HistoryDate.ceil(campaignById.get(t.campaignId).startTime);
+                // 地动、火山冬和同一次决堤都按事实日，不能随国家兴亡再次回拨。
+                t.year = geoPol && Number.isFinite(t.occurredAt) ? t.occurredAt :
+                    t.kind === 'holyWarStart' ? warStart.get(t.war) : t.kind === 'convert' ? G.HistoryDate.ceil(t.year) : t.p !== undefined && t.p >= 0 ? J(t.p, t.year) : Jr(t.r || 0, t.year);
                 for (const p of [t.p, t.q]) {
                     const pair = rebelRefs.get(p);
                     if (pair)

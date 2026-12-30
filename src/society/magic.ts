@@ -362,12 +362,15 @@
     }
 
     // 区域编号与综合图的地表着色一致，跨经线的区域按同一片地貌计算。
-    const regionIds: Record<string, number> = { maelstrom:1, ember:2, frost:3, crystal:4, grove:5, rift:6, miasma:7, null:8 };
     function invalid(kind: string,x: number,y: number,reason: string) {
         const name=G.DataNaturals.BY_ID['magic-'+kind]?.name || '魔法地貌';
         throw Error(name+'（'+x+'，'+y+'）'+reason);
     }
-    function checkLocation(world: any,kind: string,x: number,y: number) {
+    function checkLocation(world: {
+        P: { W: number; elev: ArrayLike<number> };
+        Hy: { lake: ArrayLike<number> };
+        Cl: { snow: ArrayLike<number> };
+    }, kind: string, x: number, y: number) {
         const {P,Hy,Cl}=world, j=Math.floor(y)*P.W+Math.floor(x), z=P.elev[j];
         if (Hy.lake[j]) invalid(kind,x,y,'落在湖面，请另选位置。');
         if (kind==='maelstrom' || kind==='storm') {
@@ -377,14 +380,19 @@
         if (kind==='fall' && !G.NaturalWonders.riverSite(world,'magic-fall',x,y))
             invalid(kind,x,y,'附近没有可用的河段，请沿河道放置，避开源头和河口。');
     }
-    function requestedPlaces(M: any,world: any) {
+    function requestedPlaces(
+        M: { W: number; H: number; settings: { terrain?: boolean; places?: { kind?: unknown; x: number; y: number; radius: number }[] } },
+        world: { P: { W: number; elev: ArrayLike<number> }; Hy: { lake: ArrayLike<number> }; Cl: { snow: ArrayLike<number> } }
+    ) {
         if (!M.settings.terrain || !Array.isArray(M.settings.places)) return null;
         const {ancientKeys,BY_ID}=G.DataNaturals, ancient=new Set(Object.values(ancientKeys));
         const result=[], cells=new Set();
         for (const p of M.settings.places) {
             const {kind,x,y,radius}=p || {};
+            if (typeof kind !== 'string') throw Error('未识别的魔法地貌种类：'+kind);
             if (ancient.has(kind)) continue; // 远古地貌由先期地形塑造，直接读取 P.ancient。
-            if (typeof kind!=='string' || BY_ID['magic-'+kind]?.cat!=='magic') throw Error('未识别的魔法地貌种类：'+kind);
+            const proto = BY_ID['magic-' + kind];
+            if (!proto || proto.cat !== 'magic' || proto.kit) throw Error('未识别的魔法地貌种类：'+kind);
             if (![x,y].every(Number.isFinite) || x<0 || x>=M.W || y<0 || y>=M.H)
                 invalid(kind,x,y,'坐标超出地图。');
             if (!Number.isFinite(radius) || radius<1 || radius>M.W/8)
@@ -398,7 +406,7 @@
         return result;
     }
     // 过极点时从相反经线返回同一行。选址与重算共用同一连通关系。
-    function around(j: number,W: number,H: number,visit: any) {
+    function around(j: number,W: number,H: number,visit: (index: number) => void) {
         const col=j%W, row=j-col;
         visit(col ? j-1 : j+W-1);
         visit(col===W-1 ? j-W+1 : j+1);
@@ -419,6 +427,12 @@
     function pixelKm2(step: number,radius: number) {
         return (step*radius)**2 * Math.sin(step/2)/(step/2);
     }
+    interface RegionCandidate {
+        x: number;
+        y: number;
+        radius?: number;
+    }
+    type RegionSource = { score: number } & ({ manual: true; radius: number } | { manual?: false });
     function regionPainter(M: any, world: any) {
         const { P, Cl, Hy, cfg } = world, { cW, cH, W, H, f } = M;
         const zone = new Uint8Array(W*H), strength = new Uint8Array(W*H);
@@ -430,7 +444,7 @@
         const sinX = Float64Array.from({length:W}, (_,x)=>Math.sin(x*step));
         const cosX = Float64Array.from({length:W}, (_,x)=>Math.cos(x*step));
         const pixelArea = pixelKm2(step,cfg.radius);
-        const queue: any = [];
+        const queue: number[] = [];
         const smooth = (a: number) => a*a*(3-2*a);
         // 禁魔边界沿连续的魔力等值线延展。在气候采样中心保持原读数。
         function manaAt(x: number,y: number) {
@@ -460,24 +474,28 @@
             return true;
         }
         // 从中心推进，只接受连续、适生的像素。255 是当前候选已访问的标记，完毕即清除。
-        let touching: any;
+        let touching: number;
         function visit(j: number) {
             if (zone[j] === 0) { zone[j] = 255; queue.push(j); }
             else if (zone[j]===touching) touching=-1;
         }
-        return function paint(id: number, x: number, y: number, metrics: any) {
+        return function paint(
+            id: number, x: number, y: number, metrics: RegionSource, compactRadius?: number
+        ): boolean | RegionCandidate {
             const cx=Math.floor(x), cy=Math.floor(y), center=cy*W+cx;
             if (zone[center]) return false;
             const rng = G.Noise.mulberry32(M.seed ^ Math.imul(center,0x4ac5835d) ^ Math.imul(id,0x59d27ab1));
             const phase = rng()*turn, spin = rng()<.5 ? -1 : 1;
-            const size = [0,0,.021,.023,.013,.014,.018,.010,.021][id];
-            const radius = metrics.manual ? metrics.radius : W*(id===1 ? .012+.009*rng() : size*(.76+.28*metrics.score+.21*rng()));
+            const size = [0,0,.021,.023,.013,.014,.018,.010,.021,.016,.017,.015,.016][id];
+            const nominal = metrics.manual ? metrics.radius :
+                .85*W*(id===1 ? .012+.009*rng() : size*(.76+.28*metrics.score+.21*rng()));
+            const radius = compactRadius ?? nominal;
             if (id===1 && !clearSea(cx,cy,radius*1.1)) return false;
             const span = Math.max(1,Math.round(radius*.10));
             const scale = 1/(radius*step), minDot = Math.cos((metrics.manual ? 1 : 1.72)/scale);
             const sin0 = sinY[cy], cos0 = cosY[cy];
             const a = Math.cos(phase), b = Math.sin(phase), seed = rng()*307;
-            const stretch = .96+.28*rng(), bend0=noise(0,0,seed+18);
+            const stretch = (id===9 || id===11 ? 1.21 : .96)+.28*rng(), bend0=noise(0,0,seed+18);
             let area=0, count=0;
             queue.length=0;
             visit(center);
@@ -537,8 +555,24 @@
                             habitat=unit((12-manaAt(col,row))/4);
                             pull=-.12*Math.abs(ridge);
                             break;
+                        case 9: // 雾岭随湿坡和山脊延伸。
+                            habitat=unit((t+6)/10)*unit((rain-250)/600);
+                            pull=.23*ridge+.13*unit(rain/1600);
+                            break;
+                        case 10: // 沙海遇到干流和湿润山地后收束。
+                            habitat=unit((t-4)/9)*unit((1350-rain)/700);
+                            pull=.12*unit(1-rain/800)-.26*river-.12*ridge;
+                            break;
+                        case 11: // 暖谷沿谷底展开，不爬上雪山。
+                            habitat=unit((t+12)/10)*unit((22-t)/8)*unit((2400-z)/800);
+                            pull=.19*river-.24*ridge;
+                            break;
+                        case 12:
+                            habitat=unit((z-80)/320)*unit((rain-60)/350)*unit((t+8)/9);
+                            pull=.13*Math.abs(ridge)-.10*river;
+                            break;
                     }
-                    if (!habitat) continue;
+                    if (!habitat || id>=9 && Cl.snow[j]===2) continue;
                     const bend=noise(u*1.18,v*.62,seed+18)-bend0;
                     distance=id===6 ? Math.hypot(u*.76,(v+.19*bend)*3.8) :
                         Math.hypot(u/stretch,(v+.17*bend)*stretch);
@@ -553,21 +587,30 @@
                 touching=id;
                 around(j,W,H,visit);
                 if (touching===-1) {
-                    while (queue.length>end) zone[queue.pop()]=0;
+                    while (queue.length>end) zone[queue.pop()!]=0;
                     continue;
                 }
                 strength[j]=value;
                 area+=sinY[row];
                 count++;
             }
-            const fraction=id<=3 ? .38 : .045;
+            const fraction=id<=3 ? .38 : id>=9 ? .24 : .045;
             const keep=metrics.manual ? count>=1 && (radius<=1.5 || area>=.025*Math.PI*radius*radius)
                 : count>=2 && area>=fraction*Math.PI*radius*radius;
             for (const j of queue) {
                 if (keep && strength[j]) zone[j]=id;
                 else zone[j]=strength[j]=0;
             }
-            if (!keep) return false;
+            if (!keep) {
+                // 狭谷与群岛未必容得下整片火原或冰原。按实测连通面积估算半径，
+                // 排在所有标准候选之后重绘一次，仍须满足同样的气候、连通和覆盖率。
+                if (!metrics.manual && compactRadius === undefined && (id===2 || id===3) && count>=2) {
+                    // 目标覆盖率 55%，为收窄后边界的再次损耗留余量。小于原半径一半的碎片不成原。
+                    const fitted = Math.sqrt(area / (.55*Math.PI));
+                    if (fitted >= nominal / 2) return { x, y, radius: fitted };
+                }
+                return false;
+            }
             Object.assign(metrics,{ region:id, phase, spin, radius, areaKm2:Math.round(area*pixelArea) });
             return true;
         };
@@ -576,6 +619,9 @@
     function landmarks(M: any, world: any, field: any, places?: any) {
         if (!M.settings.terrain) return [];
         const { P, Cl, Hy, K, cfg } = world, { W, H, f, cW, mana, settings, nodes } = M;
+        const regionIds: Record<string, number> = Object.fromEntries(
+            G.DataNaturals.regions.map((kind: string, index: number) => [kind, index])
+        );
         const groups = new Map(), sites: any = [], paint = regionPainter(M,world);
         const type = ['','rift','miasma','grove','crystal','isle','storm'];
         const oceanSpan = 2 * Math.PI * cfg.radius;
@@ -624,6 +670,12 @@
         }
         const major = ['maelstrom','ember','frost'];
         for (const k of major) groups.set(k,new Map());
+        // 低魔、中魔、高魔世界分别支持至多 1、3、4 种。未能找到足够连片的生境不占名额。
+        let regionalBudget = Math.min(4,Math.round(2.5*settings.intensity));
+        const draw = G.Noise.mulberry32(M.seed ^ 0x4b8dd2b1);
+        const order = ['cloudridge','rainshadow','springvale','thunder']
+            .map(kind => ({kind, rank: draw()})).sort((a,b) => a.rank-b.rank);
+        for (const {kind} of order) groups.set(kind,new Map());
         function offer(kind: string, x: number, y: number, score: number) {
             if (!groups.has(kind)) groups.set(kind, new Map());
             const area = groups.get(kind), tile = Math.floor(y * 48 / W) * 48 + Math.floor(x * 48 / W);
@@ -663,6 +715,20 @@
                         offer('ember', x, y, mana[i] + 40*inland + 28*dry + 42*fire +
                             24*unit((t-7)/20) + (wind === 0 ? 25 : 0));
                 }
+                // 以改造前的地势和气候选址，优先保留典型的火原、冰原，再寻找适合的次生区域。
+                if (land && mana[i]>=28 && Cl.snow[j]!==2) {
+                    const z=P.elev[j], rain=Cl.Pann[j];
+                    const river=unit(Math.log1p(Hy.q[j]/Math.max(1,Hy.qth))*.42);
+                    if (z>=300 && rain>620 && t>0)
+                        offer('cloudridge',x,y,mana[i]+26*unit(z/1400)+24*unit(rain/1800)+13*(1-inland));
+                    if (t>10 && rain>=100 && rain<900 && z<1800 && river<.6)
+                        offer('rainshadow',x,y,mana[i]+28*inland+22*unit((t-10)/18)+16*(1-rain/900));
+                    if (t>-7 && t<16 && z<1800 && rain>190)
+                        offer('springvale',x,y,mana[i]+30*river+18*unit(1-Math.abs(t-6)/10)+12*unit(1-z/1200));
+                    if (z>400 && rain>210 && t>-3)
+                        offer('thunder',x,y,mana[i]+29*field.convergence[i]+22*unit(z/1750)+
+                            14*unit(Math.hypot(M.U[i],M.V[i])/10));
+                }
             }
             if (mana[i] < 12 && land) offer('null', x, y, 12 - mana[i]);
             if (M.source === 'sky' && land && mana[i] > 45)
@@ -697,11 +763,13 @@
         for (const [kind, byArea] of groups) {
             const dangerous = kind === 'rift' || kind === 'miasma';
             const large = major.includes(kind), region = regionIds[kind];
-            const quota = large ? Math.min(4, Math.max(1,Math.round(settings.intensity * 2.6))) :
+            if (region>=9 && !regionalBudget) continue;
+            const quota = region>=9 ? 1 : large ? Math.min(4, Math.max(1,Math.round(settings.intensity * 2.6))) :
                 dangerous ? settings.danger * 2 : kind === 'null' ? 3 :
                 Math.max(1, Math.min(7, Math.round(settings.intensity * 3.5)));
             let placed = 0;
-            for (const {x,y} of [...byArea.values()].sort((a,b) => b.score - a.score)) {
+            const candidates: RegionCandidate[] = [...byArea.values()].sort((a,b) => b.score - a.score);
+            for (const {x,y,radius} of candidates) {
                 const proto = 'magic-' + kind;
                 const cos = Math.max(.18, Math.sin(Math.PI * y / H));
                 if (sites.some((s: any) => Math.hypot(delta(x - s.x, W) * cos, y - s.y) <
@@ -714,10 +782,17 @@
                     metrics.priorTemperature=Math.round(Cl.Tann[Math.floor(y)*W+Math.floor(x)]*10)/10;
                     metrics.coldSource=Math.round(100*field.cold[i]);
                 }
-                if (region && !paint(region, x, y, metrics)) continue;
+                if (region) {
+                    const result = paint(region, x, y, metrics, radius);
+                    if (result !== true) {
+                        if (result) candidates.push(result);
+                        continue;
+                    }
+                }
                 if (kind === 'spring' || kind === 'hub')
                     metrics.node = nodes.find((n: any) => n.x === x && n.y === y).id;
                 sites.push({ proto, x, y, metrics });
+                if (region>=9) regionalBudget--;
                 if (++placed >= quota) break;
             }
         }
@@ -764,7 +839,7 @@
                 if (zone[j]===255) { zone[j]=id; live.push(j); }
             }
             take(start);
-            let best=-1, shortest=Infinity, area=0;
+            let best=-1, shortest=Infinity, fallback=-1, fallbackDist=Infinity, area=0;
             for (let n=0; n<original.length; n++) {
                 const j=original[n], z=P.elev[j];
                 around(j,W,H,take);
@@ -776,10 +851,12 @@
                 }
                 if (best===start) continue;
                 const col=j%W, row=Math.floor(j/W);
-                if (col%f!==Math.floor(f/2) || row%f!==Math.floor(f/2)) continue;
                 const d=Math.sin((row-cy)*step/2)**2 + sinY[row]*sinY[cy]*Math.sin((col-cx)*step/2)**2;
+                if (d<fallbackDist) { fallback=j; fallbackDist=d; }
+                if (col%f!==Math.floor(f/2) || row%f!==Math.floor(f/2)) continue;
                 if (d<shortest) { best=j; shortest=d; }
             }
+            if (best<0) best=fallback;
             if (best>=0) keep(best);
             for (let n=0; n<live.length; n++) {
                 const j=live[n];

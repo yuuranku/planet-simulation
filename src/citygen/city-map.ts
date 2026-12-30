@@ -1,11 +1,9 @@
 /* City plans persist independently of the viewer and are regenerated explicitly. */
 declare const WorldAtlasCities: any;
-declare const WorldAtlasCityStyle: any;
 declare const WorldAtlasInteraction: any;
 interface Window {
     WorldAtlasCityMap: any;
     WorldAtlasCitySite?: any;
-    WorldAtlasCityStyle?: any;
 }
 type CityMapPt = { column: number; row: number };
 type CityMapBounds = { west: number; east: number; north: number; south: number };
@@ -14,12 +12,25 @@ interface CityMapCreateOptions {
     container: SVGElement;
     worldId?: string;
     gridDigest: string;
-    loadCity: (place: any, options: any) => Promise<any>;
+    loadCity: (place: unknown, options: { signal: AbortSignal }) => Promise<unknown>;
     names?: { applyLabels: (container: Element) => void };
 }
 (() => {
     'use strict';
     const SVG_NS = 'http://www.w3.org/2000/svg';
+    function safeUUID(): string {
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+            return crypto.randomUUID();
+        if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+            const b = new Uint8Array(16);
+            crypto.getRandomValues(b);
+            b[6] = (b[6] & 0x0f) | 0x40;
+            b[8] = (b[8] & 0x3f) | 0x80;
+            const hex = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+            return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+        }
+        return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 14)}`;
+    }
     const svg = (name: string, attributes: Record<string, string | number | boolean> = {}): SVGElement => {
         const node = document.createElementNS(SVG_NS, name) as SVGElement;
         for (const [key, value] of Object.entries(attributes))
@@ -28,9 +39,15 @@ interface CityMapCreateOptions {
     };
     const path = (points: CityMapPt[], origin: CityMapPt = { column: 0, row: 0 }): string => points.map((p, i) => `${i ? 'L' : 'M'}${(p.column - origin.column).toFixed(9)} ${(p.row - origin.row).toFixed(9)}`).join(' ');
     function terrainShadePixels(surface: { rows: number; columns: number; bounds: CityMapBounds; elevationMetres: ArrayLike<number> }, metric: CityMapPt, dryAt: (point: CityMapPt) => boolean): Uint8ClampedArray {
-        const { rows, columns, bounds, elevationMetres: height } = surface, rgba = new Uint8ClampedArray(rows * columns * 4), dx = (bounds.east - bounds.west) * metric.column * 1000 / (columns - 1), dy = (bounds.south - bounds.north) * metric.row * 1000 / (rows - 1), dry = Array.from({ length: rows * columns }, (_, i) => dryAt({
-            column: bounds.west + (bounds.east - bounds.west) * (i % columns) / (columns - 1),
-            row: bounds.north + (bounds.south - bounds.north) * Math.floor(i / columns) / (rows - 1)
+        const { rows, columns, bounds, elevationMetres: height } = surface, rgba = new Uint8ClampedArray(Math.max(0, rows * columns * 4));
+        if (!(rows >= 2 && columns >= 2))
+            return rgba;
+        const spanX = bounds.east - bounds.west, spanY = bounds.south - bounds.north;
+        if (!(spanX > 1e-12 && spanY > 1e-12 && metric.column > 0 && metric.row > 0))
+            return rgba;
+        const dx = spanX * metric.column * 1000 / (columns - 1), dy = spanY * metric.row * 1000 / (rows - 1), dry = Array.from({ length: rows * columns }, (_, i) => dryAt({
+            column: bounds.west + spanX * (i % columns) / (columns - 1),
+            row: bounds.north + spanY * Math.floor(i / columns) / (rows - 1)
         })), flat = Math.SQRT1_2;
         for (let row = 0; row < rows; row++)
             for (let column = 0; column < columns; column++) {
@@ -43,9 +60,13 @@ interface CityMapCreateOptions {
         return rgba;
     }
     // One background worker; falls back to the main thread where workers fail.
-    let worker: Worker | null = null, workerFailed = false, workerCrashCount = 0, jobs = 0;
+    let worker: Worker | null = null, workerUnsupported = false, workerCrashCount = 0, workerRetryAfter = 0, jobs = 0;
     const pending = new Map<number, { signal?: AbortSignal | undefined; isCurrent?: (() => boolean) | undefined; resolve: (v: unknown) => void; reject: (e: unknown) => void; fallback: () => void }>();
-    function generateCity(recipe: any, siteContext: any, seed: number, grid: any, name: string, signal?: AbortSignal, isCurrent?: () => boolean): Promise<any> {
+    interface GeneratedCity {
+        generated: unknown;
+        cityPlan: unknown;
+    }
+    function generateCity(recipe: object, siteContext: object, seed: number, grid: object, name: string, signal?: AbortSignal, isCurrent?: () => boolean): Promise<GeneratedCity> {
         const status = document.getElementById('city-map-status')!, started = Date.now();
         const tick = setInterval(() => {
             if (signal?.aborted || (isCurrent && !isCurrent())) {
@@ -55,10 +76,10 @@ interface CityMapCreateOptions {
             status.textContent = `正在生成${name || ''}… ${Math.round((Date.now() - started) / 1000)} 秒`;
         }, 1000);
         signal?.addEventListener('abort', () => clearInterval(tick), { once: true });
-        const done = (value?: unknown) => { clearInterval(tick); return value; };
+        const done = () => clearInterval(tick);
         const failWorkerInstance = () => {
             workerCrashCount++;
-            if (workerCrashCount >= 2) workerFailed = true;
+            if (workerCrashCount >= 3) workerRetryAfter = Date.now() + 30000;
             const stale = worker;
             worker = null;
             try { stale?.terminate(); } catch {}
@@ -71,10 +92,12 @@ interface CityMapCreateOptions {
                     job.fallback();
             }
         };
-        if (!workerFailed && typeof Worker === 'function') {
+        const workerReady = !workerUnsupported && typeof Worker === 'function' && (workerCrashCount < 3 || Date.now() >= workerRetryAfter);
+        if (workerReady) {
+            if (workerCrashCount >= 3) workerCrashCount = 0;
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711perf1', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=180010', document.baseURI));
                     worker.onmessage = event => {
                         if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;
@@ -96,7 +119,7 @@ interface CityMapCreateOptions {
                     };
                 }
                 const id = ++jobs;
-                return new Promise<unknown>((resolve, reject) => {
+                return new Promise<GeneratedCity>((resolve, reject) => {
                     let settled = false;
                     const timeout = setTimeout(() => {
                         if (settled) return;
@@ -135,7 +158,11 @@ interface CityMapCreateOptions {
                         isCurrent,
                         resolve: (value: unknown) => {
                             signal?.removeEventListener('abort', onAbort);
-                            finish(() => resolve(value));
+                            finish(() => {
+                                if (value && typeof value === 'object' && 'generated' in value && 'cityPlan' in value)
+                                    resolve(value);
+                                else reject(new Error('城市布局结果不完整'));
+                            });
                         },
                         reject: (error: unknown) => {
                             signal?.removeEventListener('abort', onAbort);
@@ -170,7 +197,7 @@ interface CityMapCreateOptions {
                 });
             }
             catch {
-                workerFailed = true;
+                workerUnsupported = true;
             }
         }
         function generateHere() {
@@ -182,8 +209,8 @@ interface CityMapCreateOptions {
                 done();
                 throw new DOMException('已取消生成', 'AbortError');
             }
-            try { return done(generateHere()); }
-            catch (error: unknown) { done(); throw error; }
+            try { return generateHere(); }
+            finally { done(); }
         });
     }
     function create({ viewport, container, worldId, gridDigest, loadCity, names }: CityMapCreateOptions) {
@@ -202,7 +229,7 @@ interface CityMapCreateOptions {
         updateButton.hidden = true;
         updateButton.title = '按当前规则更新布局，保留地形、种子和名称';
         document.getElementById('place-regenerate')?.after(updateButton);
-        let selected: any = null, recipe: any = null, saved: any = null, controller: AbortController | null = null, request = 0, generatedCount = 0, seed: any = null, loading = false;
+        let selected: any = null, recipe: any = null, saved: any = null, controller: AbortController | null = null, request = 0, generatedCount = 0, seed: number | null = null, loading = false;
         let scale = 1, translateX = 0, translateY = 0, width = 0, height = 0, fitScale = 1, extent: string = 'city';
         let minimumScale = 1, maximumScale = 1800, interaction: any = null;
         const localPath = (points: CityMapPt[]): string => path(points, recipe.location);
@@ -239,28 +266,29 @@ interface CityMapCreateOptions {
             // Roof construction becomes legible once a typical home spans several pixels.
             const roofDetail = Math.max(0, Math.min(1, (scale * .008 - 2) / 4));
             for (const node of container.querySelectorAll<SVGElement>('.city-roof-faces,.city-country-roof-faces,.city-country-doorways'))
-                (node.style as any).opacity = roofDetail;
+                node.style.opacity = String(roofDetail);
             for (const node of container.querySelectorAll<SVGElement>('.city-building-shadows'))
-                (node.style as any).opacity = .20 * roofDetail;
+                node.style.opacity = String(.20 * roofDetail);
             for (const node of container.querySelectorAll<SVGElement>('.city-roof-ridges'))
-                (node.style as any).opacity = .48 * roofDetail;
+                node.style.opacity = String(.48 * roofDetail);
             for (const node of container.querySelectorAll<SVGElement>('.city-roof-material,.city-building-wall-texture,.city-landmark-wall-texture,.city-country-wall-texture,.city-wall-material-joints'))
-                (node.style as any).opacity = Math.max(0, Math.min(1, (scale - 650) / 750));
+                node.style.opacity = String(Math.max(0, Math.min(1, (scale - 650) / 750)));
             for (const node of container.querySelectorAll<SVGElement>('.city-field-texture'))
-                (node.style as any).opacity = Math.max(0, Math.min(1, (scale - 100) / 380));
+                node.style.opacity = String(Math.max(0, Math.min(1, (scale - 100) / 380)));
             for (const node of container.querySelectorAll<SVGElement>('.atlas-balks,.atlas-burgage-fences,.atlas-merlons'))
-                (node.style as any).opacity = Math.max(0, Math.min(1, (scale - 180) / 400));
+                node.style.opacity = String(Math.max(0, Math.min(1, (scale - 180) / 400)));
             for (const node of container.querySelectorAll<SVGElement>('.atlas-water-lines'))
-                (node.style as any).opacity = Math.max(0, Math.min(1, (scale - 60) / 200));
+                node.style.opacity = String(Math.max(0, Math.min(1, (scale - 60) / 200)));
             for (const node of container.querySelectorAll<SVGElement>('.atlas-hedge-trees,.atlas-garden-trees'))
-                (node.style as any).opacity = Math.max(.35, Math.min(1, (scale - 40) / 160));
+                node.style.opacity = String(Math.max(.35, Math.min(1, (scale - 40) / 160)));
             for (const node of container.querySelectorAll<SVGElement>('.city-harbor-fine-detail'))
-                (node.style as any).opacity = Math.max(0, Math.min(1, (scale * .006 - 1.5) / 4));
+                node.style.opacity = String(Math.max(0, Math.min(1, (scale * .006 - 1.5) / 4)));
             for (const line of container.querySelectorAll<SVGElement>('.city-local-contours path'))
-                (line as any).setAttribute('stroke-opacity', line.dataset['major'] === 'true' ? .18 + terrainDetail * .13 : .035 + terrainDetail * .115);
+                line.setAttribute('stroke-opacity', String(line.dataset['major'] === 'true' ? .18 + terrainDetail * .13 : .035 + terrainDetail * .115));
             for (const road of container.querySelectorAll<SVGElement>('.city-external-roads path'))
-                (road as any).setAttribute('stroke-width', Math.max(Number(road.dataset['width']), Number(road.dataset['minimumPixels']) / scale));
-            const diameter = recipe.urban.radiusKm * 2 * scale, occupied: any[] = [], names: Set<string | null> = new Set();
+                road.setAttribute('stroke-width', String(Math.max(Number(road.dataset['width']), Number(road.dataset['minimumPixels']) / scale)));
+            const diameter = recipe.urban.radiusKm * 2 * scale;
+            const occupied: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>[] = [], names = new Set<string>();
             const labels = Array.from(container.querySelectorAll<SVGElement>('[data-city-screen-label]')).sort((a, b) => (Number(a.dataset['priority']) + (diameter > 640 && a.dataset['featureKind'] === 'square' ? 4 : 0))
                 - (Number(b.dataset['priority']) + (diameter > 640 && b.dataset['featureKind'] === 'square' ? 4 : 0)));
             for (const node of labels) {
@@ -271,7 +299,7 @@ interface CityMapCreateOptions {
                 node.setAttribute('stroke-width', String(3 / (scale * metric.row)));
                 node.setAttribute('transform', `translate(${column - recipe.location.column} ${row - recipe.location.row}) scale(${metric.row / metric.column} 1) rotate(${angle})`);
                 node.setAttribute('font-weight', road ? '400' : '500');
-                const textWidth = Array.from(node.textContent as any).reduce((sum: number, c: any) => sum + (c.charCodeAt(0) > 255 ? 1 : .58), 0) * font + 12;
+                const textWidth = Array.from(String(node.textContent)).reduce((sum: number, c: string) => sum + (c.charCodeAt(0) > 255 ? 1 : .58), 0) * font + 12;
                 const radians = angle * Math.PI / 180, w = Math.abs(Math.cos(radians)) * textWidth + Math.abs(Math.sin(radians)) * font + 8, h = Math.abs(Math.sin(radians)) * textWidth + Math.abs(Math.cos(radians)) * font + 8;
                 const box = { left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 };
                 const visible = (natural || diameter >= [100, 250, 610][Number(node.dataset['detailLevel'])])
@@ -302,7 +330,7 @@ interface CityMapCreateOptions {
                 const plan = saved.cityPlan, points = [...plan.walls.flat(), ...plan.innerWalls.flat(),
                     ...[...plan.buildings, ...plan.landmarks, ...plan.towers, ...plan.plazas, ...plan.barbicans, ...plan.moats]
                         .flatMap(item => item.compoundPoints || item.plotPoints || item.points),
-                    ...plan.gates.flatMap((gate: any) => gate.towers.flat()), ...(plan.fortress?.clearancePoints || [])];
+                    ...plan.gates.flatMap((gate: { towers: number[][][] }) => gate.towers.flat()), ...(plan.fortress?.clearancePoints || [])];
                 if (!points.length)
                     points.push(recipe.location);
                 bounds = { west: Infinity, east: -Infinity, north: Infinity, south: -Infinity };
@@ -381,14 +409,25 @@ interface CityMapCreateOptions {
             const surface = site.surface, canvas = document.createElement('canvas');
             canvas.width = surface.columns;
             canvas.height = surface.rows;
-            const context = canvas.getContext('2d')!, pixels = context.createImageData(canvas.width, canvas.height);
-            pixels.data.set(terrainShadePixels(surface, metric, point => WorldAtlasCitySite.isDry(surface, point)));
-            context.putImageData(pixels, 0, 0);
-            const cellColumn = (surface.bounds.east - surface.bounds.west) / (surface.columns - 1), cellRow = (surface.bounds.south - surface.bounds.north) / (surface.rows - 1);
-            shade.append(svg('image', { href: canvas.toDataURL('image/png'),
-                x: surface.bounds.west - recipe.location.column - cellColumn / 2, y: surface.bounds.north - recipe.location.row - cellRow / 2,
-                width: cellColumn * surface.columns, height: cellRow * surface.rows, preserveAspectRatio: 'none',
-                'data-surface-rows': surface.rows, 'data-surface-columns': surface.columns }));
+            let shadeHref = '';
+            try {
+                const context = canvas.getContext('2d');
+                if (context && canvas.width > 0 && canvas.height > 0) {
+                    const pixels = context.createImageData(canvas.width, canvas.height);
+                    pixels.data.set(terrainShadePixels(surface, metric, point => WorldAtlasCitySite.isDry(surface, point)));
+                    context.putImageData(pixels, 0, 0);
+                    shadeHref = canvas.toDataURL('image/png');
+                }
+            } finally {
+                canvas.width = 0;
+                canvas.height = 0;
+            }
+            const cellColumn = surface.columns > 1 ? (surface.bounds.east - surface.bounds.west) / (surface.columns - 1) : 0, cellRow = surface.rows > 1 ? (surface.bounds.south - surface.bounds.north) / (surface.rows - 1) : 0;
+            if (shadeHref)
+                shade.append(svg('image', { href: shadeHref,
+                    x: surface.bounds.west - recipe.location.column - cellColumn / 2, y: surface.bounds.north - recipe.location.row - cellRow / 2,
+                    width: cellColumn * surface.columns, height: cellRow * surface.rows, preserveAspectRatio: 'none',
+                    'data-surface-rows': surface.rows, 'data-surface-columns': surface.columns }));
             group.append(definitions, bands, shade);
             if (site.waterArea)
                 group.append(svg('path', { d: sitePath(site.waterArea), fill: palette.water, 'fill-rule': 'evenodd', class: 'city-coastal-water' }));
@@ -398,7 +437,7 @@ interface CityMapCreateOptions {
                     'stroke-width': line.major ? .7 : .45, 'vector-effect': 'non-scaling-stroke' }));
             const water = svg('g', { class: 'city-local-water' });
             water.setAttribute('clip-path', 'url(#city-river-reach)');
-            const ribbon = (channel: any, factor: number, margin: number = 0): string => {
+            const ribbon = (channel: { points: Array<CityMapPt & { widthMetres: number }> }, factor: number, margin = 0): string => {
                 const banks: CityMapPt[][] = [[], []];
                 for (let i = 0; i < channel.points.length; i++) {
                     const p = channel.points[i], a = channel.points[Math.max(0, i - 1)], z = channel.points[Math.min(channel.points.length - 1, i + 1)], dx = (z.column - a.column) * metric.column, dy = (z.row - a.row) * metric.row, len = Math.hypot(dx, dy) || 1, half = p.widthMetres / 2000 * factor + margin;
@@ -407,16 +446,17 @@ interface CityMapCreateOptions {
                 }
                 return localPath(banks[0].concat(banks[1].reverse())) + 'Z';
             };
+            const validChannels = (site.channels || []).filter((ch: { points?: unknown[] }) => Array.isArray(ch.points) && ch.points.length >= 2);
             // Exact exclusions protect narrow features between the cover samples.
             const b = site.bounds, woodMask = svg('mask', { id: 'city-woodland-clearance', maskUnits: 'userSpaceOnUse',
                 x: b.west - recipe.location.column, y: b.north - recipe.location.row, width: b.east - b.west, height: b.south - b.north, 'mask-type': 'luminance' });
             woodMask.append(svg('path', { d: sitePath(site.dryArea), fill: '#fff' }));
             if (site.waterArea)
                 woodMask.append(svg('path', { d: sitePath(site.waterArea), fill: '#000', 'fill-rule': 'evenodd' })); // 星球推演：树林不进精细水面
-            woodMask.append(svg('path', { d: [...site.farmland.map((field: any) => localPath(field.points) + 'Z'),
-                    ...site.lakes.flatMap((lake: any) => lake.patches.map((points: any) => localPath(points) + 'Z')),
-                    ...site.channels.map((channel: any) => ribbon(channel, 1, .02))].join(' '), fill: '#000' }));
-            const occupied = [...cityPlan.buildings.map((building: any) => building.plotPoints || building.points),
+            woodMask.append(svg('path', { d: [...site.farmland.map((field: { points: CityMapPt[] }) => localPath(field.points) + 'Z'),
+                    ...site.lakes.flatMap((lake: { patches: CityMapPt[][] }) => lake.patches.map(points => localPath(points) + 'Z')),
+                    ...validChannels.map((channel: { points: Array<CityMapPt & { widthMetres: number }> }) => ribbon(channel, 1, .02))].join(' '), fill: '#000' }));
+            const occupied = [...cityPlan.buildings.map((building: { plotPoints?: CityMapPt[]; points: CityMapPt[] }) => building.plotPoints || building.points),
                 ...cityPlan.countryside.map((home: any) => home.yard), ...cityPlan.plazas.map((plaza: any) => plaza.points),
                 ...cityPlan.landmarks.map((landmark: any) => landmark.points)];
             woodMask.append(svg('path', { class: 'city-occupied-woodland-clearance',
@@ -425,12 +465,12 @@ interface CityMapCreateOptions {
                 stroke: '#000', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
             for (const road of [...recipe.transport.corridors, ...site.ruralRoads, ...cityPlan.streets, ...cityPlan.countryLanes.map((points: any) => ({ kind: 'local', points }))]
                 .filter(road => ['road', 'rail', 'arterial', 'collector', 'local'].includes(road.kind)))
-                roadClearance.append(svg('path', { d: path(road.points.map((p: any) => ({ column: (p.column - recipe.location.column) * metric.column, row: (p.row - recipe.location.row) * metric.row }))),
+                roadClearance.append(svg('path', { d: path(road.points.map((p: CityMapPt) => ({ column: (p.column - recipe.location.column) * metric.column, row: (p.row - recipe.location.row) * metric.row }))),
                     'stroke-width': WorldAtlasCitySite.woodlandRoadClearance(recipe, road) * 2 }));
             woodMask.append(roadClearance);
             definitions.append(woodMask);
             const woods = svg('g', { class: 'city-local-woodland', mask: 'url(#city-woodland-clearance)' });
-            woods.append(svg('path', { d: (site.woodland || []).map((points: any) => localPath(points) + 'Z').join(' '), fill: palette.woodland, opacity: .72 }));
+            woods.append(svg('path', { d: (site.woodland || []).map((points: CityMapPt[]) => localPath(points) + 'Z').join(' '), fill: palette.woodland, opacity: .72 }));
             const crowns = cityPlan.trees.map((tree: any, index: number) => {
                 const rx = tree.radiusMetres / 1000 / metric.column, ry = tree.radiusMetres / 1000 / metric.row, p = tree.point;
                 return Array.from({ length: 12 }, (_, i) => {
@@ -442,9 +482,9 @@ interface CityMapCreateOptions {
                 transform: `translate(${.002 / metric.column} ${.003 / metric.row})` }));
             for (const [index, fill] of palette.trees.entries())
                 woods.append(svg('path', {
-                    d: crowns.filter((_: any, i: number) => i % 3 === index).map((points: any) => localPath(points) + 'Z').join(' '), class: 'city-tree-canopies', fill,
+                    d: crowns.filter((_: unknown, i: number) => i % 3 === index).map((points: any) => localPath(points) + 'Z').join(' '), class: 'city-tree-canopies', fill,
                     stroke: palette.treeShadow, 'stroke-opacity': .28, 'stroke-width': .00035 / ((metric.row + metric.column) / 2), opacity: .9,
-                    'data-tree-count': crowns.filter((_: any, i: number) => i % 3 === index).length
+                    'data-tree-count': crowns.filter((_: unknown, i: number) => i % 3 === index).length
                 }));
             woods.append(svg('path', { d: crowns.map((points: any) => localPath(points.slice(6, 11))).join(' '), class: 'city-tree-highlights',
                 fill: 'none', stroke: palette.treeHighlight, 'stroke-width': .0007 / ((metric.row + metric.column) / 2), opacity: .58, 'stroke-linecap': 'round' }));
@@ -452,12 +492,12 @@ interface CityMapCreateOptions {
                 { column: p.column, row: p.row - .01 / metric.row }, { column: p.column + .018 / metric.column, row: p.row + .007 / metric.row }])).join(' ');
             woods.append(svg('path', { d: rockPath, class: 'city-local-rocks', fill: 'none', stroke: palette.rock, 'stroke-width': .6, 'vector-effect': 'non-scaling-stroke' }));
             group.append(woods, contours);
-            if (site.channels.length) {
+            if (validChannels.length) {
                 // 星球推演：汇口加圆形水面，磨圆两河之间的针尖陆地
                 const pools: string[] = [];
-                for (const ch of site.channels)
+                for (const ch of validChannels)
                     for (const end of [ch.points[0], ch.points.at(-1)]) {
-                        for (const other of site.channels) {
+                        for (const other of validChannels) {
                             if (other === ch)
                                 continue;
                             const q = WorldAtlasCitySite.distanceToChannel(end, other, metric);
@@ -472,17 +512,17 @@ interface CityMapCreateOptions {
                             }
                         }
                     }
-                const riverWater = site.channels.map((channel: any) => ribbon(channel, 1)).concat(pools).join(' '), widths = site.channels.flatMap((channel: any) => channel.points.map((p: any) => p.widthMetres)), bankOutline = svg('mask', { id: 'city-river-outer-banks', maskUnits: 'userSpaceOnUse',
+                const riverWater = validChannels.map((channel: { points: Array<CityMapPt & { widthMetres: number }> }) => ribbon(channel, 1)).concat(pools).join(' '), widths: number[] = validChannels.flatMap((channel: { points: Array<{ widthMetres?: number }> }) => channel.points.map((p: { widthMetres?: number }) => Number(p.widthMetres)).filter((w: number) => Number.isFinite(w))), bankOutline = svg('mask', { id: 'city-river-outer-banks', maskUnits: 'userSpaceOnUse',
                     x: b.west - recipe.location.column, y: b.north - recipe.location.row, width: b.east - b.west, height: b.south - b.north, 'mask-type': 'luminance' });
                 bankOutline.append(svg('path', { d: sitePath(site.dryArea), fill: '#fff' }));
                 bankOutline.append(svg('path', { d: riverWater, fill: '#000', 'fill-rule': 'nonzero' }));
                 definitions.append(bankOutline);
                 // One shared water surface covers every bank, including the joined
                 // tributary cap. Draw outlines only outside that complete surface.
-                water.append(svg('path', { d: site.channels.map((channel: any) => ribbon(channel, 1, .004)).join(' '),
+                water.append(svg('path', { d: validChannels.map((channel: { points: Array<CityMapPt & { widthMetres: number }> }) => ribbon(channel, 1, .004)).join(' '),
                     fill: palette.riverbank, opacity: .8, class: 'city-riverbank', 'fill-rule': 'nonzero' }));
                 water.append(svg('path', { d: riverWater, fill: palette.water, class: 'city-supply-river', 'fill-rule': 'nonzero',
-                    'data-min-width-m': Math.min(...widths), 'data-max-width-m': Math.max(...widths) }));
+                    'data-min-width-m': widths.length ? Math.min(...widths) : 0, 'data-max-width-m': widths.length ? Math.max(...widths) : 0 }));
                 water.append(svg('path', { d: riverWater, fill: 'none', stroke: palette.waterEdge, 'stroke-width': .7,
                     'vector-effect': 'non-scaling-stroke', mask: 'url(#city-river-outer-banks)', class: 'city-river-outline' }));
             }
@@ -492,7 +532,7 @@ interface CityMapCreateOptions {
             group.append(water);
             const lakes = svg('g', { class: 'city-local-lakes', 'data-lake-count': site.lakes.length });
             for (const lake of site.lakes)
-                lakes.append(svg('path', { d: lake.patches.map((p: any) => localPath(p) + 'Z').join(' '), fill: palette.water,
+                lakes.append(svg('path', { d: lake.patches.map((p: CityMapPt[]) => localPath(p) + 'Z').join(' '), fill: palette.water,
                     'data-water-level-m': lake.waterLevelMetres, 'data-area-km2': lake.areaKm2 }));
             group.append(lakes);
             const roadWidth = recipe.urban.streetWidthsMetres.arterial / 1000;
@@ -544,7 +584,12 @@ interface CityMapCreateOptions {
             group.append(roads);
             const bridges = svg('g', { class: 'city-local-bridges', 'data-bridge-count': site.bridges.length, transform: physicalTransform });
             for (const bridge of site.bridges) {
-                let [a, b] = bridge.points, dx = (b.column - a.column) * metric.column, dy = (b.row - a.row) * metric.row, length = Math.hypot(dx, dy), width = bridge.widthMetres / 1000, rail = bridge.kind === 'rail', offsetPoints = (offset: number) => bridge.points.map((p: CityMapPt) => ({
+                if (!bridge.points || bridge.points.length < 2)
+                    continue;
+                let [a, b] = bridge.points, dx = (b.column - a.column) * metric.column, dy = (b.row - a.row) * metric.row, length = Math.hypot(dx, dy);
+                if (!(length > 1e-6))
+                    continue;
+                let width = bridge.widthMetres / 1000, rail = bridge.kind === 'rail', offsetPoints = (offset: number) => bridge.points.map((p: CityMapPt) => ({
                     row: p.row + dx / length * offset / metric.row, column: p.column - dy / length * offset / metric.column
                 }));
                 // 星球推演：长桥（>120 m）画成真正的大桥——加宽桥面、水中按跨距立桥墩（带分水尖）、两岸桥台
@@ -644,6 +689,8 @@ interface CityMapCreateOptions {
                 const half = (bridge.widthMetres + 1.5) / 2000 + .005;
                 for (let i = 1; i < bridge.points.length; i++) {
                     const a = bridge.points[i - 1], z = bridge.points[i], length = distance(a, z), reach = .010;
+                    if (!(length > 1e-8))
+                        continue;
                     const start = mix(a, z, -reach / length), end = mix(a, z, 1 + reach / length);
                     reserve(band(start, end, half), false, bridge);
                 }
@@ -731,7 +778,7 @@ interface CityMapCreateOptions {
                 const points = band(a, z, .0016);
                 return dryArea(points) && !blocked(points, false, landing) && WorldAtlasCities.streetSegmentGrade(a, z, recipe) <= .12;
             };
-            const line = (parent: any, points: CityMapPt[], color: string, width: number, extra: any = {}): void => parent.append(svg('path', { d: path(points), fill: 'none', stroke: color, 'stroke-width': width, ...extra }));
+            const line = (parent: SVGElement, points: CityMapPt[], color: string, width: number, extra: Record<string, string | number> = {}): void => parent.append(svg('path', { d: path(points), fill: 'none', stroke: color, 'stroke-width': width, ...extra }));
             const bank = (x: number): number | null => {
                 let low = -.25 * harbor.berthLayout.scale, high = harbor.kind === 'river' ? harbor.channelWidthMetres / 2000 : .40 * harbor.berthLayout.scale;
                 if (!dry(at(x, low)) || !wet(at(x, high)))
@@ -801,9 +848,12 @@ interface CityMapCreateOptions {
                     anchors.push({ id: 'harbor-street-' + k, points: [o.p], width: promenadeWidth });
             }
             for (const bridge of recipe.localSite.bridges)
-                if (bridge.kind === 'road')
+                if (bridge.kind === 'road' && bridge.points?.length >= 2)
                     for (const [index, p] of [[0, bridge.points[0]], [1, bridge.points.at(-1)]]) {
-                        const adjacent = index ? bridge.points.at(-2) : bridge.points[1], length = distance(p, adjacent), outward = mix(p, adjacent, -.010 / length), inward = mix(p, adjacent, .004 / length), portal = band(outward, inward, (bridge.widthMetres + 1.5) / 2000 + .005);
+                        const adjacent = index ? bridge.points.at(-2) : bridge.points[1], length = distance(p, adjacent);
+                        if (!(length > 1e-6))
+                            continue;
+                        const outward = mix(p, adjacent, -.010 / length), inward = mix(p, adjacent, .004 / length), portal = band(outward, inward, (bridge.widthMetres + 1.5) / 2000 + .005);
                         if (dry(p))
                             anchors.push({ id: `${bridge.id}-landing-${index}`, points: [p], width: promenadeWidth, landing: { owner: bridge, portal } });
                     }
@@ -890,9 +940,11 @@ interface CityMapCreateOptions {
                     stroke: '#807563', 'stroke-width': .00065, 'data-width-metres': half * 2000, 'data-length-metres': length * 1000 }));
                 line(dock, [dockAt(-half, -.002), dockAt(-half, length)], '#dbc9a5', .00065);
                 line(dock, [dockAt(half, -.002), dockAt(half, length)], '#8d785b', .0008);
-                const plankCount = Math.ceil((length + quayWidth * .75) / .0016), planks: string[] = [];
+                const plankStart = walledPort ? -.002 : -quayWidth * .75;
+                const plankSpan = Math.max(.002, length - plankStart);
+                const plankCount = Math.ceil(plankSpan / .0016), planks: string[] = [];
                 for (let k = 1; k < plankCount; k++)
-                    planks.push(path([dockAt(-half * .9, -quayWidth * .75 + (length + quayWidth * .75) * k / plankCount), dockAt(half * .9, -quayWidth * .75 + (length + quayWidth * .75) * k / plankCount)]));
+                    planks.push(path([dockAt(-half * .9, plankStart + plankSpan * k / plankCount), dockAt(half * .9, plankStart + plankSpan * k / plankCount)]));
                 detail.append(svg('path', { d: planks.join(' '), class: 'city-pier-planks', fill: 'none', stroke: '#ece0c4', 'stroke-opacity': .65, 'stroke-width': .00022 }));
                 for (let k = 1; k <= Math.floor(length / .012); k++)
                     for (const side of [-1, 1]) {
@@ -903,7 +955,7 @@ interface CityMapCreateOptions {
                 for (const side of [-1, 1]) {
                     if (random(i * 19 + side + 340) < .32)
                         continue;
-                    const boatLength = Math.min(length * .60, small ? .008 + random(i * 17 + side + 341) * .009 : modern ? .022 + random(i * 17 + side + 341) * .038 : .014 + random(i * 17 + side + 341) * .023), boatWidth = boatLength * (.18 + random(i * 13 + side + 342) * .055), bx = side * (half + boatWidth * .60 + .0012), by = length * (.45 + random(i * 23 + side + 343) * .25), heading = (random(i * 11 + side + 344) - .5) * .13, cos = Math.cos(heading), sin = Math.sin(heading), boatAt = (u: number, v: number): CityMapPt => dockAt(bx + u * cos - v * sin, by + u * sin + v * cos), outline = [[0, -.5], [.30, -.43], [.48, -.24], [.50, .10], [.43, .40], [.22, .48], [-.22, .48], [-.43, .40], [-.50, .10], [-.48, -.24], [-.30, -.43]].map(([u, v]: any) => boatAt(u * boatWidth, v * boatLength));
+                    const boatLength = Math.min(length * .60, small ? .008 + random(i * 17 + side + 341) * .009 : modern ? .022 + random(i * 17 + side + 341) * .038 : .014 + random(i * 17 + side + 341) * .023), boatWidth = boatLength * (.18 + random(i * 13 + side + 342) * .055), bx = side * (half + boatWidth * .60 + .0012), by = length * (.45 + random(i * 23 + side + 343) * .25), heading = (random(i * 11 + side + 344) - .5) * .13, cos = Math.cos(heading), sin = Math.sin(heading), boatAt = (u: number, v: number): CityMapPt => dockAt(bx + u * cos - v * sin, by + u * sin + v * cos), outline = [[0, -.5], [.30, -.43], [.48, -.24], [.50, .10], [.43, .40], [.22, .48], [-.22, .48], [-.43, .40], [-.50, .10], [-.48, -.24], [-.30, -.43]].map(([u, v]) => boatAt(u * boatWidth, v * boatLength));
                     if (!safeArea(outline, wet) || blocked(outline, false) || berths.some(berth => overlap(outline, berth.pier)))
                         continue;
                     const ship = svg('g', { class: 'city-moored-craft' });
@@ -1032,8 +1084,8 @@ interface CityMapCreateOptions {
             container.replaceChildren(site, city, harbor);
             loading = false;
             if (window.WorldAtlasCityStyle) {
-                WorldAtlasCityStyle.apply(container, layout);
-                WorldAtlasCityStyle.grain(viewport);
+                window.WorldAtlasCityStyle.apply(container, layout);
+                window.WorldAtlasCityStyle.grain(viewport);
             }
             const messages: string[] = [];
             // 不再提示住宅安置数量（地形限制属正常情况）
@@ -1056,7 +1108,7 @@ interface CityMapCreateOptions {
             if (recipe)
                 updateCamera();
         }
-        async function open(place: any, { regenerate = false, keepSeed = false, resetCamera = false, forceReload = false }: any = {}) {
+        async function open(place: any, { regenerate = false, keepSeed = false, resetCamera = false, forceReload = false } = {}) {
             if (!place || place.kind !== 'city') {
                 clear();
                 return null;
@@ -1078,10 +1130,10 @@ interface CityMapCreateOptions {
                 if (current !== request)
                     return null;
                 if (!layout || regenerate || forceReload) {
-                    const payload = await loadCity(place, { signal });
+                    const payload = await loadCity(place, { signal }) as { schema?: string; gridDigest?: string; grid?: object; siteContext?: object; recipe?: { id?: string; seed: number; [key: string]: unknown } };
                     if (current !== request)
                         return null;
-                    if (payload.schema !== 'world-atlas-city-map-v1' || payload.recipe?.id !== place.sourceId || payload.gridDigest !== gridDigest)
+                    if (payload.schema !== 'world-atlas-city-map-v1' || !payload.recipe || payload.recipe.id !== place.sourceId || payload.gridDigest !== gridDigest)
                         throw new Error('城市数据与当前世界不一致');
                     notify(`正在生成${place.name}…`);
                     await new Promise<number>(resolve => requestAnimationFrame(resolve));
@@ -1094,12 +1146,12 @@ interface CityMapCreateOptions {
                         const value = crypto.getRandomValues(new Uint32Array(1))[0];
                         nextSeed = value === layout?.seed ? (value + 1) >>> 0 : value;
                     }
-                    const { generated, cityPlan } = await generateCity({ ...structuredClone(payload.recipe), worldId, seed: nextSeed }, payload.siteContext, nextSeed, payload.grid, place.name, signal, () => current === request);
+                    const { generated, cityPlan } = await generateCity({ ...structuredClone(payload.recipe), worldId, seed: nextSeed }, payload.siteContext ?? {}, nextSeed, payload.grid ?? {}, place.name, signal, () => current === request);
                     if (current !== request)
                         return null;
                     generatedCount++;
                     layout = await layouts.write({ schema: WorldAtlasCityLayouts.schema, worldId, gridDigest, cityId: place.sourceId,
-                        generatorId: WorldAtlasCitySite.generatorId, revision: 1, layoutRevision: crypto.randomUUID(), seed: nextSeed, grid: payload.grid, recipe: generated, cityPlan }, { expectedRevision: layout?.revision ?? null, signal, isCurrent: () => current === request });
+                        generatorId: WorldAtlasCitySite.generatorId, revision: 1, layoutRevision: safeUUID(), seed: nextSeed, grid: payload.grid, recipe: generated, cityPlan }, { expectedRevision: layout?.revision ?? null, signal, isCurrent: () => current === request });
                     if (current !== request)
                         return null;
                 }
@@ -1136,13 +1188,13 @@ interface CityMapCreateOptions {
                 value.cityPlan = WorldAtlasCities.plan(value.recipe, { grid: value.grid });
                 generatedCount++;
                 value.generatorId = WorldAtlasCitySite.generatorId;
-                value.layoutRevision = crypto.randomUUID();
+                value.layoutRevision = safeUUID();
                 const stored = await layouts.write(value, { expectedRevision: value.revision, signal, isCurrent: () => current === request });
                 if (current !== request)
                     return null;
                 return drawLayout(stored, true);
             }
-            catch (error) {
+            catch (error: unknown) {
                 if (signal.aborted || current !== request)
                     return null;
                 loading = false;
@@ -1151,7 +1203,7 @@ interface CityMapCreateOptions {
                 return null;
             }
         }
-        async function importSnapshot(snapshot: any, place: any = selected, { replace = false }: any = {}): Promise<any> {
+        async function importSnapshot(snapshot: any, place: any = selected, { replace = false }: { replace?: boolean } = {}): Promise<any> {
             request++;
             controller?.abort();
             controller = new AbortController();
@@ -1175,12 +1227,12 @@ interface CityMapCreateOptions {
                 selected = place;
                 return drawLayout(stored);
             }
-            catch (error: any) {
+            catch (error: unknown) {
                 if (signal.aborted || current !== request)
                     return null;
                 loading = false;
                 refreshUpdateButton();
-                notify('城市布局导入失败：' + error.message);
+                notify('城市布局导入失败：' + (error instanceof Error ? error.message : String(error)));
                 throw error;
             }
         }
@@ -1189,7 +1241,7 @@ interface CityMapCreateOptions {
                 throw new Error('请先打开城市');
             if (typeof name !== 'string' || !name.trim())
                 throw new Error('名称不能为空');
-            const value = exportSnapshot(), matches = value.cityPlan.annotations.filter((feature: any) => String(feature.id) === String(id));
+            const value = exportSnapshot(), matches = value.cityPlan.annotations.filter((feature: { id: string | number }) => String(feature.id) === String(id));
             if (id === 'harbor' && value.recipe.harbor)
                 value.recipe.harbor.name = name.trim();
             else if (!matches.length)
@@ -1207,15 +1259,15 @@ interface CityMapCreateOptions {
                     return null;
                 return drawLayout(stored, true);
             }
-            catch (error: any) {
+            catch (error: unknown) {
                 if (current === request && !signal?.aborted)
-                    notify('名称保存失败：' + error.message);
+                    notify('名称保存失败：' + (error instanceof Error ? error.message : String(error)));
                 throw error;
             }
         }
         interaction = WorldAtlasInteraction.attach({ viewport,
             getCamera: () => ({ scale, translateX, translateY, minimumScale, maximumScale }),
-            setCamera: (next: any) => { scale = next.scale; translateX = next.translateX; translateY = next.translateY; updateCamera(); },
+            setCamera: (next: { scale: number; translateX: number; translateY: number }) => { scale = next.scale; translateX = next.translateX; translateY = next.translateY; updateCamera(); },
             reset, onTap: () => { }, onCommit: () => updateCamera() });
         const listeners: Array<() => void> = [];
         updateButton.addEventListener('click', updateLayout);
@@ -1261,7 +1313,19 @@ interface CityMapCreateOptions {
                 outerCity: container.querySelectorAll('.city-blocks .city-block').length,
                 farmland: Array.from(container.querySelectorAll<SVGElement>('[data-farmland-count]'), node => Number(node.dataset['farmlandCount'])).reduce((a, b) => a + b, 0),
                 waterSource: recipe?.localSite.waterSource || null, camera: { scale, translateX, translateY, width, height, extent, minimumScale, maximumScale } }),
-            destroy() { clear(); interaction.destroy(); observer.disconnect(); listeners.forEach(remove => remove()); updateButton.remove(); reliefKey.remove(); } };
+            destroy() {
+                clear();
+                interaction.destroy();
+                observer.disconnect();
+                listeners.forEach(remove => remove());
+                updateButton.remove();
+                reliefKey.remove();
+                viewport.querySelectorAll('.atlas-grain').forEach(node => node.remove());
+                if (worker && pending.size === 0) {
+                    try { worker.terminate(); } catch {}
+                    worker = null;
+                }
+            } };
     }
     window.WorldAtlasCityMap = { create };
 })();

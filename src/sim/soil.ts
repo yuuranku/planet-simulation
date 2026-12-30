@@ -1,10 +1,14 @@
 // 土壤（1.6.3）：按成土五因素在世界原网格上划分土类——母质（火山、河流冲积、盐湖与海岸）、气候（年均温、年降水、柯本带）、
 // 地形（坡度、海拔、洼地）、生物（群系）与水文（河漫滩、三角洲、沼泽、冻土）。结果只由地形、气候与水系推出，换种子、改地形、
 // 画河流后都会重新得出。肥力进入农业潜力（世界设定 sv ≥ 1 时）；旧世界仍按原规则推演，土壤图照常可看。
-(function (G: any) {
+interface SoilHost {
+    Climate: { isPolar(k: number): boolean; KOPPEN: readonly (readonly [string, ...unknown[]])[] };
+    Soil: object;
+}
+(function (G: SoilHost) {
     'use strict';
     // [键, 名称, 配色, 基础肥力 0–1, pH, 典型土层厚度 cm, 简介]
-    const TYPES: any = [
+    const TYPES: [string, string, string, number, number, number, string][] = [
         ['ice', '冰原与裸岩', '#eef2f5', 0, 0, 0, '冰盖与常年积雪之下没有成形的土壤'],
         ['cryosol', '冻土（冰沼土）', '#b7c2d6', 0.18, 5.6, 40, '多年冻土上的薄层土，夏季表层融化、排水不畅'],
         ['leptosol', '石质薄土', '#a9a196', 0.38, 6.6, 25, '陡坡与高山上的粗骨薄土，岩石近地表'],
@@ -19,15 +23,25 @@
         ['podzol', '灰化土', '#cfc3d3', 0.48, 4.5, 60, '寒湿针叶林下强烈淋洗的酸性土，表层灰白'],
         ['acrisol', '红壤', '#e3a061', 0.6, 5.0, 170, '亚热带湿润区的红色酸性土，铁铝富集，需施肥改良'],
         ['ferralsol', '砖红壤', '#c4573c', 0.5, 4.8, 320, '热带雨林下长期风化的铁铝土，深厚而养分少'],
-        ['vertisol', '变性土（黑黏土）', '#7d6a83', 0.8, 7.6, 110, '干湿季分明的平原上的胀缩黏土，干裂湿黏，肥力较高']
+        ['vertisol', '变性土（黑黏土）', '#7d6a83', 0.8, 7.6, 110, '干湿季分明的平原上的胀缩黏土，干裂湿黏，肥力较高'],
+        ['rendzina', '石灰土', '#b8b69d', 0.68, 7.9, 36, '喀斯特灰岩上富钙的薄层土，岩隙漏水，深耕受限']
     ];
     const T = Object.fromEntries(TYPES.map((t: [string, ...unknown[]], i: number) => [t[0], i]));
     const NONE = 255;
-    const cache = new WeakMap<any, any>();
+    interface SoilInput {
+        P: GeologyWorld['P'];
+        Cl: GeologyWorld['Cl'] & Record<'koppen' | 'biome' | 'snow' | 'frost' | 'dryStress' | 'wetStress' | 'thermalStress', ArrayLike<number>>;
+        Hy: GeoHydroWorld['Hy'] & { lake: ArrayLike<number>; q: ArrayLike<number>; deltaSoft?: ArrayLike<number> };
+        cfg?: GeoConfig;
+        Geo?: GeoWorldData;
+        soloSoil?: ReturnType<typeof compute>;
+    }
+    const cache = new WeakMap<SoilInput['Hy'], { result: ReturnType<typeof compute>; geoEditRev: number; geoRev: number; surface: GeoWorldData['surface'] | undefined }>();
+    const substrate = ({ cfg, Geo }: SoilInput) => Geo && Geo.geoV >= 2 && (cfg?.geoV ?? Geo.geoV) >= 2 ? Geo : undefined;
     const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     // 旧规则（1.6.2 及以前的世界）：农业潜力里的“土壤”只按柯本带粗估
     const legacyFactor = (k: number) => k === 0 ? 0.6 : G.Climate.isPolar(k) ? 0.2 : 1;
-    function compute(world: any) {
+    function compute(world: SoilInput) {
         const { P, Cl, Hy } = world, W = P.W, H = P.H, N = W * H, e = P.elev;
         const radius = world.cfg?.radius || 6400, cellKm = 2 * Math.PI * radius / W;
         const lake = Hy.lake, q = Hy.q, qth = Hy.qth || 1, filled = Hy.filled, wet = Hy.wetland, delta = Hy.deltaSoft;
@@ -110,6 +124,25 @@
                     }
             }
         const type = new Uint8Array(N).fill(NONE), fert = new Uint8Array(N), depth = new Uint16Array(N), ph = new Uint8Array(N);
+        const geo = substrate(world);
+        // 仅在悬河漫溢可及的闭流低地积盐，河道及冲积漫滩仍按原优先级成土。
+        const saltPans = new Set<number>();
+        if (geo && Hy.rivers) {
+            const { cells, offs } = Hy.rivers;
+            for (let r = 0; r < geo.rivers.count; r++) {
+                if (geo.rivers.regime[r] !== 3) continue;
+                for (let k = offs[r]; k < offs[r + 1]; k++) {
+                    const j = cells[k];
+                    if (j < 0 || j >= N) continue;
+                    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+                        const i = at(j % W + dx, Math.floor(j / W) + dy);
+                        if (i < 0 || !land[i] || e[i] > e[j] + 12 || slope[i] > 5) continue;
+                        if (Hy.down?.[i] === -1 || (filled?.[i] ?? e[i]) > e[i] + 1 || (geo.surface.regolithAndConfidence[i] & 8))
+                            saltPans.add(i);
+                    }
+                }
+            }
+        }
         const Ta = Cl.Tann, Pa = Cl.Pann, K = Cl.koppen, B = Cl.biome, snow = Cl.snow, frost = Cl.frost;
         for (let i = 0; i < N; i++) {
             if (!land[i])
@@ -130,8 +163,13 @@
                 c = T['fluvisol'];
             else if ((arid || semi && p < 380) && (nearLake[i] || (filled && filled[i] - h > 3 && s < 3) || (h < 40 && s < 2 && coastal(x, y))))
                 c = T['solonchak'];
-            else if (volc[i] && p >= 350)
+            else if (geo && saltPans.has(i) && p < 650 && (arid || semi || dry > 0.45))
+                c = T['solonchak'];
+            else if (geo ? t >= 2 && p >= 350 && dry < 0.8 &&
+                (volc[i] || (geo.surface.regolithAndConfidence[i] & 4) || (geo.surface.rockDisplay[i] & 15) === 4) : volc[i] && p >= 350)
                 c = T['andosol'];
+            else if (geo && (geo.surface.rockDisplay[i] & 15) === 6 && !(geo.surface.regolithAndConfidence[i] & 3) && p >= 260)
+                c = T['rendzina'];
             else if (t > -3 && t < 7 && p > 550 && dry < 0.32 && s < 1.2 && h < 400)
                 c = T['histosol'];
             else if (arid)
@@ -169,7 +207,7 @@
             if (c !== T['ice']) {
                 const moistureRatio = p / (400 + 19 * Math.max(0, t));
                 const regionalPh = 7.8 - 2.45 * smooth(0.30, 1.65, moistureRatio);
-                const material = c === T['histosol'] || c === T['solonchak'] || c === T['andosol'] ? 0.56 : 0.36;
+                const material = c === T['rendzina'] ? 0.8 : c === T['histosol'] || c === T['solonchak'] || c === T['andosol'] ? 0.56 : 0.36;
                 ph[i] = Math.round(10 * (material * D[4] + (1 - material) * regionalPh + salt * 0.55 - leaching));
             }
         }
@@ -183,7 +221,7 @@
             return false;
         }
         // 各土类按真实面积（纬度加权）所占陆地份额
-        const used = new Float64Array(TYPES.length);
+        const used = new Float64Array(geo ? TYPES.length : T['rendzina']);
         let area = 0;
         for (let i = 0; i < N; i++)
             if (type[i] !== NONE) {
@@ -193,25 +231,24 @@
             }
         for (let c = 0; c < used.length; c++)
             used[c] = area ? used[c] / area : 0;
-        return { W, H, type, fert, depth, ph, used };
+        return { W, H, type, fert, depth, ph, used, P, Cl, radius };
     }
     // 同一水系结果只算一次（地图、农业潜力、悬停查询共用）
-    function of(world: any) {
+    function of(world: SoilInput) {
         if (world && world.soloSoil)
             return world.soloSoil;
         const radius = world.cfg?.radius || 6400;
+        const geo = substrate(world), geoEditRev = world.cfg?.geoEditRev ?? 0, geoRev = geo?.rev ?? 0;
         let r = cache.get(world.Hy);
-        if (!r || r.P !== world.P || r.Cl !== world.Cl || r.radius !== radius) {
-            r = compute(world);
-            r.P = world.P;
-            r.Cl = world.Cl;
-            r.radius = radius;
+        if (!r || r.result.P !== world.P || r.result.Cl !== world.Cl || r.result.radius !== radius ||
+            r.geoEditRev !== geoEditRev || r.geoRev !== geoRev || r.surface !== geo?.surface) {
+            r = { result: compute(world), geoEditRev, geoRev, surface: geo?.surface };
             cache.set(world.Hy, r);
         }
-        return r;
+        return r.result;
     }
     // 人文网格（世界网格的一半）上的土壤肥力：取 2×2 原格中陆地格的平均
-    function coarseFertility(world: any, cw: number, ch: number) {
+    function coarseFertility(world: SoilInput, cw: number, ch: number) {
         const S = of(world), out = new Float32Array(cw * ch), FW = S.W;
         for (let y = 0; y < ch; y++)
             for (let x = 0; x < cw; x++) {
@@ -227,7 +264,7 @@
             }
         return out;
     }
-    function sample(world: any, fi: number) {
+    function sample(world: SoilInput, fi: number) {
         const S = of(world), c = S.type[fi];
         if (c === NONE)
             return null;
@@ -235,5 +272,7 @@
         return { type: c, fert: S.fert[fi] / 255, depth: S.depth[fi], ph: S.ph[fi] / 10,
           dryStress: Cl.dryStress[fi] / 255, wetStress: Cl.wetStress[fi] / 255, thermalStress: Cl.thermalStress[fi] / 255 };
     }
-    G.Soil = { TYPES, NONE, of, coarseFertility, sample, legacyFactor };
-})(typeof self !== 'undefined' ? self : this);
+    // 人文农业承载与单项种植产量使用同一条肥力响应曲线。
+    const cropResponse = (fertility: number) => Math.pow(Math.min(1, 0.15 + 0.95 * fertility), 0.78);
+    G.Soil = { TYPES, NONE, of, coarseFertility, cropResponse, sample, legacyFactor };
+})((typeof self !== 'undefined' ? self : this) as typeof globalThis & SoilHost);

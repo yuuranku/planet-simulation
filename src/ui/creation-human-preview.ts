@@ -403,7 +403,13 @@ interface CreationHumanPreviewScope {
             geometry = buildGeometry(doc, layer, baseDoc, null, null, false, rebuiltTerrain);
         else {
             let cache = caches.get(doc);
-            const h = doc.human, bh = baseDoc?.human, tableKey = JSON.stringify([doc.countries.map((e: any) => [e.id, e.color, e.gradKm]), doc.provinces.map((e: any) => [e.id, e.color, e.country])]);
+            const h = doc.human, bh = baseDoc?.human, tableKey = JSON.stringify([
+                doc.countries.map((e: { id: number; color?: number[]; gradKm?: number }) => [e.id, e.color, e.gradKm]),
+                doc.provinces.map((e: { id: number; color?: number[]; country?: number }) => [e.id, e.color, e.country]),
+                (doc.cultures || []).map((e: { id: number; color?: number[] }) => [e.id, e.color]),
+                (doc.languages || []).map((e: { id: number; color?: number[]; culture?: number | null }) => [e.id, e.color, e.culture]),
+                (doc.religions || []).map((e: { id: number; color?: number[] }) => [e.id, e.color])
+            ]);
             const stable = cache && cache.human === h && cache.land === h.land && cache.country === h.layers.country && cache.province === h.layers.province && cache.baseDoc === baseDoc && cache.baseHuman === bh && cache.baseLand === bh?.land && cache.baseCountry === bh?.layers.country && cache.baseProvince === bh?.layers.province && cache.tableKey === tableKey && cache.rebuiltTerrain === rebuiltTerrain;
             if (stable && !Object.is(cache.revision, revision) && Array.isArray(changes) && changes.length && cache.layers.has(layer)) {
                 const old = cache.layers.get(layer), pending = new Map(), ids = new Set();

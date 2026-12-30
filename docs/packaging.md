@@ -46,7 +46,8 @@
 
 ## 4. 版本单一来源
 
-- 唯一版本源：`src/ui/config.ts` 的 `APP_VERSION`（当前 `1.7.11`）。其余位置一律由发布脚本注入或由 `scripts/verify-package.cjs` 强校验同步（`site/index.html` 与 `site/engine/index.html` 标题、`windows/server.py` 的 `APP_VERSION`/`BUILD`、`android/build.gradle` 的 `versionName`/`versionCode`、`android/AndroidManifest.xml` 的 `android:label`）；Go 服务端由发布工作流 `-ldflags` 注入 (`main.AppVersion`/`main.Build`)；Android `versionCode` 按公式派生：`major*1000000 + minor*10000 + patch*100 + build`（如 `1.7.10` → `1071000`、`1.7.0.5` → `1070005`，三段版本号 build 位为 0）。
+- 唯一版本源：`src/ui/config.ts` 的 `APP_VERSION`（当前 `1.8.0`）。其余位置一律由发布脚本注入或由 `scripts/verify-package.cjs` 强校验同步（`package.json` 与 `package-lock.json` 的项目版本、`site/index.html` 与 `site/engine/index.html` 标题、`windows/server.py` 的 `APP_VERSION`/`BUILD`、`android/build.gradle` 的 `versionName`/`versionCode`、`android/AndroidManifest.xml` 的 `android:label`）；Go 服务端由发布工作流 `-ldflags` 注入 (`main.AppVersion`/`main.Build`)；Android `versionCode` 由 `scripts/payload-info.cjs` 派生。
+- 1.7 系列按 `1.7.10 → 1.7.20 → 1.7.30 → 1.7.4.0` 递增。该系列的四段版本用第三段表示更新批次，末段表示批次内修订。桌面启动器用第三段的十倍与三段版比较，保留末段用于批次内排序。Android 的四段版使用 `1070000 + 批次 × 1000 + 修订`，因此 `1.7.4.0` 为 `1074000`，高于 `1.7.30` 的 `1073000`。其他版本沿用 `major × 1000000 + minor × 10000 + patch × 100 + build`，缺失的末段按零计算。
 - 缓存戳（脚本 `?build=`/`?v=`）是派生项不是版本：任何会改变行为的脚本改动，必须同步抬高该文件在全部加载清单（页面、worker importScripts、子 worker）中的戳；worker 依赖的戳与主线程入口戳同批核对（先例：#9 的 city-input/society 漏抬戳导致同端口升级继续用旧逻辑）。校验脚本应覆盖“内容变了但戳没变”的检查面。
 - 构建号 `build` 是版本数字拼接（去掉点，如 `1.7.0.5` → `1705`）加可选的迭代后缀，仅用于缓存命名，规则由打包脚本生成，禁止各处手写不一致。
 
@@ -132,7 +133,7 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 - `windows/desktop/` 的 C# WebView2 原型与它那条重构分支就此冻结在原型范围：窗口版正式路线以 `server-go/` 的 window 变体为准，它不再是转化对象，不为其新增第二套 payload 或版本体系。
 - 本地窗口构建自查：
   - Linux：`CGO_ENABLED=1 go build -tags "window production webkit2_41" -o planet-app ./server-go`
-  - macOS：`CGO_ENABLED=1 go build -tags "window production" -o planet-app ./server-go`
+  - macOS：`CGO_ENABLED=1 CGO_LDFLAGS="-framework UniformTypeIdentifiers" go build -tags "window production" -o planet-app ./server-go`
   - Windows：`CGO_ENABLED=0 go build -tags "window production" -ldflags "-H windowsgui" -o planet-app.exe ./server-go`
   - 配合 `PLANET_SITE=<site 目录>` 或 `-site <site 目录>` 运行即可先行冒烟；发布形态再加 `payload` 标签并预置 payload 与各目标清单（见 `.github/workflows/release.yml`）。
 

@@ -3,14 +3,14 @@ interface CityBoundsBlock {
     bbox: number[];
     village?: boolean;
     suburb?: boolean;
-    [key: string]: any;
+    [key: string]: unknown;
 }
 interface CityBoundsSkeleton {
     blocks: CityBoundsBlock[];
-    fort?: { walls?: Array<{ pts: number[]; [key: string]: any }> } | null;
-    docks: Array<{ poly: number[]; [key: string]: any }>;
+    fort?: { walls?: Array<{ pts: number[]; [key: string]: unknown }> } | null;
+    docks: Array<{ poly: number[]; [key: string]: unknown }>;
     center: number[];
-    [key: string]: any;
+    [key: string]: unknown;
 }
 interface CityBounds {
     cx: number;
@@ -33,7 +33,8 @@ interface CityBounds {
       include(b.bbox[0], b.bbox[1]);
       include(b.bbox[2], b.bbox[3]);
     };
-    for (const b of sk.blocks) if (!b.village) includeBlock(b);
+    const open = !sk.fort?.walls?.length;
+    for (const b of sk.blocks) if (!b.village || open && b.suburb) includeBlock(b);
     for (const w of sk.fort?.walls || []) includePath(w.pts);
     for (const dock of sk.docks) includePath(dock.poly);
     if (!Number.isFinite(left)) include(sk.center[0], sk.center[1]);

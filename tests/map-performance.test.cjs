@@ -128,3 +128,92 @@ test('bridge deduplication across row boundaries preserves road priority', () =>
     });
     assert.deepEqual(Array.from(bridges, b => b[3]), [0, 2]);
 });
+
+test('快速切换专题时忽略过期首帧，并用命中的预览直接请求精绘', async () => {
+    const G = { Noise: {}, MapIcons: {}, AtlasViewport: { android: true } };
+    const shown = [], requests = [], waiting = [];
+    const canvas = { getContext: () => ({ putImageData: (image) => shown.push(image.bytes[0]) }) };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../site/engine/app/map.js'), 'utf8'), {
+        window: G, self: G, document: { createElement: () => canvas },
+        ImageData: class { constructor(bytes) { this.bytes = bytes; } }, setTimeout: () => 0
+    });
+    let topic = 'terrain';
+    const map = Object.assign(Object.create(G.MapView.prototype), {
+        d: {}, W: 512, vw: 480, dpr: 1, overviewPreviews: new Map(), storeReady: Promise.resolve(),
+        rasterKey: () => JSON.stringify([1, topic]), rasterTopic: () => topic, fitScale: () => 1,
+        clearTiles() {}, cancelTiles() {}, updateTiles() {}, draw() {},
+        tileStore: { prefix: 'test', has: () => true, read: () => new Promise(resolve => waiting.push(resolve)) },
+        app: {
+            geoView: () => ({}), auxObj: () => ({}),
+            render(req) {
+                requests.push(req);
+                return Object.assign(Promise.resolve(), { renderId: requests.length });
+            }
+        }
+    });
+    const first = map.refreshRaster();
+    await new Promise(resolve => setImmediate(resolve));
+    topic = 'compo';
+    const second = map.refreshRaster();
+    await new Promise(resolve => setImmediate(resolve));
+    waiting[1](Uint8ClampedArray.of(2));
+    await second;
+    waiting[0](Uint8ClampedArray.of(1));
+    await first;
+    assert.deepEqual(shown, [2]);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].topic, 'compo');
+    assert.equal(requests[0].firstFrame, null);
+    assert.equal(map.waitingOverview, false);
+});
+
+test('精绘中的整图足够时不抢先排瓦片，放大或精绘失败后立即按可见预览补细节', () => {
+    const map = Object.assign(Object.create(load('app/map.js').MapView.prototype), {
+        d: {}, W: 1088, H: 544, vw: 1042, vh: 872, dpr: 1, view: { x: -136, y: 107.5, s: 1314 / 1088 },
+        detail: { opaque: false }, texKey: 'terrain', fullOverviewWidth: 1344, textureRequest: 3,
+        backdrop: () => ({ width: 768 }), pump() {}, draw() {}, app: { cancelRender() {} }
+    });
+    assert.equal(map.tileZoom(), 1);
+    map.updateTiles();
+    assert.equal(map.wantZ, 0);
+    assert.equal(map.queue.length, 0);
+    map.view.s *= 2;
+    map.updateTiles();
+    assert.equal(map.wantZ, 1);
+    assert.ok(map.queue.length > 0);
+    map.view.s /= 2;
+    map.updateTiles();
+    assert.equal(map.queue.length, 0);
+    map.textureRequest = null;
+    map.vw = 624;
+    map.updateTiles();
+    assert.ok(map.queue.length > 0);
+    map.tex = { width: 1344 };
+    map.texDataKey = 'terrain';
+    map.updateTiles();
+    assert.equal(map.queue.length, 0);
+});
+
+test('视口贴齐瓦片时不多算边界行列，小屏恰好达到预算也能显示高清层', () => {
+    const map = Object.assign(Object.create(load('app/map.js').MapView.prototype), {
+        d: {}, W: 2048, H: 1024, vw: 512, vh: 256, dpr: 1, view: { x: 0, y: 0, s: 4 }
+    });
+    assert.equal(map.visibleTiles(2).length, 2);
+    map.view.x = map.view.y = -0.2;
+    assert.equal(map.visibleTiles(2).length, 2);
+    map.view.x = map.view.y = 0.2;
+    assert.equal(map.visibleTiles(2).length, 2);
+    map.view.x = map.view.y = -0.6;
+    assert.equal(map.visibleTiles(2).length, 6);
+    map.dpr = 2;
+    map.view.x = map.view.y = 0.3;
+    assert.ok(map.visibleTiles(2).some(t => t.tx === -1 && t.txm === 31));
+    Object.assign(map, { W: 1088, H: 544, vw: 640, vh: 512, view: { x: -192, y: 0, s: 1024 / 1088 } });
+    for (const scale of [1, 2]) {
+        map.dpr = scale;
+        assert.equal(map.visibleTiles(1).length, 80);
+        assert.equal(map.cappedTileZoom(1), 1);
+    }
+    map.terrain3d = { active: true, bounds: { left: 0, top: 0, right: 68, bottom: 68 } };
+    assert.equal(map.visibleTiles(1).length, 4);
+});

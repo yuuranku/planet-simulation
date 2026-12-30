@@ -5,20 +5,25 @@
         // 仅同时有效且邻近的盟约需要错开。色标在整个存续期内固定，不随入盟、退盟改变。
         const ordered = [...treaties].sort((a, b) => a.from - b.from || a.id - b.id);
         const neighbors = treaties.map(() => new Set()), live = new Map();
+        const validOrigin = (v: unknown) => v != null && (typeof v !== 'number' || (Number.isFinite(v) && v > 0));
         for (const a of ordered) {
-            const origin = seat(a.founders[0], a.from);
+            const origin = a.founders?.length ? seat(a.founders[0], a.from) : null;
+            const hasOrigin = validOrigin(origin);
             for (const [b, r] of live) {
                 if (b.to != null && b.to <= a.from) live.delete(b);
-                else if (distance(origin, r) < 3500) {
-                    neighbors[a.id].add(b.id);
-                    neighbors[b.id].add(a.id);
+                else if (hasOrigin && validOrigin(r)) {
+                    const d = distance(origin, r);
+                    if (Number.isFinite(d) && d < 3500) {
+                        neighbors[a.id].add(b.id);
+                        neighbors[b.id].add(a.id);
+                    }
                 }
             }
-            live.set(a, origin);
+            if (hasOrigin) live.set(a, origin);
         }
         const colors = G.Render.assignCountryColors(neighbors, ordered.map(a => a.id));
         let cached: any;
-        function at(time: any) {
+        function at(time: number) {
             if (cached?.time === time) return cached;
             const active = [], byCountry = new Map();
             for (const a of ordered) {

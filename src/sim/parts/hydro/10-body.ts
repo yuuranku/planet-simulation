@@ -126,12 +126,12 @@
             });
         }
         // ---------- 7. 河口三角洲（原版地貌符号：三角洲平原 + 水下三角洲沉积前缘，面状表达，不画分汊） ----------
-        const deltas: any[] = [], plume = new Float32Array(NHyd), wetland = new Uint8Array(NHyd), deltaPlain = new Uint8Array(NHyd);
+        const deltas: { x: number; y: number; ux: number; uy: number; size: number; q: number }[] = [], plume = new Float32Array(NHyd), wetland = new Uint8Array(NHyd), deltaPlain = new Uint8Array(NHyd);
         deltaCand.sort((a, b) => b.q - a.q);
         for (const D of deltaCand) {
             if (eHyd[D.cell] > 80)
                 continue; // 只在低平海岸成三角洲
-            if (deltas.some(o => Math.hypot(o.x - D.x, o.y - D.y) < 7))
+            if (deltas.some(o => { const ddx = Math.abs(o.x - D.x); return Math.hypot(Math.min(ddx, WHyd - ddx), o.y - D.y) < 7; }))
                 continue;
             const l = Math.hypot(D.dx, D.dy) || 1, ux = D.dx / l, uy = D.dy / l;
             const size = Math.min(5, 1.6 + 0.9 * Math.log10(D.q / qthHyd));

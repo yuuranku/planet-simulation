@@ -1,7 +1,23 @@
-    let evHi: any = null, evRaf: any = 0;
+    let evHi: {
+        r: number; year: number; text: string; path: Path2D | null;
+        col: string; disaster: RecordedDisaster | null; t0: number;
+    } | null = null, evRaf = 0;
     function focusEvent(e: any) {
+        if (!e || !H) return;
         setPlaying(false);
         setYear(e.time);
+        if(deep()){
+            if(feedAllOpen)toggleFeedAll(false);
+            G.DeepMap.locate(e.city,false);
+            if(e.campaign)G.MilitaryMap.openCampaign(e.campaign);
+            else if(e.reign!==undefined){
+                setFocus(e.p,false);
+                const group=tlDollar('tlReignNow')?.closest('.tf-grp');
+                if(group)group.open=true;
+                showRulerLife(e.reign);
+            }else inspectCity(e.city);
+            return;
+        }
         if (e.arcane==='idea') {
             ideaSel=e.k;
             if(layer!=='stage') G.Timeline.setLayer('stage');
@@ -14,12 +30,12 @@
             showAlliance(e.allianceId);
             return;
         }
-        const r = e.r;
+        const r = e.sourceRegion || e.r;
         if (!r)
             return;
-        let path: any = null, n: any = 0, x0: any = 1e9, x1: any = -1e9, y0: any = 1e9, y1: any = -1e9;
+        let path: Path2D | null = null, n = 0, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
         const who = (e.kind === 'vassal' || e.kind === 'vassalFree') && e.q >= 0 ? e.q : e.p; // 称臣、脱离：圈出附庸自己，而不是宗主
-        if (who !== undefined && who >= 0) {
+        if (e.kind !== 'disaster' && who !== undefined && who >= 0) {
             const S = new Uint8Array(H.nR + 1);
             for (let k: any = 1; k <= H.nR; k++)
                 if (ownerAt(k, e.time) === who) {
@@ -41,7 +57,9 @@
             }
         }
         const ext = n ? Math.max(x1 - x0, y1 - y0) : 0, rel = Math.max(2.5, Math.min(8, 7 - ext / 45));
-        evHi = { r, year: e.time, text: briefText(e), path, col: KIND_COL[e.kind] || '#c0392b', t0: performance.now() };
+        const disaster: RecordedDisaster | null = e.kind === 'disaster' ? e : null;
+        const col = disaster ? disasterArt[disaster.dk ?? 'unknown'][0] : KIND_COL[e.kind] || '#c0392b';
+        evHi = { r, year: e.time, text: briefText(e), path, col, disaster, t0: performance.now() };
         tlApp.map.flyTo(H.cx[r], H.cy[r], rel);
         if(e.arcane==='crown' && H.polities[e.p]) setFocus(e.p,false);
         if (e.arcane==='mages' && e.campaign) {
@@ -50,16 +68,19 @@
             return;
         }
         cancelAnimationFrame(evRaf);
-        const anim = () => { if (!evHi || performance.now() - evHi.t0 > 3200) {
-            tlApp.map.drawDynamic();
+        const anim = () => { if (!tlOn || !H || !evHi || performance.now() - evHi.t0 > 3200) {
+            evRaf = 0;
+            if (tlOn && H) tlApp.map.drawDynamic();
             return;
         } tlApp.map.drawDynamic(); evRaf = requestAnimationFrame(anim); };
         evRaf = requestAnimationFrame(anim);
     }
-    function drawEvHi(c: any, map: any, ks: any) {
+    function drawEvHi(c: CanvasRenderingContext2D, map: {
+        view: { x: number; y: number; s: number }; W: number; dpr: number; vw: number; vh: number;
+    }, ks: readonly number[]) {
         if (!evHi)
             return;
-        if (Math.abs(year - evHi.year) > 40 || playing) {
+        if ((layer === 'disaster' && monthIndex(year) !== monthIndex(evHi.year)) || Math.abs(year - evHi.year) > 40 || playing) {
             evHi = null;
             return;
         }
@@ -91,43 +112,74 @@
                 c.stroke();
                 c.globalAlpha = 1;
             }
-            c.beginPath();
-            c.arc(sx, sy, 7, 0, 7);
-            c.fillStyle = evHi.col;
-            c.fill();
-            c.strokeStyle = '#fff';
-            c.lineWidth = 2.5;
-            c.stroke();
+            if (!evHi.disaster) {
+                c.beginPath();
+                c.arc(sx, sy, 7, 0, 7);
+                c.fillStyle = evHi.col;
+                c.fill();
+                c.strokeStyle = '#fff';
+                c.lineWidth = 2.5;
+                c.stroke();
+            }
             // 方角标牌：近黑底、左缘一道工作区色，细引线连到发生地（与界面同一套）
             const cs = getComputedStyle(document.documentElement), sig = cs.getPropertyValue('--signal').trim() || '#6fc3b5', coal = cs.getPropertyValue('--coal').trim() || '#191919', ink = cs.getPropertyValue('--type').trim() || '#fffaee';
             c.font = `500 13px ${SANS_UI}`;
-            const t = evHi.text.length > 26 ? evHi.text.slice(0, 25) + '…' : evHi.text, tw = c.measureText(t).width, bx = sx + 18, by = sy - 34;
+            // 按画布实际字宽换行，数字与标点跟随前文。短标牌仍保持原来的高度。
+            const maxText = Math.max(1, Math.min(304, map.vw - 38));
+            const lines: string[] = [];
+            let line = '';
+            // 先按分句排版，避免把伤亡数的单位单独留在下一行。
+            for (const clause of evHi.text.split(/(?<=[，。！？；])/u)) {
+                const tokens = c.measureText(clause).width <= maxText ? [clause] : Array.from(clause);
+                for (const token of tokens) {
+                    if (line && c.measureText(line + token).width > maxText) {
+                        lines.push(line);
+                        line = '';
+                    }
+                    line += token;
+                }
+            }
+            if (line) lines.push(line);
+            const w = Math.ceil(Math.max(...lines.map(t => c.measureText(t).width))) + 22, h = lines.length * 18 + 8;
+            const left = sx + 18 + w > map.vw - 8 && sx >= map.vw / 2;
+            const bx = Math.max(8, Math.min(map.vw - w - 8, left ? sx - 18 - w : sx + 18));
+            const by = Math.max(8, Math.min(map.vh - h - 8, sy >= h + 16 ? sy - h - 8 : sy + 8));
             c.strokeStyle = coal;
             c.lineWidth = 1.5;
             c.beginPath();
-            c.moveTo(sx + 6, sy - 6);
-            c.lineTo(bx, by + 26);
+            c.moveTo(sx, sy);
+            c.lineTo(Math.max(bx, Math.min(sx, bx + w)), by > sy ? by : by + h);
             c.stroke();
+            if (evHi.disaster) paintDisaster(c, evHi.disaster, sx, sy, 29);
             c.fillStyle = coal;
-            c.fillRect(bx, by, tw + 22, 26);
+            c.fillRect(bx, by, w, h);
             c.fillStyle = sig;
-            c.fillRect(bx, by, 3, 26);
+            c.fillRect(bx, by, 3, h);
             c.fillStyle = ink;
             c.textAlign = 'left';
             c.textBaseline = 'middle';
-            c.fillText(t, bx + 12, by + 13.5);
+            for (let i = 0; i < lines.length; i++)
+                c.fillText(lines[i], bx + 12, by + 13.5 + i * 18);
             c.textAlign = 'center';
         }
     }
-    function setPlaying(p: any) {
-        if (!H)
+    function setPlaying(p: boolean) {
+        if (p && !H)
             return;
         playing = p;
         tlDollar('tlPlay').innerHTML = p ? '<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
         if (p && feedAllOpen)
             toggleFeedAll(false);
         if (p) {
-            if (year >= (deep()?.year ?? endTime()))
+            const d = deep();
+            const periods = layer === 'trade' && !d && tradePanelTl?.years;
+            if (periods && periods.length && year >= periods[periods.length - 1])
+                setYear(periods[0]);
+            else if (!d && focusP >= 0 && H.polities?.[focusP]) {
+                const fq = H.polities[focusP];
+                const fLimit = fq.died == null ? endTime() : Math.min(endTime(), lifeEnd(focusP));
+                if (year >= fLimit || year < fq.born) setYear(fq.born);
+            } else if (year >= (d ? d.year+11/12 : endTime()))
                 setYear(0);
             monthClock = 0;
             lastT = performance.now();
@@ -137,7 +189,7 @@
         else
             cancelAnimationFrame(tlRaf);
     }
-    function tick(t: any) {
+    function tick(t: number) {
         if (!playing || !tlOn)
             return;
         // 后台恢复时丢弃等待时间，避免补跑数百个月。
@@ -149,8 +201,10 @@
             const months = Math.floor(monthClock / 1000);
             monthClock %= 1000;
             const d = deep();
-            const limit = d ? d.year : focusP >= 0 ? Math.min(endTime(), (H.polities[focusP].died == null ? endTime() : lifeEnd(focusP))) : endTime();
-            const next = Math.min(limit, d ? year + months : (monthIndex(year) + months) / 12);
+            const periods = !d && layer === 'trade' ? tradePanelTl?.years : undefined;
+            const limit = periods?.at(-1) ?? (d ? d.year+11/12 : focusP >= 0 ? Math.min(endTime(), (H.polities?.[focusP]?.died == null ? endTime() : lifeEnd(focusP))) : endTime());
+            const period = periods && tradeNextYearTl(periods, year, months);
+            const next = Math.min(limit, period ?? (monthIndex(year) + months) / 12);
             setYear(next);
             if (next >= limit) {
                 setPlaying(false);
@@ -198,7 +252,7 @@
             return `<div class="tl-pacts-stat">${chosen.members.length} 国${rival ? '同盟' : '互保'} · ${Math.floor(chosen.from)} 年起<button data-unfocus>全部盟约</button></div>
                 <div class="tl-pacts">${partners}${rival}</div><em>虚线连接盟国都城，参战部队按本国国色标记。</em>`;
         }
-        const ranked = active.map((a: any) => ({ a, n: a.members.reduce((s: any, p: any) => s + ownedN[p], 0) }));
+        const ranked = active.map((a: any) => ({ a, n: a.members.reduce((s: any, p: any) => s + (deep()?countAt(p,year):ownedN[p]), 0) }));
         ranked.sort((a: any, b: any) => b.n - a.n || a.a.id - b.a.id);
         const list = ranked.map(({ a }: any) => {
             const members = a.members.map(countryName).join('、');
@@ -212,15 +266,53 @@
             <div class="tl-pacts">${list}</div>
             <em>按盟约着色，虚线连接盟国都城。选择一份盟约，查看成员与共同对手。</em>`;
     }
+    function atlasLegend(){
+        const d=deep(), bands=new Map<string,[number,string,string,string]>();
+        let sum=0;
+        for(const c of d.cities){
+            const s=G.DeepMap.atDate(c);
+            if(!s)continue;
+            const country=d.countries[s.country-1],civ=d.cultures[s.dominant],province=d.provinces[c.province-1];
+            let name='',color='',value=s.pop;
+            switch(layer){
+                case 'culture':name=civ.name;break;
+                case 'religion':name=civ.religion;break;
+                case 'sys':name=G.DeepMap.atDate(country).system;break;
+                case 'army':{
+                    const k=G.MilitaryUI.msysAt(H,s.country-1,year);
+                    name=G.MilitaryUI.sysName(k);
+                    color='rgb('+G.DeepRelief.categoryColor(k)+')';
+                    break;
+                }
+                case 'dejure':{
+                    const owner=d.countries[province.origin-1];
+                    name=owner.name;color=owner.color;value=c.area;
+                    break;
+                }
+                case 'trade':value=s.exports;name=country.name;color=country.color;break;
+            }
+            sum+=value;
+            if(!name||!value)continue;
+            if(!bands.has(name))bands.set(name,[0,name,color||'rgb('+G.DeepRelief.categoryColor(name)+')','']);
+            bands.get(name)![0]+=value;
+        }
+        if(layer==='pop')return '<span><i style="background:linear-gradient(90deg,#fedea3,#902637)"></i>城市人口 · 少到多</span><em>当年世界人口 '+fmtPop(sum)+' 人</em>';
+        if(layer==='trade'&&!sum)return '<em>本期暂无粮食运送</em>';
+        return barRows([...bands.values()],sum)+'<em>'+(layer==='trade'?'各国粮食调出量占比 · 金线表示运粮路线':layer==='dejure'?'按建省时的所属国家统计':'按当年人口统计')+'</em>';
+    }
     function renderLegendTl() {
         if (!H)
             return;
-        let h: any = '';
-        if (layer === 'state') {
-            const top = [], nV: any = {}, lg: any = {};
-            let vs: any = 0;
-            for (let p: any = 0; p < polN.length; p++)
-                if (polN[p] > 0 && !isRebel(p, year)) {
+        let h = '';
+        if(deep()&&!['state','prov','alliance'].includes(layer))h=atlasLegend();
+        else if (layer === 'trade') h = tradeLegendTl();
+        else if (layer === 'disaster') h = disasterLegend();
+        else if (layer === 'state') {
+            const top: number[] = [], nV: Record<number, number> = {}, lg: Record<number, number> = {};
+            let vs = 0;
+            const areas=deep()?H.polities.map((q:{id:number})=>G.DeepMap.atDate(deep().countries[q.id])?.area||0):ownedN;
+            for (let p = 0; p < areas.length; p++)
+                if ((deep()?polityAlive(H.polities[p],year)&&areas[p]>0:polN[p]>0) && !isRebel(p, year)) {
                     top.push(p);
                     const L = liegeAt(p, year);
                     if (L >= 0 && L !== p) {
@@ -229,10 +321,10 @@
                         vs++;
                     }
                 }
-            top.sort((a: any, b: any) => ownedN[b] - ownedN[a] || a - b); // 附庸也是独立的国家：单独列出
-            const swatch = (p: any) => mapColor(p).map(Math.round);
-            const shown = top.slice(0, legMore ? 8 : 6), totO = Math.max(1, top.reduce((n: any, p: any) => n + ownedN[p], 0)), mxO = Math.max(1, ...shown.map((p: any) => ownedN[p])); // 条形图：各国疆域占天下的份额
-            h = '<div class="lg-rows">' + shown.map((p: any) => `<span class="tl-pick lg-row${p === focusP ? ' on' : ''}" data-focus="${p}" title="${lg[p] !== undefined ? escTl('附庸 · 奉' + polName(lg[p], year, Math.max(1, ownedN[lg[p]])) + '为宗主') : '单独看这个国家'} · 占当世诸国疆域 ${pct(ownedN[p], totO)}"><i style="background:rgb(${swatch(p)})"></i><b>${escTl(polName(p, year, ownedN[p]))}${lg[p] !== undefined ? '<small>附庸</small>' : nV[p] ? `<small>${nV[p]} 附庸</small>` : ''}</b><span class="lg-bar"><s style="width:${(ownedN[p] / mxO * 100).toFixed(1)}%;background:rgb(${swatch(p)})"></s></span><u>${pct(ownedN[p], totO)}</u></span>`).join('') + '</div>' + `<span><i style="background:rgb(${FARMER})"></i>部族地带</span><em>当世 ${top.length} 国${vs ? `（其中 ${vs} 个附庸）` : ''} · <span style="display:inline-flex;align-items:center;gap:2px;white-space:nowrap">${G.MapIcons.svgCity('capital')}都城</span> · 各国沿用自己的国色，附庸与宗主以虚线相隔，国名下注明宗主 · 城邦与王国时代按实际治理由都城向外渐淡 · 红色斜纹为起义军</em>`;
+            top.sort((a: number, b: number) => areas[b] - areas[a] || a - b); // 附庸也是独立的国家：单独列出
+            const swatch = (p: number) => deep()?H.polities[p].color:mapColor(p, year).map(Math.round);
+            const shown = top.slice(0, legMore ? 8 : 6), totO = Math.max(1, top.reduce((n: number, p: number) => n + areas[p], 0)), mxO = Math.max(1, ...shown.map((p: number) => areas[p])); // 条形图：各国疆域占天下的份额
+            h = '<div class="lg-rows">' + shown.map((p: number) => `<span class="tl-pick lg-row${p === focusP ? ' on' : ''}" data-focus="${p}" title="${lg[p] !== undefined ? escTl('附庸 · 奉' + polName(lg[p], year, Math.max(1, areas[lg[p]])) + '为宗主') : '单独看这个国家'} · 占当世诸国疆域 ${pct(areas[p], totO)}"><i style="background:rgb(${swatch(p)})"></i><b>${escTl(polName(p, year, areas[p]))}${lg[p] !== undefined ? '<small>附庸</small>' : nV[p] ? `<small>${nV[p]} 附庸</small>` : ''}</b><span class="lg-bar"><s style="width:${(areas[p] / mxO * 100).toFixed(1)}%;background:rgb(${swatch(p)})"></s></span><u>${pct(areas[p], totO)}</u></span>`).join('') + '</div>' + (deep()?`<em>当世 ${top.length} 国 · 点选国名查看国家档案</em>`:`<span><i style="background:rgb(${FARMER})"></i>部族地带</span><em>当世 ${top.length} 国${vs ? `（其中 ${vs} 个附庸）` : ''} · <span style="display:inline-flex;align-items:center;gap:2px;white-space:nowrap">${G.MapIcons.svgCity('capital')}都城</span> · 附庸随宗主同色系（略浅），与宗主以虚线相隔，国名下注明宗主 · 城邦与王国时代按实际治理由都城向外渐淡 · 红色斜纹为起义军</em>`);
             const total = diplomacy.at(year).active.length;
             if (total) h += `<button class="tl-pact-jump" data-pact="">同盟 ${total} 组 ›</button>`;
         }
@@ -298,11 +390,17 @@
             }
         }
         else if (layer === 'prov') {
-            let ab: any = 0;
-            for (const X of H.provinces)
-                if (X.abolished !== null && X.abolished !== undefined && X.abolished <= year)
-                    ab++;
-            h = `<span><i style="background:repeating-linear-gradient(45deg,#c9b8a0 0 3px,#f4efe6 3px 6px)"></i>新占领、尚未建制（军管）</span><span><i style="background:rgba(120,110,100,.25)"></i>尚未设省的国家</span><em>当世 ${provCount} 省 · 至今已撤销 ${ab} 省。粗线为国界，细线为省界；同一个省跨越朝代保持同一色调。点一个省，看它的曾用名、设立、析置与撤销</em>`;
+            const dl = deep();
+            if (dl) {
+                const activeProv = (dl.provinces || []).filter((p: { year: number }) => p.year <= year).length;
+                h = `<em>当世 ${activeProv} 省 · 粗线为国界，细线为省界，点击行省查看档案</em>`;
+            } else {
+                let ab: any = 0;
+                for (const X of (H.provinces || []))
+                    if (X.abolished !== null && X.abolished !== undefined && X.abolished <= year)
+                        ab++;
+                h = `<span><i style="background:repeating-linear-gradient(45deg,#c9b8a0 0 3px,#f4efe6 3px 6px)"></i>新占领、尚未建制（军管）</span><span><i style="background:rgba(120,110,100,.25)"></i>尚未设省的国家</span><em>当世 ${provCount} 省 · 至今已撤销 ${ab} 省。粗线为国界，细线为省界；同一个省跨越朝代保持同一色调。点一个省，看它的曾用名、设立、析置与撤销</em>`;
+            }
         }
         else if (layer === 'stage' && H.ideas) {
             let tot: any = 0;
@@ -328,20 +426,20 @@
                 return [n, '原始宗教', FOLK, '', '各地自古相传的祖灵、自然与部族信仰']; const r = H.religions[f]; return [n, (r.symbol ? r.symbol + ' ' : '') + r.name, `rgb(${relColor(f)})`, r.kind === 'heresy' ? '<small>异</small>' : r.parent >= 0 ? '<small>派</small>' : '', (RTYPE[r.type] || '') + (r.parent >= 0 && H.religions[r.parent] ? (r.kind === 'heresy' ? ' · 出自' : ' · 自') + H.religions[r.parent].name + (r.kind === 'heresy' ? '的异端' : '分出') : '') + (r.holy ? ' · 圣地 ' + r.holy : ''), undefined, f]; }), tot) + `<em>条形为各宗教在人居之地所占的份额。点一个宗教（或地图上它的土地）看它的历史、教义、信仰领袖、教区与异端</em>`;
         }
         const MI = G.MapIcons, sym = (svg: any, t: any) => `<span>${svg}${t}</span>`;
-        const LNAME = ({ state: '国家', alliance: '同盟', prov: '省份', dejure: '法理', sys: '制度', army: '军制', stage: '思潮', pop: '人口', culture: '文明', religion: '宗教' } as Record<string, string>)[layer] || '';
+        const LNAME = ({ state: '国家', alliance: '同盟', prov: '省份', dejure: '法理', sys: '制度', army: '军制', stage: '思潮', pop: '人口', culture: '文明', religion: '宗教', disaster: '灾害与气候', trade: '跨国贸易' } as Record<string, string>)[layer] || '';
         const collapsed = legMin ?? (tlApp.map.vw < 620);
         tlDollar('tlLegend').classList.toggle('more', legMore && !collapsed);
         tlDollar('tlLegend').classList.toggle('min', collapsed);
-        tlDollar('tlLegend').innerHTML = `<div class="tl-leg-head"><b${collapsed ? ' data-legmin="1" title="展开图例"' : ''}>${LNAME}图例</b><span class="tl-leg-acts">${collapsed ? '' : `<button class="tl-leg-more" data-legmore="1" title="${legMore ? '收起说明与符号' : '展开说明与符号'}">${legMore ? '收起' : '说明'}<svg viewBox="0 0 24 24"><path d="${legMore ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'}"/></svg></button>`}<button class="tl-leg-min" data-legmin="1" title="${collapsed ? '展开图例' : '隐藏图例'}" aria-label="${collapsed ? '展开图例' : '隐藏图例'}"><svg viewBox="0 0 24 24"><path d="${collapsed ? 'm6 15 6-6 6 6' : 'M5 12h14'}"/></svg></button></span></div>` + h + `<label class="tl-toggle"><input type="checkbox" id="tlCityToggle"${showCities ? ' checked' : ''}>${layer === 'alliance' ? '盟国都城' : '城市、道路与废墟'}</label>`
+        tlDollar('tlLegend').innerHTML = `<div class="tl-leg-head"><b${collapsed ? ' data-legmin="1" title="展开图例"' : ''}>${LNAME}图例</b><span class="tl-leg-acts">${collapsed ? '' : `<button class="tl-leg-more" data-legmore="1" title="${legMore ? '收起说明与符号' : '展开说明与符号'}">${legMore ? '收起' : '说明'}<svg viewBox="0 0 24 24"><path d="${legMore ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'}"/></svg></button>`}<button class="tl-leg-min" data-legmin="1" title="${collapsed ? '展开图例' : '隐藏图例'}" aria-label="${collapsed ? '展开图例' : '隐藏图例'}"><svg viewBox="0 0 24 24"><path d="${collapsed ? 'm6 15 6-6 6 6' : 'M5 12h14'}"/></svg></button></span></div>` + h + (layer === 'trade' ? '' : `<label class="tl-toggle"><input type="checkbox" id="tlCityToggle"${showCities ? ' checked' : ''}>${layer === 'alliance' ? '盟国都城' : '城市、道路与废墟'}</label>`)
             + (G.MilitaryMap && ['state', 'alliance', 'army', 'sys'].includes(layer) ? `<label class="tl-toggle"><input type="checkbox" id="tlMilitaryToggle"${G.MilitaryMap.enabled ? ' checked' : ''}>${layer === 'alliance' ? '盟军参战' : '当月行军与战事'}</label><em>箭身随出兵国着色。白色短划标出渡海航道，反向虚箭表示撤退。战火标出交战地点，点箭头或战火可查看战报。国家与制度图放大至 2.5 倍显示。</em>` : '')
-            + (showCities && layer !== 'alliance' ? `<div class="tl-syms">${sym(MI.svgCity('capital'), '都城')}${sym(MI.svgCity('metro'), '大都会')}${sym(MI.svgCity('city'), '城市')}${sym(MI.svgCity('ancient'), '古城')}${sym(MI.svgRuin(), '废墟')}${sym(MI.svgHoly(), '圣城')}${layer === 'stage' ? sym(MI.svgBadge('idea', '#b8860b', 15, true), '思潮兴起') : ''}${layer === 'religion' ? sym(MI.svgBadge('holy', G.MapView.HER_COL.religious, 15), '宗教发源') : ''}${eraIdx(year) <= 3 ? sym(MI.svgBadge('cradle', G.MapView.HER_COL.culture, 15), '文明摇篮') : ''}</div>` : '');
+            + (showCities && layer !== 'trade' && layer !== 'alliance' ? `<div class="tl-syms">${sym(MI.svgCity('capital'), '都城')}${sym(MI.svgCity('metro'), '大都会')}${sym(MI.svgCity('city'), '城市')}${sym(MI.svgCity('ancient'), '古城')}${sym(MI.svgRuin(), '废墟')}${sym(MI.svgHoly(), '圣城')}${layer === 'stage' ? sym(MI.svgBadge('idea', '#b8860b', 15, true), '思潮兴起') : ''}${layer === 'religion' ? sym(MI.svgBadge('holy', G.MapView.HER_COL.religious, 15), '宗教发源') : ''}${eraIdx(year) <= 3 ? sym(MI.svgBadge('cradle', G.MapView.HER_COL.culture, 15), '文明摇篮') : ''}</div>` : '');
     }
-    function fitCanvas(cv: any, h: any) { const pe = cv.parentElement, r = pe.getBoundingClientRect(), cs = getComputedStyle(pe), dpr = (devicePixelRatio || 1) * UZ(cv); const inset = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0); const w = Math.max(10, r.width / UZ(cv) - inset); cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.width = w + 'px'; cv.style.height = h + 'px'; const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); return [x, w]; }
+    function fitCanvas(cv: HTMLCanvasElement, h: number): [CanvasRenderingContext2D, number] { const pe = cv.parentElement!, r = pe.getBoundingClientRect(), cs = getComputedStyle(pe), dpr = (devicePixelRatio || 1) * UZ(cv); const inset = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0); const w = Math.max(10, r.width / UZ(cv) - inset); cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.width = w + 'px'; cv.style.height = h + 'px'; const x = cv.getContext('2d')!; x.setTransform(dpr, 0, 0, dpr, 0, 0); return [x, w]; }
     // 时间轴：上排时代名，中间一条细色带，下排年份；所有文字按实际宽度避让，绝不叠在一起
     // 事件按时间排列。只在数据、宽度或像素比变化时重画，命中取指针附近最近的原事件。
     let ticks: any=[], tickWidth: any=0;
     function tickAt(ev: any) {
-        if (!ticks.length || deep()) return;
+        if (!ticks.length) return;
         const rect=ev.target.getBoundingClientRect(), u=(ev.clientX-rect.left)/rect.width;
         let a: any=0, b: any=ticks.length;
         while (a<b) {
@@ -355,7 +453,7 @@
     }
     function drawTicks(w: any) {
         const cv=tlDollar('tlTicks'), dpr=(devicePixelRatio||1)*UZ(cv);
-        cv.hidden=!!deep();
+        cv.hidden=false;
         if (cv.hidden || tickWidth===Math.round(w*dpr) && cv.height===Math.round(9*dpr)) return;
         cv.width=tickWidth=Math.round(w*dpr);
         cv.height=Math.round(9*dpr);
@@ -363,28 +461,83 @@
         ctx.scale(dpr,dpr);
         ctx.strokeStyle='#fbf6ea';
         for (const e of ticks) {
-            ctx.fillStyle=KIND_COL[e.kind] || '#888';
+            ctx.fillStyle = layer === 'disaster' ? disasterArt[(e as RecordedDisaster).dk ?? 'unknown'][0] : KIND_COL[e.kind] || '#888';
             ctx.beginPath();
             ctx.arc(tOf(e.time)*w,4,e.kind==='stage'?2:3,0,2*Math.PI);
             ctx.fill();ctx.stroke();
         }
     }
-    let bandEra: any = -1;
+    // 与纪元带共用 tOf 和 fitCanvas。刻度、史事与缩放都遵守同一段非线性映射。
+    function drawClimateTl(): void {
+        const geo: GeoDisplay | undefined = tlApp.data?.geo;
+        const button: HTMLButtonElement = tlDollar('tlWeather'), cv: HTMLCanvasElement = tlDollar('tlClimate');
+        const enabled = !!geo && geo.geoV >= 2 && !deep();
+        button.hidden = !enabled;
+        cv.hidden = !enabled || button.getAttribute('aria-expanded') !== 'true';
+        tlDollar('timeline').classList.toggle('tl-has-weather', !cv.hidden);
+        button.textContent = cv.hidden ? '天时 ▾' : '天时 ▴';
+        if (cv.hidden || !geo) {
+            tlDollar('tlForecast').hidden = true;
+            return;
+        }
+        const [ctx, width] = fitCanvas(cv, 18);
+        const p = geo.pulse, tide = !!tlApp.data.magic;
+        if (!p?.dT?.length) return;
+        const h = tide ? 14 : 18;
+        let right = 0;
+        for (let i = 0; i < p.dT.length; i++) {
+            const next = i === p.dT.length - 1 ? width : Math.round(tOf(Math.min(p.endYear, (i + 1) * 10)) * width);
+            const v = Math.min(1, Math.abs(p.dT[i]) / 2.1);
+            const rgb = p.dT[i] < 0 ? [48, 109, 145] : [193, 92, 39];
+            ctx.fillStyle = 'rgb(' + rgb.map((c: number, k: number) => Math.round([227, 211, 174][k] * (1 - v) + c * v)).join(',') + ')';
+            ctx.fillRect(right, 0, next - right, h);
+            if (tide) {
+                ctx.fillStyle = 'rgb(' + Math.round(67 + 119 * p.magicTrend[i]) + ',83,' + Math.round(83 + 148 * p.magicTrend[i]) + ')';
+                ctx.fillRect(right, h, next - right, 4);
+            }
+            if (p.volcanicShock[i] > 0) {
+                ctx.fillStyle = '#252430';
+                ctx.fillRect(right, 0, Math.max(2, next - right), h);
+            }
+            right = next;
+        }
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold 10px sans-serif';
+        let last = -32;
+        for (let i = 0; i < H.eraAt.length; i++) {
+            if (i && H.eraAt[i] === H.eraAt[i - 1]) continue;
+            const x = Math.round(tOf(i * H.eraStep) * width);
+            if (x < last + 18 || x + 14 > width) continue;
+            ctx.fillStyle = '#262b30';
+            ctx.fillRect(x, 0, 14, h);
+            ctx.fillStyle = '#fff2ce';
+            ctx.fillText(String(H.eraAt[i]), x + 7, h / 2 + .5);
+            last = x;
+        }
+    }
+    let bandEra = -1;
+    function eraCaptionTl(ctx: CanvasRenderingContext2D, stage: number, width: number): string {
+        const name: string = H.eraNames[stage] || '';
+        if (ctx.measureText(name).width <= width) return name;
+        const short = name.replace(/时代$/, '');
+        return ctx.measureText(short).width <= width ? short : '';
+    }
     function drawBand() {
         if (!H)
             return;
+        drawClimateTl();
         const BH = 46, [x, w] = fitCanvas(tlDollar('tlBand'), BH);
         drawTicks(w);
         x.clearRect(0, 0, w, BH);
-        if (deep()) return G.DeepMap.band(x, w, BH);
         const css = getComputedStyle(document.documentElement), tok = (k: any, d: any) => css.getPropertyValue(k).trim() || d;
         const cType = tok('--type', '#fffaee'), cSec = tok('--secondary', '#c9c5b9'), cMuted = tok('--muted', '#8a877e'), cRule = tok('--rule', '#4a4a46'), cRaised = tok('--raised', '#2a2a2a');
         const sans = tok('--font', 'sans-serif'), mono = tok('--mono', 'monospace');
-        const segs = [];
+        const segs: { e: number; y0: number; y1: number }[] = [];
         const n = H.eraAt.length;
-        for (let k: any = 0; k < n; k++) {
-            const e = Math.max(2, H.eraAt[k]), y0 = k * H.eraStep, y1 = Math.min(H.E, (k + 1) * H.eraStep);
-            const last: any = segs[segs.length - 1];
+        for (let k = 0; k < n; k++) {
+            const e = H.eraAt[k], y0 = k * H.eraStep, y1 = Math.min(H.E, (k + 1) * H.eraStep);
+            const last = segs[segs.length - 1];
             if (last && last.e === e)
                 last.y1 = y1;
             else
@@ -398,29 +551,28 @@
         x.fillRect(0, BAND_Y + BAND_H / 2 - .5, w, 1);
         x.textBaseline = 'alphabetic';
         x.textAlign = 'left';
-        let labelRight: any = -Infinity;
+        let labelRight = -Infinity;
         for (const sg of segs) {
-            const a = Math.round(tOf(sg.y0) * w), b = Math.round(tOf(sg.y1) * w), live = year >= sg.y0 && (year < sg.y1 || sg.y1 >= H.E);
-            x.fillStyle = sg.e <= 2 ? cRaised : `rgb(${STAGE_COL[sg.e]})`;
+            const a = Math.min(w - 2, Math.round(tOf(sg.y0) * w)), b = Math.round(tOf(sg.y1) * w), live = sg.e === cur;
+            x.fillStyle = sg.e === 0 ? cRaised : `rgb(${STAGE_COL[sg.e]})`;
             x.fillRect(a + (a > 0 ? 1 : 0), BAND_Y, Math.max(1, b - a - (a > 0 ? 1 : 0)), BAND_H);
             // 时代起点的竖向标记
             x.fillStyle = cRule;
             if (a > 0)
                 x.fillRect(a, 1, 1, BAND_Y + BAND_H - 1);
-            const t = sg.e <= 2 ? '史前' : H.eraNames[sg.e];
             x.font = (live ? '700 ' : '500 ') + '11px ' + sans;
-            const tw = x.measureText(t).width, lx = a + (a > 0 ? 5 : 0);
-            if (lx >= labelRight + 6 && lx + tw <= b - 3) {
+            const lx = a + (a > 0 ? 5 : 0), t = eraCaptionTl(x, sg.e, b - lx - 3);
+            if (t && lx >= labelRight + 6) {
                 x.fillStyle = live ? cType : cSec;
                 x.fillText(t, lx, 11);
-                labelRight = lx + tw;
+                labelRight = lx + x.measureText(t).width;
             }
         }
         // 年份：起点、城邦时代起点、每 500 年、终点；按文字实宽排布，终点优先
         x.font = '400 10px ' + mono;
         x.textBaseline = 'top';
-        const marks = [0, Math.round(Y0)];
-        for (let yy: any = Math.ceil(Y0 / 500) * 500; yy < H.E; yy += 500)
+        const marks = deep()?[1]:[0, Math.round(Y0)];
+        for (let yy = deep()?500:Math.ceil(Y0 / 500) * 500; yy < H.E; yy += 500)
             marks.push(yy);
         const box = (yy: any) => { const px = tOf(yy) * w, tw = x.measureText(String(yy)).width; const left = yy === 0 ? px : Math.min(w - tw, Math.max(0, px - tw / 2)); return { yy, px, left, right: left + tw }; };
         const placed = [];
@@ -448,15 +600,26 @@
     }
     // ---------- 世系河流图 ----------
     const RIV: any = { data: null, cache: null, geo: null, forH: null };
-    function toggleRiver(force?: any) { const el = tlDollar('tlRiver'); el.hidden = force === undefined ? !el.hidden : !force; tlDollar('tlRiverBtn').classList.toggle('on', !el.hidden); if (!el.hidden) {
-        G.PowerRank?.hide();
-        if (!RIV.data || RIV.forH !== H) {
-            RIV.data = buildRiver();
-            RIV.forH = H;
+    function toggleRiver(force?: any) {
+        const el = tlDollar('tlRiver');
+        const nextOpen = force === undefined ? el.hidden : !!force;
+        if (!H) {
+            el.hidden = true;
+            tlDollar('tlRiverBtn').classList.remove('on');
+            return;
         }
-        RIV.cache = null;
-        drawRiver();
-    } }
+        el.hidden = !nextOpen;
+        tlDollar('tlRiverBtn').classList.toggle('on', !el.hidden);
+        if (!el.hidden) {
+            G.PowerRank?.hide();
+            if (!RIV.data || RIV.forH !== H) {
+                RIV.data = buildRiver();
+                RIV.forH = H;
+            }
+            RIV.cache = null;
+            drawRiver();
+        }
+    }
     function buildRiver() {
         const P = H.polities, nP = P.length, O = H.own;
         let minB: any = H.E;
@@ -601,14 +764,14 @@
                 x.textBaseline = 'middle';
                 x.textAlign = 'center';
                 for (let k: any = 1; k <= n; k++)
-                    if (k === n || Math.max(2, H.eraAt[k]) !== Math.max(2, H.eraAt[k0])) {
-                        const e = Math.max(2, H.eraAt[k0]), a = riverX(k0 * H.eraStep, w), b = riverX(Math.min(H.E, k * H.eraStep), w);
-                        x.fillStyle = e <= 2 ? '#e8e2d0' : `rgb(${STAGE_COL[e]})`;
+                    if (k === n || H.eraAt[k] !== H.eraAt[k0]) {
+                        const e = H.eraAt[k0], a = riverX(k0 * H.eraStep, w), b = riverX(Math.min(H.E, k * H.eraStep), w);
+                        x.fillStyle = e === 0 ? '#e8e2d0' : `rgb(${STAGE_COL[e]})`;
                         x.globalAlpha = 0.5;
                         x.fillRect(a, 4, b - a, 13);
                         x.globalAlpha = 1;
-                        const t = e <= 2 ? '史前' : H.eraNames[e];
-                        if (b - a > x.measureText(t).width + 6) {
+                        const t = eraCaptionTl(x, e, b - a - 6);
+                        if (t) {
                             x.fillStyle = e <= 2 ? '#7a6e58' : '#fff';
                             x.fillText(t, (a + b) / 2, 10.5);
                         }
@@ -1039,7 +1202,7 @@
             if (Number.isFinite(demand) && Number.isFinite(available))
                 rows.push(['终局粮食估计', `需求 ${Math.round(demand).toLocaleString('zh-CN')} · 可用 ${Math.round(available).toLocaleString('zh-CN')} 人年粮（不计库存）`]);
             if (economy.foodProduction && economy.foodImport && economy.foodExport) {
-                const f = (v: any) => Math.round(v).toLocaleString('zh-CN');
+                const f = (v: number) => Math.round(v).toLocaleString('zh-CN');
                 rows.push(['粮食来源', `本地净产 ${f(economy.foodProduction[r])} + 输入 ${f(economy.foodImport[r])} − 输出 ${f(economy.foodExport[r])}${economy.militaryExtra?.[r] > 0 ? ` − 驻军加餐 ${f(economy.militaryExtra[r])}` : ''} 人年粮`]);
             }
             if (Number.isFinite(cost))
@@ -1047,7 +1210,7 @@
             if (economy.guards[r] > 0)
                 rows.push(['要塞供养', `驻军 ${economy.guards[r].toLocaleString('zh-CN')} 人${economy.militaryLaborLoss?.[r] > 0 ? ` · 净产已扣除驻守减产 ${Math.round(economy.militaryLaborLoss[r]).toLocaleString('zh-CN')} 人年粮` : ''} · 供养后余粮 ${Math.round(economy.foodAfterFort[r] - demand).toLocaleString('zh-CN')} 人年粮`]);
         }
-        rows.push(['推演条件', '适温、食物、时代承载之限、治理与民怨参与人口变化；战乱、破城、饥荒、瘟疫、民变直接减员；粮食不计库存；海运调粮仅限已开通、至少一端为远古港镇且两端仍存在的航线']);
+        rows.push(['推演条件', '适温、食物、时代承载之限、治理与民怨参与人口变化；战乱、破城、饥荒、瘟疫、民变直接减员；粮食不计库存；水运调粮需要两岸港镇和当年通航的河道或海路']);
         return rows;
     }
     // 环形图：构成比例一眼可见；中心写最大一项的占比
@@ -1119,7 +1282,7 @@
         const lossTxt = (() => { const L = shocksIn(new Set(regions), year - 50, year); return L.length ? `近五十年境内${shockText(L.slice(0, 4))}。` : ''; })();
         const state=H.polities[focusP].community?.findLast((a: any)=>a.year<=year);
         const count=(n: any)=>n.toLocaleString('zh-CN'), tally=(title: any,body: any)=>'<div><dt>'+title+'</dt><dd>'+body+'</dd></div>';
-        let community: any='';
+        let community='';
         if(state && (tlApp.data.magic || H.human.species.length>1)) {
             community='<div class="tp-block"><h5>族群与施政<small>第 '+state.year+' 年</small></h5><dl class="tp-kv">'+
                 tally('族群政策',escTl(state.policy))+(state.policyReason?tally('施政缘由',escTl(state.policyReason)):'')+
@@ -1150,7 +1313,7 @@
     // 悬浮信息：该处在当年的情况，按条目分组（国家与宗藩、省份、法理、人口构成……）；
     // 显示哪几组由「悬浮信息」面板按历史图层决定，默认只显示与当前图层相关的几项
     const HUMAN_KEY: any = { 最早居民:'speciesMix', 族群政策:'speciesMix', 灾变记录:'pop', 人口记录: 'pop', 人口步进: 'pop', 种族: 'speciesMix', 文化构成: 'cultureMix', 信仰构成: 'religionMix', 词条日期: 'traits', 种族天赋: 'traits', 文化理念: 'traits', 宗教信条: 'traits', 文化交流: 'exchange', 迁徙记录: 'exchange', 迁徙条件: 'exchange', 终局粮食估计: 'food', 粮食来源: 'food', 供粮成本估计: 'food', 要塞供养: 'food', 推演条件: 'food' };
-    function tip(g: any) {
+    function tip(g: ArrayLike<number>) {
         if (!H)
             return null;
         const r = regionAtPoint(g[0], g[1]);
@@ -1160,9 +1323,40 @@
         const civ = cu !== null && cu >= 0 ? H.civs[cu] : cu !== null && cu <= -2 ? H.ancient[-2 - cu] : null;
         const names = civ ? civ.stageNames : STAGE_GENERIC;
         const civTitle = civ ? civ.name : s >= 1 ? '早期农人' : (H.weight[r] > 0 ? '采集游群' : '无人荒野');
-        const F: any = {}, put = (k: any, a: any, b: any) => { (F[k] || (F[k] = [])).push([a, b]); };
+        const F: any = {}, put = (k: string, a: string, b: unknown) => { (F[k] || (F[k] = [])).push([a, b]); };
         const p = ownerAt(r, y);
-        let stateName: any = '';
+        if (layer === 'disaster') {
+            const hit = impacts.get(r);
+            put('disaster', disasterSpan ? '近 ' + disasterSpan + ' 年' : '历年至今', hit ? '受灾 ' + hit.count + ' 次' : '未见灾情记录');
+            if (hit) {
+                put('disaster', '最近灾害', dateLabel(hit.event.time) + ' · ' + disasterName(hit.event));
+                if (hit.peak) put('disaster', '当地峰值', Math.round(hit.peak * 100) + '%');
+                const shield = hit.event.protection?.find(a => a.r === r);
+                if (shield) {
+                    const names = shield.protos.map(id => G.DataWorks.BY_ID[id].name).join('、');
+                    put('disaster', '最近一次工程防护', names + ' · 直接灾损减轻 ' + Math.round(shield.reduction * 100) + '%');
+                }
+            }
+            if (tlApp.data.geo?.geoV >= 2) put('disaster', '天时', weatherTextTl(y));
+        }
+        let stateName = '';
+        let tradeTitle = '';
+        if (layer === 'trade') {
+            tradeTitle = '跨国贸易';
+            if (tradeFrameTl && tradePanelTl) {
+                const id = tradeFrameTl.owners[r];
+                const country = tradeCountriesTl.get(id);
+                const details = TradeView.tip(tradePanelTl, country);
+                put('trade', '贸易记录', '第 ' + tradeFrameTl.year + ' 年');
+                if (country) {
+                    tradeTitle = unpre(details.title);
+                    for (const [label, value] of details.rows) put('trade', unpre(label), unpre(value));
+                } else {
+                    tradeTitle = id >= 0 ? unpre(polNameEntry(id, tradeFrameTl.year)[1]) : '无主地';
+                    put('trade', '跨国贸易', '本期无符合筛选的成交');
+                }
+            } else put('trade', '贸易记录', tradePanelTl ? '尚未到首期' : '暂无记录');
+        }
         if (p >= 0) {
             const c = capAt(p, y);
             if (isRebel(p, y)) {
@@ -1179,23 +1373,26 @@
                 stateName = polName(p, y, countAt(p, y));
                 put('polity', '国家', stateName);
             }
-            const membership = diplomacy.at(y).byCountry.get(p);
+            const stateId = isRebel(p, y) ? countryOf(p, y) : p;
+            const ore = H.polities[p].minerals?.findLast((a: MineralRecord) => a[0] <= y);
+            if (ore) for (const [label,value] of G.GeoAtlas.mineralRows(ore)) put('mineralTrade', label, value);
+            const membership = diplomacy.at(y).byCountry.get(stateId);
             if (membership) {
                 const { group, joined } = membership;
-                put('polity', '盟国', group.members.filter((i: any) => i !== p).map(countryName).join('、'));
+                put('polity', '盟国', group.members.filter((i: number) => i !== stateId).map(countryName).join('、'));
                 if (layer === 'alliance') {
                     put('polity', '入盟', dateLabel(joined));
                     put('polity', '盟约', group.against >= 0 ? '共抗' + countryName(group.against) : '相互驰援');
                 }
             } else if (layer === 'alliance') put('polity', '盟约', '本月未结盟');
             {
-                const L = liegeAt(p, y);
+                const L = liegeAt(stateId, y);
                 if (L >= 0)
                     put('polity', '宗主', polName(L, y, Math.max(1, countAt(L, y))) + ' · 附庸');
                 else {
-                    let nv: any = 0;
-                    for (let q: any = 0; q < H.polities.length; q++)
-                        if (polN[q] > 0 && q !== p && liegeAt(q, y) === p)
+                    let nv = 0;
+                    for (let q = 0; q < H.polities.length; q++)
+                        if (q !== stateId && liegeAt(q, y) === stateId && countAt(q, y) > 0)
                             nv++;
                     if (nv)
                         put('polity', '附庸', nv + ' 国');
@@ -1343,7 +1540,7 @@
             put('today', '如今', k >= 0 && tlApp.data.countries[k] ? tlApp.data.countries[k].name + (H.prov[r] >= 0 && tlApp.data.provinces[H.prov[r]] ? ' · ' + tlApp.data.provinces[H.prov[r]].name : '') : '边疆部族地带');
         }
         // 标题随图层：国家类图层先说是哪国，法理图说是哪个头衔，其余说是哪个文明
-        const title = layer === 'dejure' && djTitle ? djTitle : FOCUS_LAYERS.has(layer) && stateName ? stateName : civTitle;
+        const title = tradeTitle || (layer === 'dejure' && djTitle ? djTitle : FOCUS_LAYERS.has(layer) && stateName ? stateName : civTitle);
         return { title, sub: `${dateLabel(y)} · ${eraName(y)}`, F, layer };
     }
     // 前缀开关改变后：重画国名、图例、单国卡片、近事
@@ -1380,19 +1577,20 @@
         const el = tlDollar('tlPLife');
         if (!el)
             return;
-        if (!span || !H) {
+        if (!span || (!H)) {
             el.hidden = true;
             el.innerHTML = '';
             return;
         }
-        const a = tOf(span.from), b = tOf(Math.max(span.from, span.to)), w = Math.max(0.004, b - a);
+        const scale=tOf;
+        const a = scale(span.from), b = scale(Math.max(span.from, span.to)), w = Math.max(0.004, b - a);
         el.style.left = (a * 100) + '%';
         el.style.width = (w * 100) + '%';
         el.hidden = false;
-        el.innerHTML = `<b>${escTl(span.name)}</b>` + (span.marks || []).map((t: any) => `<i style="left:${Math.max(0, Math.min(100, (tOf(t) - a) / w * 100))}%"></i>`).join('');
+        el.innerHTML = `<b>${escTl(span.name)}</b>` + (span.marks || []).map((t: number) => `<i style="left:${Math.max(0, Math.min(100, (scale(t) - a) / w * 100))}%"></i>`).join('');
     }
-    G.Timeline = { bindGradient, bindGradientFallback, syncAtlas, redraw: () => { if (tlOn && H) {
+    G.Timeline = { drawAllianceLinks,openProv,get selectedCity(){return cardCity},inspectCity,inspectRegion,get showCities(){return showCities},get alliances(){return diplomacy.at(year).byCountry},get focus(){return focusP},bindGradient, bindGradientFallback, syncAtlas, redraw: () => { if (tlOn && H) {
             drawBand();
             drawRows();
-        } }, openReligion: (f: any) => openRel(f), closeReligion: () => { closeRel(); renderLegendTl(); tlApp.map.draw(); }, get playing() { return playing; }, cancelLoading, personBand, prefixChanged, fortAt, clearDetails, pause: () => setPlaying(false), setFocus: (p: any) => setFocus(p), clearFocus: () => clearFocus(), flyTo: (r: any) => tlApp.map.flyTo(H.cx[r], H.cy[r], 3), dots: () => dots, click, tip, init, open: openTl, close: closeTl, toggle, reset, progress: progressTl, get on() { return tlOn; }, get layer() { return layer; }, get data() { return H; }, get pulses() { return pulses.length; }, setYear: (y: any) => setYear(y), get year() { return year; }, get month() { return monthIndex(year) % 12 + 1; }, setLayer: (l: any) => { const b: any = document.querySelector(`#tlLayer [data-l=${l}]`); if (b)
+        } }, openReligion: (f: any) => openRel(f), closeReligion: () => { closeRel(); renderLegendTl(); tlApp.map.draw(); }, get playing() { return playing; }, cancelLoading, personBand, prefixChanged, fortAt, clearDetails, pause: () => setPlaying(false), setFocus: (p: any) => setFocus(p), clearFocus: () => clearFocus(), flyTo: (r: any) => tlApp.map.flyTo(H.cx[r], H.cy[r], 3), dots: () => dots, click, tip, init, open: openTl, close: closeTl, toggle, reset, progress: progressTl, get on() { return tlOn; }, get layer() { return layer; }, get data() { return H; }, get pulses() { return pulses.length; }, setYear: (y: number) => setYear(y), get year() { return year; }, get month() { return monthIndex(year) % 12 + 1; }, setLayer: (l: any) => { const b: any = document.querySelector(`#tlLayer [data-l=${l}]`); if (b)
             b.click(); }, toggleDrawer };

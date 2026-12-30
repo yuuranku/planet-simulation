@@ -10,9 +10,9 @@
     return best;
   }
   function connectedNodes(g: any, start: number): Set<number> {
-    const nodes: Set<number> = /* @__PURE__ */ new Set([start]), stack: any[] = [start];
+    const nodes: Set<number> = /* @__PURE__ */ new Set([start]), stack: number[] = [start];
     while (stack.length) {
-      const node2 = stack.pop();
+      const node2 = stack.pop()!;
       for (const e of g.adj[node2]) {
         if (!g.alive[e]) continue;
         const next = g.other(e, node2);
@@ -24,9 +24,15 @@
     }
     return nodes;
   }
-  function roadConnection(c: any, connected: Set<number>, x: number, y: number, radius: number, width: number): any {
+  interface RoadConnection {
+    x: number;
+    y: number;
+    d: number;
+    gate: true | LandingGate;
+  }
+  function roadConnection(c: any, connected: Set<number>, x: number, y: number, radius: number, width: number): RoadConnection | null {
     const g = c.g;
-    let best: any = null;
+    let best: RoadConnection | null = null;
     for (const e of g.edgesNear(x - radius, y - radius, x + radius, y + radius)) {
       const a = g.ea[e], b = g.eb[e];
       if (g.ebridge[e] || !connected.has(a) && !connected.has(b)) continue;
@@ -39,7 +45,7 @@
     }
     return best;
   }
-  function attach(c: any, source: any, x: number, y: number, w: number): number {
+  function attach(c: any, source: RoadConnection, x: number, y: number, w: number): number {
     const g = c.g;
     let node2 = g.locate(source.x, source.y, 0.03);
     if (typeof source.gate === "object") {
@@ -68,8 +74,10 @@
       // 城墙与海岸间有多个货位时共用一条短驳街，避免每座栈桥各穿一道城墙。
       const anchors = cargo.filter((i: number) => i > first && i < end);
       if (square || anchors.length > 1) {
-        let i = first;
+        let i = first, parallel = false;
         while (i < end) {
+          const clippedStart = parallel;
+          parallel = false;
           const strip3 = [land(i, offset)];
           for (; i < end; i++) {
             const a = strip3[strip3.length - 1], b = land(i + 1, offset);
@@ -77,27 +85,38 @@
             if (!square) {
               const pad = width/2 + c.wallW/2 + .6;
               if (c.fort && c.fort.wall !== "open" && (c.fort.dWall(...a, pad+2) < pad || c.fort.dWall(...b, pad+2) < pad)) break;
-              const dx=b[0]-a[0], dy=b[1]-a[1];
-              const parallel = g.edgesNear(a[0]-16, a[1]-16, a[0]+16, a[1]+16).some((e: number) => {
-                const u=g.ea[e], v=g.eb[e], x=g.x[u], y=g.y[u], xx=g.x[v], yy=g.y[v];
-                return Math.abs(dx*(xx-x)+dy*(yy-y)) > .86*Math.hypot(dx,dy)*Math.hypot(xx-x,yy-y)
-                  && distSegSeg(...a,...b,x,y,xx,yy) < (g.ew[e]+width)/2+6;
-              });
-              if (parallel) break;
             }
+            // 方城也共用既有滨水街，避免在岸路旁挤入平行的第二条驳街。
+            const dx=b[0]-a[0], dy=b[1]-a[1];
+            parallel = g.edgesNear(a[0]-16, a[1]-16, a[0]+16, a[1]+16).some((e: number) => {
+              const u=g.ea[e], v=g.eb[e], x=g.x[u], y=g.y[u], xx=g.x[v], yy=g.y[v];
+              return Math.abs(dx*(xx-x)+dy*(yy-y)) > .86*Math.hypot(dx,dy)*Math.hypot(xx-x,yy-y)
+                && distSegSeg(...a,...b,x,y,xx,yy) < (g.ew[e]+width)/2+6;
+            });
+            if (parallel) break;
             strip3.push(b);
           }
           i++;
           if (strip3.length < (square ? 2 : 8)) continue;
-          let tie: any = null, centre = 0;
+          let tie: RoadConnection | null = null, centre = 0;
           for (let k = 0; k < strip3.length; k++) {
-            const at2 = strip3[k], link = roadConnection(c, connected, at2[0], at2[1], tie?.d ?? (square ? 360 : feeder), width);
+            const at2 = strip3[k], link: RoadConnection | null = roadConnection(c, connected, at2[0], at2[1], tie?.d ?? (square ? 360 : feeder), width);
             if (link && (!tie || link.d < tie.d)) {
               tie = link;
               centre = k;
             }
           }
           if (!tie) continue;
+          // 驳街在弯岸让开平行街后，另一端仍可向前接回街网。铺路前查找，避免吸附到自身。
+          const join = (k: number, next: number, clipped: boolean): RoadConnection | null => {
+            if (!square || !clipped || k === centre) return null;
+            const [x, y] = strip3[k], [u, v] = strip3[next];
+            const link = roadConnection(c, connected, x, y, 3 * width, width);
+            if (!link || link.gate !== true || Math.hypot(link.x - tie.x, link.y - tie.y) < 3 * width) return null;
+            return (x-u)*(link.x-x) + (y-v)*(link.y-y) > .65 * Math.hypot(x-u,y-v) * link.d ? link : null;
+          };
+          const last = strip3.length - 1;
+          const startLink = join(0, 1, clippedStart), endLink = join(last, last-1, parallel);
           const root = attach(c, tie, strip3[centre][0], strip3[centre][1], width);
           for (const step of [-1, 1]) {
             let node2 = root;
@@ -105,6 +124,8 @@
               node2 = g.addSegment(node2, strip3[k][0], strip3[k][1], width, 1, false, 0.15);
               g.nodeKeep[node2] = 3;
             }
+            const link = step < 0 ? startLink : endLink;
+            if (link && g.degree(node2) === 1) g.addSegment(node2, link.x, link.y, width, 1, false, 0.03);
           }
           quays.push({ pts: strip3.flat(), w: width });
           connected = connectedNodes(g, c.marketNode);

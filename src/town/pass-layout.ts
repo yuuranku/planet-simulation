@@ -50,7 +50,8 @@
           if (d > reach || site.snowAt(x, y) || !dry2(site, x, y, 10) || site.slopeAt(x, y) > p.maxSlope) continue;
           const z = site.groundAt(x, y);
           const along = [site.groundAt(x + ux2 * 130, y + uy2 * 130), site.groundAt(x - ux2 * 130, y - uy2 * 130)];
-          const shoulder = Math.min(site.groundAt(x - uy2 * 105, y + ux2 * 105), site.groundAt(x + uy2 * 105, y - ux2 * 105)) - z;
+          const reachSide = input.city.fort?.siteType === "mountain-pass" ? 195 : 105;
+          const shoulder = Math.min(site.groundAt(x - uy2 * reachSide, y + ux2 * reachSide), site.groundAt(x + uy2 * reachSide, y - ux2 * reachSide)) - z;
           const score = Math.min(60, z - Math.max(...along)) * 0.42 + Math.min(55, shoulder) * 0.34 - d * 0.045 - site.slopeAt(x, y) * 46 - roadRank * 7;
           candidates.push({ x, y, ux: ux2, uy: uy2, points, score });
         }
@@ -121,7 +122,7 @@
     };
     const left = Math.min(...[-46, 0, 46].map((u) => shoulder(u, -1)));
     const right = Math.min(...[-46, 0, 46].map((u) => shoulder(u, 1)));
-    const type = p.routeGate ? "strait" : Math.max(left, right) >= 48 && Math.min(left, right) < Math.max(left, right) * 0.49 ? "flank" : Math.min(left, right) >= 67 ? "stepped" : "strait";
+    const type = p.routeGate || site.input?.city.fort?.siteType === "mountain-pass" ? "strait" : Math.max(left, right) >= 48 && Math.min(left, right) < Math.max(left, right) * 0.49 ? "flank" : Math.min(left, right) >= 67 ? "stepped" : "strait";
     const halfLength = Math.max(35, targetRadius * (type === "flank" ? 0.48 : 0.55));
     const sample = [-halfLength, -halfLength / 2, 0, halfLength / 2, halfLength];
     const heights = sample.map((u) => site.groundAt(...W2(u, routeV(u))));
@@ -144,7 +145,8 @@
     };
     for (const factor of [1, 0.82, 0.64]) {
       const a = halfLength * factor, b = Math.sqrt(p.builtArea) * (p.routeGate ? .42 : .36) * factor;
-      let leftBank: any, rightBank: any, gates: any, street: any;
+      let leftBank: number[][], rightBank: number[][], street: number[][];
+      let gates: ReturnType<typeof gateFor>[], entrance: number[][] | undefined;
       if (type === "flank") {
         const side = right > left ? 1 : -1, front = routeV(0) + side * Math.max(22, p.wStreet * 2.3);
         const rear = front + side * Math.min(b, Math.max(left, right) * 0.77);
@@ -154,7 +156,18 @@
         const backBank = [W2(-a * 0.64, rear + roadShift(-a * 0.64)), W2(a * 0.23, rear + side * 6 + roadShift(a * 0.23)), W2(a, rear + roadShift(a))];
         [leftBank, rightBank] = side > 0 ? [frontBank, backBank] : [backBank, frontBank];
         gates = [gateFor(gateU, front, 0, -side)];
-        street = [W2(gateU, front), W2(gateU, (front + rear) * 0.5), W2(a * 0.32, rear + roadShift(a * 0.32) - side * (p.wStreet + wallWidth))];
+        const middle = (front + rear) * 0.5;
+        street = [W2(gateU, front), W2(gateU, middle), W2(a * 0.32, rear + roadShift(a * 0.32) - side * (p.wStreet + wallWidth))];
+        // 浅窄的侧堡放不下双排营舍和环道。门内横街接纵向营巷，给左右两翼各留一排房。
+        if (Math.abs(rear - front) < wallWidth + 2 * (p.wStreet + 12)) {
+          const along = (u: number): number[] => W2(u, middle + roadShift(u));
+          const aisle = [along(-a * 0.62), street[1], along(a * 0.65)];
+          if (walkable(site, street[0], street[1], lane, p.maxSlope * 1.5) &&
+              aisle.slice(1).every((to, i) => walkable(site, aisle[i], to, lane, p.maxSlope * 1.5))) {
+            entrance = street.slice(0, 2);
+            street = aisle;
+          }
+        }
       } else {
         const sections = [-a, -a * 0.42, a * 0.32, a];
         const [leftWeights, rightWeights] = BANK_WEIGHTS[form];
@@ -168,11 +181,11 @@
       }
       const poly = [...leftBank, ...rightBank.slice().reverse()].flat();
       if (area(poly) < 0) {
-        const pairs: any[] = [];
+        const pairs: number[] = [];
         for (let j = poly.length - 2; j >= 0; j -= 2) pairs.push(poly[j], poly[j + 1]);
         poly.splice(0, poly.length, ...pairs);
       }
-      if (gates.some((gate: any) => !gate) || !isSimple(poly) || area(poly) < 800 || !site.polyDry(poly, wallMargin, 5) || !street.every((pt: any, i: number) => !i || walkable(site, street[i - 1], pt, lane, p.maxSlope * 1.5))) continue;
+      if (gates.some(gate => !gate) || !isSimple(poly) || area(poly) < 800 || !site.polyDry(poly, wallMargin, 5) || !street.every((pt, i) => !i || walkable(site, street[i - 1], pt, lane, p.maxSlope * 1.5))) continue;
       const drive = insetEdges(poly, Array(poly.length / 2).fill(wallWidth / 2 + p.wStreet / 2 + 5));
       if (!drive || Math.abs(area(drive.inner)) < 300) continue;
       return {
@@ -182,8 +195,9 @@
         poly,
         gates,
         street,
+        entrance,
         drive: drive.inner,
-        compact: type !== "flank" && (p.capacity < 1250 || Math.min(left, right, b) < 41),
+        compact: !!entrance || type !== "flank" && (p.capacity < 1250 || Math.min(left, right, b) < 41),
         wings: type === "flank" || p.routeGate ? [] : [[leftBank[type === "stepped" ? 1 : 2], -uy, ux, -1], [rightBank[2], -uy, ux, 1]],
         frame: { cx: x, cy: y, ux, uy, a, b }
       };
@@ -206,6 +220,7 @@
     };
     // 两道门之间太窄时只留过境街，街边直接分院，避免环路占完谷底。
     if (!plan2.compact) append([...road, road[0], road[1]], width, 1);
+    if (plan2.entrance) append(plan2.entrance.flat(), p.wArterial, 0);
     append(plan2.street.flat(), p.wArterial, 0);
     if (plan2.compact) return;
     const { cx, cy, ux, uy, a } = plan2.frame;
@@ -238,6 +253,21 @@
       }
       if (best) append([...start, best.x, best.y], width, 1);
     }
+  }
+  function fitPassLanes(fort: { poly: number[]; wallW: number; gates: { x: number; y: number }[]; inside(x: number, y: number): boolean },
+      g: InstanceType<typeof RoadGraph>, p: { wStreet: number; wArterial: number; wLane: number }): boolean {
+    // 以关墙面积与周长估算谷底宽度。营巷只延伸到门下，不改关外引道。
+    const width = 2 * Math.abs(area(fort.poly)) / perimeter(fort.poly);
+    if (width >= fort.wallW + p.wArterial + 2 * (p.wStreet + 11)) return false;
+    const inside = (n: number): boolean => fort.inside(g.x[n], g.y[n]) ||
+      fort.gates.some(gate => Math.hypot(gate.x - g.x[n], gate.y - g.y[n]) < 0.05);
+    for (let e = 0; e < g.ea.length; e++) {
+      if (!g.alive[e] || g.ebridge[e]) continue;
+      const a = g.ea[e], b = g.eb[e];
+      if (!inside(a) || !inside(b) || !fort.inside((g.x[a] + g.x[b]) / 2, (g.y[a] + g.y[b]) / 2)) continue;
+      g.ew[e] = Math.min(g.ew[e], g.ecls[e] === 0 ? p.wStreet : Math.max(3, p.wLane));
+    }
+    return true;
   }
   function passFrontage(block: any, minArea: number, maxArea: number, site: any): any {
     const p = block.poly;

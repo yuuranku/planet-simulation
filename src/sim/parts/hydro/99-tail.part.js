@@ -7,7 +7,8 @@
             rivers: { pts: Float32Array.from(outHyd), cells: Int32Array.from(outCells), offs: Int32Array.from(offs), tiers, stems,
                 outlets: Int32Array.from(meta, m => m.cell ?? -1), ends: Uint8Array.from(meta, m => ({ ocean: 1, lake: 2, conf: 3 })[m.kind] || 0),
                 fixedMouths: edits ? Uint8Array.from(meta, m => +!!m.fixedMouth) : null }, riverWraps,
-            mouths, order: null, referenceDischarge: surveyed ? qs : null
+            mouths, order: null, annualOnly, riverMeltShare,
+            referenceDischarge: surveyed ? qs : null, referenceSnow: surveyed ? qSnowHyd : null
         };
     }
     // Metres on the ground; the symbol stays legible at atlas scale.

@@ -22,7 +22,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -104,7 +104,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Check terrain analysis
         run: cargo check --manifest-path src/terrain-analysis/Cargo.toml --target wasm32-unknown-unknown
@@ -118,7 +118,8 @@ jobs:
   test-baseline:
     name: Node test baseline
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 全量回归包含四档世界生成与快照压缩，低内存环境会串行执行。
+    timeout-minutes: 40
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -126,7 +127,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -175,7 +176,8 @@ jobs:
   windows-build:
     name: Windows build and tests
     runs-on: windows-latest
-    timeout-minutes: 25
+    # 较慢的 Windows runner 在 40 分钟时仍在执行城镇生成回归。
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

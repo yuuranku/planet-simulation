@@ -1,7 +1,7 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
-importScripts('../core/coast-field.js?build=1711perf1', '../core/creation.js?build=1711perf1');
-const wasmUrl = new URL('terrain-analysis.wasm?build=1711perf1', self.location.href);
+importScripts('../core/coast-field.js?build=180010', '../core/creation.js?build=180010');
+const wasmUrl = new URL('terrain-analysis.wasm?build=180010', self.location.href);
 let nativeReady: Promise<void> | undefined;
 interface CoastWorkerGlobals {
     Creation: {
@@ -20,20 +20,30 @@ function isCoastWorkerGlobals(s: unknown): s is CoastWorkerGlobals {
 }
 self.onmessage = async (event: MessageEvent) => {
     const { data } = event;
-    if (!isCoastWorkerGlobals(self))
+    const job = data && typeof data === 'object' ? (data as { job?: number }).job : undefined;
+    if (!isCoastWorkerGlobals(self)) {
+        const poster = Reflect.get(self, 'postMessage');
+        if (typeof poster === 'function') poster.call(self, { job, error: '海岸计算环境未初始化' });
         return;
+    }
     const g: CoastWorkerGlobals = self;
     try {
         const mask = g.Creation.flipMask(data.doc, data.base);
         if (mask) {
-            // 只加载一次 WASM（与主 Worker 的 nativeReady ??= 同模式）；非 application/wasm MIME 时回退 arrayBuffer，失败降级 JS 兜底。
+            // 只加载一次 WASM（与主 Worker 的 nativeReady ??= 同模式）；带超时保护，失败降级 JS 兜底。
             nativeReady ??= (async () => {
-                const res = await fetch(wasmUrl);
-                if (!res.ok) throw new Error('WASM HTTP ' + res.status);
-                if (typeof WebAssembly.instantiateStreaming === 'function') {
-                    try { return await WebAssembly.instantiateStreaming(res.clone()); } catch (_) { }
+                const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+                const timer = ctl ? setTimeout(() => ctl.abort(), 15000) : null;
+                try {
+                    const res = await fetch(wasmUrl, ctl ? { signal: ctl.signal } : undefined);
+                    if (!res.ok) throw new Error('WASM HTTP ' + res.status);
+                    if (typeof WebAssembly.instantiateStreaming === 'function') {
+                        try { return await WebAssembly.instantiateStreaming(res.clone()); } catch (_) { }
+                    }
+                    return await WebAssembly.instantiate(await res.arrayBuffer());
+                } finally {
+                    if (timer !== null) clearTimeout(timer);
                 }
-                return await WebAssembly.instantiate(await res.arrayBuffer());
             })()
                 .then(({ instance }: WebAssembly.WebAssemblyInstantiatedSource) => g.AtlasCoastField.bind(instance))
                 .catch(() => g.AtlasCoastField.bindFallback());
@@ -41,12 +51,12 @@ self.onmessage = async (event: MessageEvent) => {
         }
         const field = mask ? g.Creation.coastField(g.Creation.coastSource(data.doc, data.base)) : null;
         const transfer: Transferable[] = mask && field ? [mask.buffer, field.sdf.buffer, field.hard.buffer] : [];
-        g.postMessage({ mask, field }, transfer);
+        g.postMessage({ job, mask, field }, transfer);
     }
     catch (e: unknown) {
         const msg = e && typeof e === 'object' && 'message' in e && (e as { message?: unknown }).message
             ? (e as { message?: unknown }).message
             : String(e);
-        g.postMessage({ error: msg });
+        g.postMessage({ job, error: msg });
     }
 };

@@ -612,12 +612,15 @@ interface Window {
         location: channels.length ? channels[0].points[M.floor(channels[0].points.length / 2)] : { ...center }
       };
       if (riverMode === "through" && channels.length) {
-        const line = channels[0].points, a = line[0], b = line.at(-1), dx = (b.column - a.column) * metric.column, dy = (b.row - a.row) * metric.row, len = M.hypot(dx, dy), across = { x: -dy / len, y: dx / len };
-        const points = [-1, 1].map((sign) => ({
-          column: center.column + across.x * cityRadius * 1.4 * sign / metric.column,
-          row: center.row + across.y * cityRadius * 1.4 * sign / metric.row
-        }));
-        recipe = { ...recipe, transport: { ...recipe.transport, corridors: [...recipe.transport.corridors, { id: "urban-river-spine", kind: "road", points }] } };
+        const line = channels[0].points, a = line[0], b = line.at(-1), dx = (b.column - a.column) * metric.column, dy = (b.row - a.row) * metric.row, len = M.hypot(dx, dy);
+        if (len > 1e-8) {
+          const across = { x: -dy / len, y: dx / len };
+          const points = [-1, 1].map((sign) => ({
+            column: center.column + across.x * cityRadius * 1.4 * sign / metric.column,
+            row: center.row + across.y * cityRadius * 1.4 * sign / metric.row
+          }));
+          recipe = { ...recipe, transport: { ...recipe.transport, corridors: [...recipe.transport.corridors, { id: "urban-river-spine", kind: "road", points }] } };
+        }
       }
       const bridges = crossings(recipe, surface, context, channels);
       let streetPlan = window.WorldAtlasCities.streetNetwork({
@@ -625,7 +628,16 @@ interface Window {
         localSite: { schema: "city-local-site-v1", form, riverMode, surface, channels, bridges, settlementCapacity }
       });
       if (settlementCapacity) {
-        const cross = (a: any, b: any) => (a.column - center.column) * metric.column * (b.row - center.row) * metric.row - (b.column - center.column) * metric.column * (a.row - center.row) * metric.row, area = (plan: any) => plan.wallSpans.length ? M.abs(plan.wallSpans.reduce((sum: any, [a, b]: any) => sum + cross(a, b), 0)) / 2 : plan.districts.reduce((sum: any, polygon: any) => sum + M.abs(polygon.reduce((value: any, p: any, i: any) => value + cross(p, polygon[(i + 1) % polygon.length]), 0)) / 2, 0);
+        type PlanPoint = { column: number; row: number };
+        const cross = (a: PlanPoint, b: PlanPoint): number =>
+          (a.column - center.column) * metric.column * (b.row - center.row) * metric.row -
+          (b.column - center.column) * metric.column * (a.row - center.row) * metric.row;
+        const area = (plan: { wallSpans: [PlanPoint, PlanPoint][]; districts: PlanPoint[][] }): number =>
+          plan.wallSpans.length
+            ? M.abs(plan.wallSpans.reduce((sum, [a, b]) => sum + cross(a, b), 0)) / 2
+            : plan.districts.reduce((sum, polygon) => sum + M.abs(polygon.reduce(
+              (value, p, i) => value + cross(p, polygon[(i + 1) % polygon.length]), 0
+            )) / 2, 0);
         for (let attempt = 0; attempt < 2; attempt++) {
           const usable = area(streetPlan);
           if (usable >= settlementCapacity.requiredAreaKm2 - 1e-9 || cityRadius >= settlementCapacity.maximumRadiusKm) break;
@@ -1323,14 +1335,16 @@ interface Window {
       }
       const sources = surface.waterDomain.waterBodies.flatMap((body: any) => (body.geometry.type === "Polygon" ? [body.geometry.coordinates] : body.geometry.coordinates).map((polygon: any) => polygon.map((ring: any) => ring.map(coordinate)))), channelWater = unionPolygons(paths);
       if (channelWater.length) sources.push(channelWater);
-      const water = sources.length ? import_polygon_clipping.default.union(...sources) : [], profiles = /* @__PURE__ */ new Map(), decks = bridges.filter((bridge: any) => bridge.kind === "road").map((bridge: any) => {
-        const [a, z] = bridge.points.map(local), length2 = M.hypot(z.column - a.column, z.row - a.row), half = bridge.widthMetres / 2e3, nx = -(z.row - a.row) / length2 * half, ny = (z.column - a.column) / length2 * half;
-        return { width: bridge.widthMetres, polygon: [[
+      const water = sources.length ? import_polygon_clipping.default.union(...sources) : [], profiles = /* @__PURE__ */ new Map(), decks = bridges.filter((bridge: any) => bridge.kind === "road").flatMap((bridge: any) => {
+        const [a, z] = bridge.points.map(local), length2 = M.hypot(z.column - a.column, z.row - a.row);
+        if (!(length2 > 1e-8)) return [];
+        const half = bridge.widthMetres / 2e3, nx = -(z.row - a.row) / length2 * half, ny = (z.column - a.column) / length2 * half;
+        return [{ width: bridge.widthMetres, polygon: [[
           [a.column + nx, a.row + ny],
           [a.column - nx, a.row - ny],
           [z.column - nx, z.row - ny],
           [z.column + nx, z.row + ny]
-        ]] };
+        ]] }];
       }), pointDistance = (p: any, a: any, z: any) => {
         const dx = z.column - a.column, dy = z.row - a.row, squared = dx * dx + dy * dy, t = squared ? clamp(((p.column - a.column) * dx + (p.row - a.row) * dy) / squared, 0, 1) : 0;
         return M.hypot(p.column - a.column - t * dx, p.row - a.row - t * dy);
@@ -1788,7 +1802,7 @@ interface Window {
         const railBridges = bridges.filter((bridge: any) => bridge.kind === "rail"), bridgeAt = (p: any) => railBridges.find((bridge: any) => distanceToLine(p, bridge.points, metric).distance < 4e-3), railHeight = (p: any) => {
           const bridge = bridgeAt(p);
           if (!bridge) return elevationAt(surface, p);
-          const length2 = distance(...bridge.points), t = clamp(distance(p, bridge.points[0]) / length2, 0, 1);
+          const length2 = distance(...bridge.points), t = length2 > 1e-8 ? clamp(distance(p, bridge.points[0]) / length2, 0, 1) : 0;
           return bridge.bankHeightsMetres[0] * (1 - t) + bridge.bankHeightsMetres[1] * t;
         };
         const safeRail: any = (a: any, z: any) => {
@@ -2884,20 +2898,30 @@ interface Window {
         });
       }
       const cells = /* @__PURE__ */ new Map();
+      const spanX = Math.max(1e-9, b.east - b.west), spanY = Math.max(1e-9, b.south - b.north);
       for (const polygon of site.woodland) {
-        const p = { row: polygon.reduce((s: any, p2: any) => s + p2.row, 0) / polygon.length, column: polygon.reduce((s: any, p2: any) => s + p2.column, 0) / polygon.length }, x = M.floor((p.column - b.west) / (b.east - b.west) * (SIZE - 1)), y = M.floor((p.row - b.north) / (b.south - b.north) * (SIZE - 1));
+        if (!polygon.length) continue;
+        const p = { row: polygon.reduce((s: any, p2: any) => s + p2.row, 0) / polygon.length, column: polygon.reduce((s: any, p2: any) => s + p2.column, 0) / polygon.length };
+        const x = M.max(0, M.min(SIZE - 1, M.floor((p.column - b.west) / spanX * (SIZE - 1))));
+        const y = M.max(0, M.min(SIZE - 1, M.floor((p.row - b.north) / spanY * (SIZE - 1))));
         cells.set(y * SIZE + x, p);
       }
       const woods = [];
+      const dirs4: readonly [number, number][] = [[-1, 0], [1, 0], [0, -1], [0, 1]];
       while (cells.size) {
         const first = cells.keys().next().value, queue = [first], points = [];
         cells.delete(first);
         for (let k = 0; k < queue.length; k++) {
           const i = queue[k], x = i % SIZE, y = M.floor(i / SIZE);
           points.push({ row: b.north + (y + 0.5) / (SIZE - 1) * (b.south - b.north), column: b.west + (x + 0.5) / (SIZE - 1) * (b.east - b.west) });
-          for (const d of [-1, 1, -SIZE, SIZE]) if (cells.has(i + d)) {
-            cells.delete(i + d);
-            queue.push(i + d);
+          for (const [dx, dy] of dirs4) {
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || nx >= SIZE || ny < 0 || ny >= SIZE) continue;
+            const ni = ny * SIZE + nx;
+            if (cells.has(ni)) {
+              cells.delete(ni);
+              queue.push(ni);
+            }
           }
         }
         if (points.length > 5) woods.push(points);

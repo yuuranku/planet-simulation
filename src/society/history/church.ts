@@ -44,7 +44,7 @@
         const stateRel = (p: number, y: number) => P[p].theo !== undefined && P[p].theo !== null && y >= P[p].theo && P[p].theoRel >= 0 ? P[p].theoRel : logAt(relLog, capRegion(p, y), y);
         const place = (r: number, y: number) => { const c = I.bigCity ? I.bigCity(r, y) : -1; return c >= 0 ? I.cityName(c, y) : ''; };
         // 每十年一张“各国疆土大小、国教”的表，所有宗教共用
-        const years: any = [];
+        const years: number[] = [];
         let y0 = Infinity;
         RELS.forEach((F: any) => { if (F.doctrines && F.doctrines.head !== 'none' && F.founded < y0)
             y0 = F.founded; });
@@ -54,7 +54,7 @@
             years.push(y);
         if (!years.length || years[years.length - 1] < E)
             years.push(E);
-        const sizeAt = years.map((y: any) => { const n = new Map(); for (let r = 1; r <= nR; r++) {
+        const sizeAt = years.map(y => { const n = new Map(); for (let r = 1; r <= nR; r++) {
             const o = ownAt(own, r, y);
             if (o >= 0)
                 n.set(o, (n.get(o) || 0) + 1);
@@ -123,7 +123,8 @@
                     s = x;
                 } return s; };
                 let y = F.founded, guard = 0;
-                while (y < end && guard++ < 2000) {
+                const maxGuard = Math.max(4000, Math.ceil(Math.max(0, end - F.founded) / 2) + see.length * 4 + 1000);
+                while (y < end && guard++ < maxGuard) {
                     const s = seatAt(y);
                     if (s[1] < 0) {
                         const nx = see.find((x: any) => x[0] > y && x[1] > 0);

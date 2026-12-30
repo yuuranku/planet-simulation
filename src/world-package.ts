@@ -1,5 +1,8 @@
 /* 世界输入包包含推演设置、原始图纸和人物记录。 */
-import { zip, zipSync, Inflate, Unzip, UnzipInflate, strToU8, strFromU8, type Zippable, type Unzipped } from "fflate";
+import { zip, zipSync, Inflate, Unzip, UnzipInflate, UnzipPassThrough, strToU8, strFromU8, type Zippable, type Unzipped } from "fflate";
+
+// 由页面加载的 Creation 统一读取原始与 gzip 底稿，校验稀疏列和数组布局。
+declare const Creation: { unpackAsset(blob: Blob): Promise<{ W: number; H: number }> };
 
 const LIMIT = 160 * 1024 * 1024;
 const FORMAT = 5;
@@ -28,6 +31,7 @@ interface WorldState {
     codeMount?: unknown;
     modSnapshot?: unknown[];
     earthReference?: boolean;
+    res?: number | null;
     engine?: string;
     terrainInput?: { asset: Asset; source?: { asset: Asset } };
     creation?: { pack: Asset };
@@ -126,6 +130,98 @@ function hasZipEocd(bytes: Uint8Array): boolean {
 
 class AbortUnzipError extends Error {}
 
+// 由 fflate 解析 ZIP 边界。大图层先取原始 DEFLATE 字节，交给浏览器异步流解压，
+// 避免一次在界面线程上同步展开整套地球底图。
+class DeflateBytes extends UnzipPassThrough {
+    static override compression = 8;
+}
+
+function parseZipCentralMeta(bytes: Uint8Array): Map<string, { crc: number; uncompSize: number }> | null {
+    if (bytes.byteLength < 22) return null;
+    const minPos = Math.max(0, bytes.byteLength - 65557);
+    let eocdPos = -1;
+    for (let i = bytes.byteLength - 22; i >= minPos; i--) {
+        if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 0x05 && bytes[i + 3] === 0x06) {
+            const commentLen = bytes[i + 20] | (bytes[i + 21] << 8);
+            if (i + 22 + commentLen === bytes.byteLength) { eocdPos = i; break; }
+        }
+    }
+    if (eocdPos < 0) return null;
+    const cdSize = readU32LE(bytes, eocdPos + 12);
+    const cdOffset = readU32LE(bytes, eocdPos + 16);
+    if (cdSize === 0xffffffff || cdOffset === 0xffffffff || cdOffset + cdSize !== eocdPos) return null;
+    const meta = new Map<string, { crc: number; uncompSize: number }>();
+    let pos = cdOffset;
+    const cdEnd = cdOffset + cdSize;
+    while (pos < cdEnd) {
+        if (pos + 46 > cdEnd || readU32LE(bytes, pos) !== 0x02014b50) return null;
+        const crc = readU32LE(bytes, pos + 16);
+        const uncompSize = readU32LE(bytes, pos + 24);
+        const nameLen = readU16LE(bytes, pos + 28);
+        const extraLen = readU16LE(bytes, pos + 30);
+        const commentLen = readU16LE(bytes, pos + 32);
+        if (pos + 46 + nameLen + extraLen + commentLen > cdEnd) return null;
+        const name = strFromU8(bytes.subarray(pos + 46, pos + 46 + nameLen));
+        meta.set(name, { crc, uncompSize });
+        pos += 46 + nameLen + extraLen + commentLen;
+    }
+    return meta;
+}
+
+async function expandLayers(
+    files: Unzipped,
+    layers: string[],
+    total: number,
+    limit: number,
+    meta: Map<string, { crc: number; uncompSize: number }> | null
+) {
+    for (const name of layers) {
+        const expected = meta?.get(name);
+        if (typeof DecompressionStream !== "function") {
+            throw new Error("无法读取世界存档 ZIP，当前环境不支持流式解压");
+        }
+        const reader = new Blob([files[name] as BlobPart]).stream()
+            .pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+        const chunks: Uint8Array<ArrayBuffer>[] = [];
+        let length = 0;
+        let crcState = 0xffffffff;
+        try {
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                total += value.length;
+                if (total > limit || (expected && expected.uncompSize !== 0xffffffff && length + value.length > expected.uncompSize)) {
+                    await reader.cancel().catch(() => {});
+                    throw new Error("世界文件大小或资源路径无效");
+                }
+                for (let i = 0; i < value.length; i++) {
+                    crcState = CRC32_TABLE[(crcState ^ value[i]) & 0xff] ^ (crcState >>> 8);
+                }
+                chunks.push(value);
+                length += value.length;
+            }
+        } catch (err: unknown) {
+            await reader.cancel().catch(() => {});
+            if (err instanceof Error && err.message === "世界文件大小或资源路径无效") throw err;
+            throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+        }
+        const actualCrc = (crcState ^ 0xffffffff) >>> 0;
+        if (expected && ((expected.uncompSize !== 0xffffffff && length !== expected.uncompSize) || actualCrc !== expected.crc)) {
+            throw new Error("无法读取世界存档 ZIP，分块 CRC 校验失败：" + name);
+        }
+        files[name] = joinChunks(chunks, length);
+    }
+    return files;
+}
+
+function joinChunks(chunks: Uint8Array<ArrayBuffer>[], size: number) {
+    if (chunks.length === 1 && chunks[0].buffer.byteLength === size) return chunks[0];
+    const out = new Uint8Array(size);
+    let off = 0;
+    for (const part of chunks) { out.set(part, off); off += part.byteLength; }
+    return out;
+}
+
 function unpack(bytes: Uint8Array, allowed: RegExp = /^(world\.json|assets\/[a-f0-9]{64}\.(png|jpg|webp|bmp|bin))$/, limit: number = LIMIT) {
     return new Promise<Unzipped>((resolve, reject) => {
         if (!hasZipEocd(bytes)) {
@@ -133,10 +229,12 @@ function unpack(bytes: Uint8Array, allowed: RegExp = /^(world\.json|assets\/[a-f
             return;
         }
         let total = 0;
+        let rawTotal = 0;
         let failed = false;
         let pendingFiles = 0;
         const seen = new Set<string>();
         const files: Unzipped = {};
+        const layers: string[] = [];
         const fail = (message: string, abortNow = false) => {
             if (!failed) {
                 failed = true;
@@ -144,6 +242,7 @@ function unpack(bytes: Uint8Array, allowed: RegExp = /^(world\.json|assets\/[a-f
             }
             if (abortNow) throw new AbortUnzipError(message);
         };
+        const centralMeta = parseZipCentralMeta(bytes);
         const u = new Unzip(file => {
             if (failed) {
                 file.terminate?.();
@@ -156,8 +255,11 @@ function unpack(bytes: Uint8Array, allowed: RegExp = /^(world\.json|assets\/[a-f
                 return;
             }
             seen.add(name);
+            const large = typeof DecompressionStream === "function" && file.compression === 8 && (file.size ?? 0) >= 512 * 1024;
+            if (large) layers.push(name);
+            u.register(large ? DeflateBytes : UnzipInflate);
             pendingFiles++;
-            const chunks: Uint8Array[] = [];
+            const chunks: Uint8Array<ArrayBuffer>[] = [];
             let entrySize = 0;
             file.ondata = (error, chunk, final) => {
                 if (failed) {
@@ -169,9 +271,10 @@ function unpack(bytes: Uint8Array, allowed: RegExp = /^(world\.json|assets\/[a-f
                     fail("无法读取世界存档 ZIP，文件可能不完整或已损坏", true);
                     return;
                 }
-                total += chunk.byteLength;
+                if (!large) total += chunk.byteLength;
+                else rawTotal += chunk.byteLength;
                 entrySize += chunk.byteLength;
-                if (total > limit || entrySize > limit) {
+                if (total > limit || rawTotal > limit || total + rawTotal > limit || entrySize > limit) {
                     file.terminate?.();
                     fail("世界文件大小或资源路径无效", true);
                     return;
@@ -179,15 +282,11 @@ function unpack(bytes: Uint8Array, allowed: RegExp = /^(world\.json|assets\/[a-f
                 if (chunk.byteLength) chunks.push(chunk);
                 if (final) {
                     pendingFiles--;
-                    const out = new Uint8Array(entrySize);
-                    let off = 0;
-                    for (const part of chunks) { out.set(part, off); off += part.byteLength; }
-                    files[name] = out;
+                    files[name] = joinChunks(chunks, entrySize);
                 }
             };
             file.start();
         });
-        u.register(UnzipInflate);
         try {
             u.push(bytes, true);
         } catch (err: unknown) {
@@ -200,7 +299,7 @@ function unpack(bytes: Uint8Array, allowed: RegExp = /^(world\.json|assets\/[a-f
             fail("无法读取世界存档 ZIP，文件可能不完整或已损坏");
             return;
         }
-        if (!failed) resolve(files);
+        if (!failed) resolve(expandLayers(files, layers, total, limit, centralMeta));
     });
 }
 
@@ -222,7 +321,8 @@ export async function encode(record: WorldRecord, assets: Pick<Assets, "get" | "
         const blob = earthArchive && meta.hash === manifest.earthBase?.hash
             ? earthArchive.slice(0, earthArchive.size, meta.mime) : await assets.get(meta.hash);
         const normMime = (v: string) => v.split(";")[0].trim().toLowerCase();
-        if (blob.size !== meta.byteLength || (blob.type && normMime(blob.type) !== normMime(meta.mime))) {
+        const actualMime = blob.type ? normMime(blob.type) : "";
+        if (blob.size !== meta.byteLength || (actualMime && actualMime !== "application/octet-stream" && actualMime !== normMime(meta.mime))) {
             throw new Error("图纸资源大小或格式与设置不一致");
         }
         if (await assets.digest(blob) !== meta.hash) throw new Error("图纸资源校验失败");
@@ -259,6 +359,7 @@ function validateLayers(world: Pick<WorldRecord, "markers" | "customLabels" | "n
     }
     function isValidNameEntry([key, val]: [string, unknown]): boolean {
         if (key === "__proto__" || key === "constructor" || key === "prototype") return false;
+        if (key.startsWith("mineral:")) return /^mineral:m_[a-z0-9]{6}$/.test(key) && typeof val === "string" && val.length <= 1000;
         if (/^citylocal:\d+$/.test(key)) {
             if (typeof val === "string") return val.length <= 1000;
             if (!val || typeof val !== "object" || Array.isArray(val)) return false;
@@ -320,11 +421,22 @@ function validatePhotoRefs(evidence: unknown, ids: Set<string>) {
         if (typeof id !== "string" || !ids.has(id)) throw Error("地图笔记缺少照片：" + String(id));
     }
     for (const page of [doc, ...Object.values(doc.towns ?? {})]) {
-        for (const item of page.items ?? []) {
+        if (!page || typeof page !== "object") throw Error("笔记页无效");
+        for (const item of Array.isArray(page.items) ? page.items : []) {
             if (!item || typeof item !== "object") throw Error("笔记条目无效");
-            const entry = item as {photo?: {id?: unknown}; blocks?: {type?: string;photo?: unknown}[]};
-            if (entry.photo) requireId(entry.photo.id);
-            for (const block of entry.blocks ?? []) if (block.type === "photo") requireId(block.photo);
+            const entry = item as {photo?: {id?: unknown}; blocks?: unknown};
+            if (entry.photo) {
+                if (typeof entry.photo !== "object") throw Error("笔记照片字段无效");
+                requireId(entry.photo.id);
+            }
+            if (entry.blocks !== undefined) {
+                if (!Array.isArray(entry.blocks)) throw Error("笔记内容块无效");
+                for (const block of entry.blocks) {
+                    if (!block || typeof block !== "object") throw Error("笔记内容块无效");
+                    const b = block as {type?: string; photo?: unknown};
+                    if (b.type === "photo") requireId(b.photo);
+                }
+            }
         }
     }
 }
@@ -372,7 +484,14 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
     if (!Array.isArray(world.people) || !Array.isArray(world.resources)) throw new Error("人物或资源清单无效");
     validatePeople(world.people, state, upgradedFrom);
     validateLayers(world);
-    const pictures = (world as Manifest & {evidencePhotos?: Record<string, unknown>}).evidencePhotos;
+    const rawPictures = (world as Manifest & {evidencePhotos?: unknown}).evidencePhotos;
+    if (rawPictures !== undefined && rawPictures !== null) {
+        if (typeof rawPictures !== "object" || Array.isArray(rawPictures) ||
+            Object.values(rawPictures as Record<string, unknown>).some(v => typeof v !== "string")) {
+            throw new Error("证据照片清单无效");
+        }
+    }
+    const pictures = (rawPictures ?? undefined) as Record<string, string> | undefined;
     validatePhotoRefs(world.evidence, new Set(Object.keys(pictures ?? {})));
     if (Boolean(world.earthBase) !== (state.earthReference === true)) throw new Error("个人地球存档缺少实测底图或设置不匹配");
     const expected = imageResources(state, world.earthBase);
@@ -389,6 +508,11 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
         if (!bytes || bytes.byteLength !== meta.byteLength) throw new Error("图纸资源丢失或不完整");
         const blob = new Blob([bytes], { type: meta.mime });
         if (await assets.digest(blob) !== meta.hash) throw new Error("图纸资源校验失败");
+        if (meta.hash === state.creation?.pack.hash || meta.hash === state.humanEdit?.pack.hash) {
+            if (meta.mime !== "application/octet-stream") throw new Error("创作底稿资源类型无效");
+            const draft = await Creation.unpackAsset(blob);
+            if (state.res != null && draft.W * 2 !== state.res) throw new Error("创作底稿与世界精度不一致");
+        }
         validated.push([blob, meta.hash]);
     }
     if (Object.keys(files).length !== 1 + validated.length) throw new Error("世界文件含有未登记的资源");
@@ -574,8 +698,9 @@ export async function inspectWorldFile(file: Blob): Promise<{ schema: string; st
         const p = entries.get(name);
         if (p === undefined) throw invalid();
         const compressed = readU32LE(cd, p + 20), length = readU32LE(cd, p + 24);
+        const expectedCrc = readU32LE(cd, p + 16);
         const offset = readU32LE(cd, p + 42), method = readU16LE(cd, p + 10);
-        const budget = name === "world.json" ? LIMIT : PACK_LIMIT;
+        const budget = name === "world.json" ? LIMIT : 16 * 1024 * 1024;
         if (compressed > budget || length > budget ||
             offset + 30 > start || (method !== 0 && method !== 8) || (readU16LE(cd, p + 8) & 1)) throw invalid();
         const header = new Uint8Array(await file.slice(offset, offset + 30 + name.length).arrayBuffer());
@@ -601,18 +726,20 @@ export async function inspectWorldFile(file: Blob): Promise<{ schema: string; st
             let at = 0;
             for (const chunk of parts) { plain.set(chunk, at); at += chunk.length; }
         }
-        if (plain.length !== length || (expected && (length !== expected.size || await sha256Hex(plain) !== expected.hash))) throw invalid();
+        if (plain.length !== length || crc32(plain) !== expectedCrc || (expected && (length !== expected.size || await sha256Hex(plain) !== expected.hash))) throw invalid();
         return JSON.parse(strFromU8(plain)) as unknown;
     }
     if (entries.has("world.json")) {
-        const world = await readJSON("world.json") as Manifest;
+        const world = await readJSON("world.json") as Manifest | null;
+        if (!world || typeof world !== "object" || Array.isArray(world) || typeof world.schema !== "string") throw invalid();
         return { schema: world.schema, state: world.state };
     }
     if (!entries.has("manifest.json")) return null;
-    const manifest = await readJSON("manifest.json") as PackManifest;
+    const manifest = await readJSON("manifest.json") as PackManifest | null;
+    if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) || typeof manifest.schema !== "string") throw invalid();
     if (manifest.schema !== PACK_SCHEMA || !manifest.statePath) return { schema: manifest.schema };
-    if (manifest.statePath !== "state.json") throw invalid();
-    const chunk = manifest.chunks.find(c => c.path === manifest.statePath);
+    if (manifest.statePath !== "state.json" || !Array.isArray(manifest.chunks)) throw invalid();
+    const chunk = manifest.chunks.find(c => c && c.path === manifest.statePath);
     if (!chunk) throw invalid();
     return { schema: manifest.schema, state: await readJSON(manifest.statePath, chunk) };
 }
@@ -754,6 +881,26 @@ export async function encodeFull(
     return new Blob([bytes as BlobPart], { type: "application/zip" });
 }
 
+const ARCHIVE_KEY_RE = /^[a-z]+$/;
+const FORBIDDEN_ARCHIVE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CRC32_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        t[n] = c >>> 0;
+    }
+    return t;
+})();
+
+function crc32(bytes: Uint8Array): number {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.byteLength; i++) {
+        c = CRC32_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+}
+
 // 纯迭代零递归 ZIP 解包器：专为完整世界数据包（数千分块、百兆级）设计。
 // fflate.Unzip.push 对每个条目进行两次同步递归，在 Web Worker 较小的调用栈中遇到 1500+ 分块会爆栈；
 // 这里直接遍历中央目录并按条目流式 Inflate，递归深度恒为 O(1)，同时保留路径白名单、防重复、防 ZIP 炸弹限额校验。
@@ -776,13 +923,16 @@ function unpackFullPack(
         }
     }
     if (eocdPos < 0) throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+    const diskMeta = readU32LE(bytes, eocdPos + 4);
+    const entryOnDisk = readU16LE(bytes, eocdPos + 8);
     const entryTotal = readU16LE(bytes, eocdPos + 10);
     const cdSize = readU32LE(bytes, eocdPos + 12);
     const cdOffset = readU32LE(bytes, eocdPos + 16);
-    if (cdSize === 0xffffffff || cdOffset === 0xffffffff || cdOffset + cdSize > bytes.byteLength) {
+    if (diskMeta !== 0 || entryTotal === 0 || entryTotal >= 0xffff || entryOnDisk !== entryTotal ||
+        cdSize === 0xffffffff || cdOffset === 0xffffffff || cdOffset + cdSize !== eocdPos) {
         throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
     }
-    const files: Unzipped = {};
+    const files: Unzipped = Object.create(null);
     const seen = new Set<string>();
     let total = 0;
     let pos = cdOffset;
@@ -792,12 +942,21 @@ function unpackFullPack(
         if (pos + 46 > cdEnd || readU32LE(bytes, pos) !== 0x02014b50) {
             throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
         }
+        const flags = readU16LE(bytes, pos + 8);
         const method = readU16LE(bytes, pos + 10);
+        const expectedCrc = readU32LE(bytes, pos + 16);
         const compSize = readU32LE(bytes, pos + 20);
+        const uncompSize = readU32LE(bytes, pos + 24);
         const nameLen = readU16LE(bytes, pos + 28);
         const extraLen = readU16LE(bytes, pos + 30);
         const commentLen = readU16LE(bytes, pos + 32);
         const localOffset = readU32LE(bytes, pos + 42);
+        if ((flags & 1) !== 0) {
+            throw new Error("无法读取世界存档 ZIP，不支持加密压缩包");
+        }
+        if (compSize === 0xffffffff || uncompSize === 0xffffffff || uncompSize > limit) {
+            throw new Error("世界文件大小或资源路径无效");
+        }
         if (pos + 46 + nameLen + extraLen + commentLen > cdEnd) {
             throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
         }
@@ -807,20 +966,44 @@ function unpackFullPack(
             throw new Error("世界文件大小或资源路径无效");
         }
         seen.add(name);
-        if (localOffset + 30 > bytes.byteLength || readU32LE(bytes, localOffset) !== 0x04034b50) {
+        if (localOffset + 30 > cdOffset || readU32LE(bytes, localOffset) !== 0x04034b50) {
             throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
         }
+        const lhFlags = readU16LE(bytes, localOffset + 6);
+        const lhMethod = readU16LE(bytes, localOffset + 8);
+        const lhCrc = readU32LE(bytes, localOffset + 14);
+        const lhCompSize = readU32LE(bytes, localOffset + 18);
+        const lhUncompSize = readU32LE(bytes, localOffset + 22);
         const lhNameLen = readU16LE(bytes, localOffset + 26);
         const lhExtraLen = readU16LE(bytes, localOffset + 28);
-        const dataStart = localOffset + 30 + lhNameLen + lhExtraLen;
-        const dataEnd = dataStart + compSize;
-        if (dataEnd > bytes.byteLength) {
+        if ((lhFlags & 1) !== 0 || lhMethod !== method || lhNameLen !== nameLen) {
             throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
         }
+        const hasDataDesc = (lhFlags & 8) !== 0;
+        if (!hasDataDesc) {
+            if (lhCompSize !== compSize || lhUncompSize !== uncompSize || lhCrc !== expectedCrc) {
+                throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+            }
+        } else {
+            if ((lhCompSize !== 0 && lhCompSize !== compSize)
+                || (lhUncompSize !== 0 && lhUncompSize !== uncompSize)
+                || (lhCrc !== 0 && lhCrc !== expectedCrc)) {
+                throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+            }
+        }
+        const dataStart = localOffset + 30 + lhNameLen + lhExtraLen;
+        const dataEnd = dataStart + compSize;
+        if (dataStart > cdOffset || dataEnd > cdOffset || strFromU8(bytes.subarray(localOffset + 30, localOffset + 30 + lhNameLen)) !== name) {
+            throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+        }
+        let out: Uint8Array<ArrayBuffer>;
         if (method === 0) {
+            if (compSize !== uncompSize) {
+                throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+            }
             total += compSize;
             if (total > limit || compSize > limit) throw new Error("世界文件大小或资源路径无效");
-            files[name] = bytes.slice(dataStart, dataEnd);
+            out = bytes.slice(dataStart, dataEnd);
         } else if (method === 8) {
             const parts: Uint8Array[] = [];
             let entrySize = 0;
@@ -828,7 +1011,7 @@ function unpackFullPack(
             const infl = new Inflate((chunk, final) => {
                 total += chunk.byteLength;
                 entrySize += chunk.byteLength;
-                if (total > limit || entrySize > limit) {
+                if (total > limit || entrySize > limit || entrySize > uncompSize) {
                     throw new AbortUnzipError("世界文件大小或资源路径无效");
                 }
                 if (chunk.byteLength) parts.push(chunk);
@@ -848,21 +1031,27 @@ function unpackFullPack(
                 if (err instanceof AbortUnzipError) throw new Error(err.message);
                 throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
             }
-            if (!finished) throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
-            const out = new Uint8Array(entrySize);
+            if (!finished || entrySize !== uncompSize) throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+            out = new Uint8Array(entrySize);
             let outOff = 0;
             for (const part of parts) {
                 out.set(part, outOff);
                 outOff += part.byteLength;
             }
-            files[name] = out;
         } else {
             throw new Error("无法读取世界存档 ZIP，不支持的压缩方式");
         }
+        if (crc32(out) !== expectedCrc) {
+            throw new Error("无法读取世界存档 ZIP，分块 CRC 校验失败：" + name);
+        }
+        files[name] = out;
         count++;
         if (onProgress && entryTotal > 0 && (count % 64 === 0 || pos >= cdEnd)) {
             onProgress(Math.min(1, count / entryTotal));
         }
+    }
+    if (pos !== cdEnd || count !== entryTotal) {
+        throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
     }
     return files;
 }
@@ -894,7 +1083,7 @@ export async function decodeFull(
         || typeof manifest.engineVersion !== "string" || typeof manifest.rulesVersion !== "string"
         || !Array.isArray(manifest.packedTypes) || manifest.packedTypes.some(t => typeof t !== "string")
         || !manifest.archives || typeof manifest.archives !== "object" || Array.isArray(manifest.archives)
-        || Object.values(manifest.archives).some(n => !Number.isInteger(n) || (n as number) < 0)
+        || Object.entries(manifest.archives).some(([name, n]) => !ARCHIVE_KEY_RE.test(name) || FORBIDDEN_ARCHIVE_KEYS.has(name) || !Number.isInteger(n) || (n as number) < 0)
         || !Array.isArray(manifest.chunks) || !Array.isArray(manifest.cityLayouts)) {
         throw new Error("世界数据包格式无效");
     }
@@ -935,11 +1124,13 @@ export async function decodeFull(
     } catch {
         throw new Error("数据包快照正文无法读取");
     }
+    const claimedPaths = new Set<string>(["manifest.json", "body.json"]);
     let state: unknown = null;
     if (manifest.statePath !== undefined && manifest.statePath !== null) {
-        if (typeof manifest.statePath !== "string" || !expected.has(manifest.statePath)) {
+        if (manifest.statePath !== "state.json" || !expected.has(manifest.statePath) || claimedPaths.has(manifest.statePath)) {
             throw new Error("数据包世界设定引用无效");
         }
+        claimedPaths.add(manifest.statePath);
         try {
             state = JSON.parse(strFromU8(files[manifest.statePath]));
         } catch {
@@ -951,9 +1142,11 @@ export async function decodeFull(
         if (!Array.isArray(manifest.assets)) throw new Error("数据包附带原图清单无效");
         for (const ref of manifest.assets) {
             if (!ref || typeof ref.hash !== "string" || !HASH64.test(ref.hash) || typeof ref.mime !== "string"
-                || typeof ref.path !== "string" || !expected.has(ref.path) || chunkHashByPath.get(ref.path) !== ref.hash) {
+                || typeof ref.path !== "string" || !ref.path.startsWith("assets/") || claimedPaths.has(ref.path)
+                || !expected.has(ref.path) || chunkHashByPath.get(ref.path) !== ref.hash) {
                 throw new Error("数据包附带原图引用无效：" + String(ref?.path ?? ""));
             }
+            claimedPaths.add(ref.path);
             const content = files[ref.path];
             if (!content) throw new Error("数据包缺少附带原图：" + ref.path);
             assets.push({ hash: ref.hash, mime: ref.mime, blob: new Blob([content as BlobPart], { type: ref.mime }) });
@@ -985,8 +1178,11 @@ export async function decodeFull(
         if (!content) throw new Error(`数据包缺少大数组分块：packed/${i}.bin`);
         return { type, bytes: new Blob([content as BlobPart]) };
     });
-    const archives: Record<string, Blob[]> = {};
+    const archives: Record<string, Blob[]> = Object.create(null);
     for (const [name, count] of Object.entries(manifest.archives)) {
+        if (!ARCHIVE_KEY_RE.test(name) || FORBIDDEN_ARCHIVE_KEYS.has(name)) {
+            throw new Error("世界数据包格式无效");
+        }
         const blobs: Blob[] = [];
         for (let i = 0; i < count; i++) {
             const content = files[`archives/${name}-${i}.bin`];
@@ -998,9 +1194,11 @@ export async function decodeFull(
     const cityLayouts: PackCityLayout[] = [];
     const cityIds = new Set<string>();
     for (const ref of manifest.cityLayouts) {
-        if (!ref || typeof ref.worldId !== "string" || typeof ref.cityId !== "string" || typeof ref.path !== "string" || !expected.has(ref.path)) {
+        if (!ref || typeof ref.worldId !== "string" || typeof ref.cityId !== "string" || typeof ref.path !== "string"
+            || !ref.path.startsWith("cities/") || claimedPaths.has(ref.path) || !expected.has(ref.path)) {
             throw new Error("数据包城图布局引用无效");
         }
+        claimedPaths.add(ref.path);
         try {
             const row = JSON.parse(strFromU8(files[ref.path])) as { worldId?: string; cityId?: string };
             if (!row || typeof row !== "object" || Array.isArray(row) || !ref.cityId || cityIds.has(ref.cityId) ||
@@ -1017,10 +1215,18 @@ export async function decodeFull(
     const overlaysRef = manifest.overlays;
     if (overlaysRef !== null && overlaysRef !== undefined) {
         if (typeof overlaysRef !== "object" || Array.isArray(overlaysRef)
-            || typeof overlaysRef.path !== "string" || !expected.has(overlaysRef.path)
+            || overlaysRef.path !== "overlays.json" || claimedPaths.has(overlaysRef.path) || !expected.has(overlaysRef.path)
             || !Array.isArray(overlaysRef.photos)
-            || overlaysRef.photos.some(p => !p || typeof p.id !== "string" || typeof p.path !== "string" || !expected.has(p.path))) {
+            || overlaysRef.photos.some(p => !p || typeof p.id !== "string" || typeof p.path !== "string"
+                || !p.path.startsWith("photos/") || !expected.has(p.path))) {
             throw new Error("数据包覆盖层引用无效");
+        }
+        claimedPaths.add(overlaysRef.path);
+        const ids = new Set(overlaysRef.photos.map(ref => ref.id));
+        if (ids.size !== overlaysRef.photos.length || ids.has("")) throw Error("照片编号为空或重复");
+        for (const p of overlaysRef.photos) {
+            if (claimedPaths.has(p.path)) throw new Error("数据包覆盖层引用无效");
+            claimedPaths.add(p.path);
         }
         let doc: Record<string, unknown>;
         try {
@@ -1029,8 +1235,6 @@ export async function decodeFull(
             throw new Error("数据包覆盖层无法读取");
         }
         if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error("数据包覆盖层无法读取");
-        const ids = new Set(overlaysRef.photos.map(ref => ref.id));
-        if (ids.size !== overlaysRef.photos.length || ids.has("")) throw Error("照片编号为空或重复");
         if (!Array.isArray(doc["people"])) throw Error("覆盖层人物无效");
         validateLayers(doc as Pick<WorldRecord, "markers" | "customLabels" | "names" | "evidence">);
         validatePhotoRefs(doc["evidence"], ids);

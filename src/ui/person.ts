@@ -15,10 +15,12 @@ interface PersonScope {
 
 (function (G: PersonScope) {
     'use strict';
-    const esc = (s: any) => String(s ?? '').replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
+    const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
     let footAll = false, app: any, panel: any, selection: any = null, activeId: any = null, full = false, view: any = null, shownYear: any = null, shownMonth: any = null, journeyView: any = null, journeyRaf = 0, requestToken = 0, lastJourneyLabel = 0, scrubbing = false, filter = 'all', lastGroups: any = [], pendingDelete: any = null;
     const form = { path: '', temperament: '', name: '' };
-    const $ = (id: string): any => document.getElementById(id), history = () => app.history || G.Timeline.data, cfg = () => G.Config.toCfg(app.state), records = () => app.people || [];
+    const $ = (id: string): any => document.getElementById(id), history = () => G['DeepMap']?.layer?.history ?? app.history ?? G.Timeline.data, cfg = () => G.Config.toCfg(app.state);
+    const currentLayer=()=>G['DeepMap']?.kind||undefined;
+    const records=()=>(app.people||[]).filter((p:{layer?:string})=>p.layer===currentLayer());
     const monthKey = (time: any) => Math.floor(time * 12 + 1e-7), monthText = (time: any) => `第 ${Math.floor(time)} 年 ${monthKey(time) % 12 + 1} 月`;
     const dateTime = (p: any, d: any) => d.year + ((d.day - 1) + (d.hour || 0) / p.calendar.hoursPerDay) / p.calendar.daysPerYear;
     const v3 = (p: any) => p.version === G.Life.VERSION;
@@ -32,11 +34,14 @@ interface PersonScope {
         document.body.appendChild(panel);
         panel.addEventListener('click', (e: any) => { if (e.target.closest('[data-person-close]'))
             hide(); });
-        document.addEventListener('keydown', (e: any) => { if (e.key === 'Escape' && !panel.hidden && !e.target.closest?.('input')) {
+        document.addEventListener('keydown', (e: any) => {
+            if (e.defaultPrevented || e.isComposing || e.key !== 'Escape' || panel.hidden) return;
+            const t = e.target as HTMLElement | null;
+            if (t && (t.isContentEditable || t.closest?.('input,textarea,select,[contenteditable="true"],[contenteditable=""]'))) return;
             hide();
             e.preventDefault();
             e.stopImmediatePropagation();
-        } });
+        });
     }
     function reveal() { G.Timeline?.clearDetails?.(); G.City?.close(); G.MilitaryMap?.hide(); panel.hidden = false; }
     function render(title: any, html: any, footer = '', head = '') { panel.innerHTML = `<button class="tl-icon tl-city-x" data-person-close aria-label="关闭人物面板"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>${head || `<header class="tf-head"><p class="tf-eyebrow"><i></i>人物人生</p><h3>${esc(title)}</h3></header>`}<div class="person-body">${html}</div>${footer ? `<footer class="tl-city-acts tf-acts">${footer}</footer>` : ''}`; panel.hidden = false; }
@@ -129,7 +134,17 @@ interface PersonScope {
             try {
                 const r = request(), choices = G.Life.choices(H, cfg(), { ...r, species: null, culture: null, religion: null }), groups = choices.groups;
                 lastGroups = groups;
-                for (const [field, node, name] of [['species', 'personSpecies', (id: any) => H.human.species[id].label], ['culture', 'personCulture', (id: any) => id === -1 ? '尚未形成文化' : H.human.species.find((s: any) => s.id === G.HistoryQuery.culture(H,id).species).label + ' · ' + G.HistoryQuery.culture(H,id).name], ['religion', 'personReligion', (id: any) => id >= 0 ? H.religions[id].name : '原始宗教']] as any[]) {
+                for (const [field, node, name] of [
+                    ['species', 'personSpecies', (id: number) => H.human.species[id]?.label || '未知种族'],
+                    ['culture', 'personCulture', (id: number) => {
+                        if (id === -1) return '尚未形成文化';
+                        const cult = G.HistoryQuery.culture(H, id);
+                        if (!cult) return '文化未详';
+                        const sp = cult.species ? H.human.species.find((s: { id: string; label?: string }) => s.id === cult.species) : null;
+                        return sp?.label ? sp.label + ' · ' + cult.name : cult.name;
+                    }],
+                    ['religion', 'personReligion', (id: number) => id >= 0 ? (H.religions[id]?.name || '未知信仰') : '原始宗教']
+                ] as [string, string, (id: number) => string][]) {
                 const eligible = groups.filter((g: any) => (field === 'species' || $('personSpecies').value === '' || g.species === Number($('personSpecies').value)) &&
                     (field !== 'religion' || $('personCulture').value === '' || g.culture === Number($('personCulture').value)));
                 const old = $(node).value, ids = [...new Set(eligible.map((g: any) => g[field]))];
@@ -153,15 +168,17 @@ interface PersonScope {
                 $(id).onchange = refresh;
         $('personForm').onsubmit = async (e: any) => {
             e.preventDefault();
-            const btn = $('personGenerate'), formEl = $('personForm'), token = ++requestToken, originYear = selection.year, currentForm = () => !panel.hidden && view === 'form' && $('personForm') === formEl && token === requestToken;
+            const btn = $('personGenerate'), formEl = $('personForm');
+            if (!btn || btn.disabled) return;
+            const token = ++requestToken, originYear = selection.year, currentForm = () => !panel.hidden && view === 'form' && $('personForm') === formEl && token === requestToken;
             btn.disabled = true;
             btn.textContent = '正在推演这一生…';
             try {
                 const r = request();
                 if (r.mode !== 'resident' || r.age !== null)
                     G.Life.choices(H, cfg(), r);
-                const person = await create(r);
-                if (currentForm() && app.worldKey() === person.worldKey) {
+                const person = await create(r, null, token);
+                if (person && currentForm() && app.worldKey() === person.worldKey) {
                     form.name = '';
                     const time = r.mode === 'birth' ? dateTime(person, person.birth) : originYear;
                     G.Timeline.setYear(time);
@@ -182,13 +199,16 @@ interface PersonScope {
         };
         refresh();
     }
-    async function create(base: any, replaceId = null) {
-        const id = crypto.randomUUID(), r = { ...base, id, worldKey: app.worldKey(), seed: String(app.state.seed) + ':person:' + id };
+    async function create(base: any, replaceId: string | null = null, token?: number) {
+        const id = crypto.randomUUID(), r = { ...base, id, layer:currentLayer(), worldKey: app.worldKey(), seed: String(app.state.seed) + ':person:' + id };
         const person = await app.generatePerson(r);
         G.Life.validateRecord(person, r.worldKey);
-        if (app.worldKey() !== r.worldKey)
+        if (token !== undefined && token !== requestToken)
+            return null;
+        if (app.worldKey() !== r.worldKey || r.layer!==currentLayer())
             throw Error('生成期间已切换世界。');
-        const list = records().slice(), at = replaceId ? list.findIndex((x: any) => x.id === replaceId) : -1;
+        const prevPeople = app.people;
+        const list = (app.people||[]).slice(), at = replaceId ? list.findIndex((x: any) => x.id === replaceId) : -1;
         if (replaceId && at < 0)
             return null;
         if (at >= 0)
@@ -196,9 +216,17 @@ interface PersonScope {
         else
             list.push(person);
         app.people = list;
-        const saved = await app.savePeople();
-        if (!saved)
-            throw Error('人物已保留在当前会话，但世界存档保存失败。请保存或导出世界后再关闭。');
+        let saved = false;
+        try {
+            saved = Boolean(await app.savePeople());
+        } catch (saveErr: unknown) {
+            app.people = prevPeople;
+            throw saveErr;
+        }
+        if (!saved) {
+            app.people = prevPeople;
+            throw Error('世界存档保存失败，人物未修改。请重试或导出备份。');
+        }
         return person;
     }
     // ---------- 人物视图 ----------
@@ -305,32 +333,49 @@ interface PersonScope {
         const h = $('personTitle');
         if (!h)
             return;
+        const token = requestToken, originWorld = app.worldKey();
         h.innerHTML = `<input id="personRenameInput" class="pp-rename-input" maxlength="24" value="${esc(p.name)}" aria-label="新的姓名">`;
         const input = $('personRenameInput');
         input.focus();
         input.select();
         let done = false;
-        const finish = async (ok: any) => { if (done)
-            return; done = true; const name = input.value.replace(/[\u0000-\u001f<>]/g, '').trim(); if (ok && name && name !== p.name) {
-            const parts = G.Life.customName(name);
-            const next = { ...p, name: parts.full, nameParts: { ...parts, original: p.nameParts?.original || p.nameParts?.full || p.name } };
-            app.people = records().map((x: any) => x.id === p.id ? next : x);
-            try {
-                await app.savePeople();
+        const finish = async (ok: boolean) => {
+            if (done)
+                return;
+            done = true;
+            if (token !== requestToken || app.worldKey() !== originWorld)
+                return;
+            const name = input.value.replace(/[\u0000-\u001f<>]/g, '').trim();
+            if (ok && name && name !== p.name) {
+                const parts = G.Life.customName(name);
+                if (parts) {
+                    const prevPeople = app.people;
+                    const next = { ...p, name: parts.full, nameParts: { ...parts, original: p.nameParts?.original || p.nameParts?.full || p.name } };
+                    app.people = app.people.map((x: { id: string }) => x.id === p.id ? next : x);
+                    try {
+                        await app.savePeople();
+                    }
+                    catch (error: unknown) {
+                        app.people = prevPeople;
+                        app.toast?.('改名未保存：' + (error instanceof Error ? error.message : String(error)));
+                    }
+                }
             }
-            catch (error: any) {
-                app.toast?.(error.message);
+            if (!panel.hidden && view === 'person' && activeId === p.id && token === requestToken && app.worldKey() === originWorld)
+                show(p.id, { year: G.Timeline.year, full });
+        };
+        input.onkeydown = (e: any) => {
+            if (e.isComposing || e.keyCode === 229) return;
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                finish(true);
             }
-        } show(p.id, { year: G.Timeline.year, full }); };
-        input.onkeydown = (e: any) => { if (e.key === 'Enter') {
-            e.preventDefault();
-            finish(true);
-        }
-        else if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            finish(false);
-        } };
+            else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                finish(false);
+            }
+        };
         input.onblur = () => finish(true);
     }
     async function reroll(p: any) {
@@ -343,19 +388,21 @@ interface PersonScope {
         try {
             const { id, worldKey, seed, ...base } = p.request;
             const req = { ...base, name: p.nameParts?.source === 'custom' ? p.name : base.name || '' };
-            const next = await create(req, p.id);
+            const next = await create(req, p.id, token);
             if (!next)
                 return;
             if (!panel.hidden && view === 'person' && activeId === p.id && token === requestToken && app.worldKey() === originWorld)
                 show(next.id, { year: req.mode === 'birth' ? dateTime(next, next.birth) : G.Timeline.year, full: req.mode === 'birth' });
         }
         catch (error: any) {
+            if (token === requestToken)
+                app.toast?.('推演失败：' + (error?.message ? error.message.split('\n')[0] : String(error)));
+        }
+        finally {
             if (btn.isConnected && token === requestToken) {
                 btn.textContent = '再推一次';
                 btn.disabled = false;
             }
-            if (token === requestToken)
-                app.toast?.('推演失败：' + error.message.split('\n')[0]);
         }
     }
     function storyHTML(p: any, _time: unknown, _all: any, st: any) {
@@ -418,15 +465,36 @@ interface PersonScope {
     function stopJourney() { if (journeyRaf)
         cancelAnimationFrame(journeyRaf); journeyRaf = 0; if ($('personJourneyPlay'))
         $('personJourneyPlay').textContent = '沿路线播放'; }
-    function playJourney() { const trip = activeJourney(); if (!trip)
-        return; G.Timeline.pause(); if (journeyView.elapsedDays >= trip.journey.days)
-        journeyView.elapsedDays = 0; let previous: any = null; const tick = (time: any) => { if (previous !== null)
-        seekJourney(journeyView.elapsedDays + (time - previous) / 1000 * Math.max(.1, trip.journey.days / 10)); previous = time; if (journeyView && journeyView.elapsedDays < trip.journey.days)
+    function playJourney() {
+        const trip = activeJourney();
+        if (!trip || !journeyView)
+            return;
+        G.Timeline.pause();
+        if (journeyView.elapsedDays >= trip.journey.days)
+            journeyView.elapsedDays = 0;
+        let previous: number | null = null;
+        const tick = (time: number) => {
+            if (!journeyView)
+                return stopJourney();
+            if (previous !== null) {
+                scrubbing = true;
+                try {
+                    seekJourney(journeyView.elapsedDays + (time - previous) / 1000 * Math.max(.1, trip.journey.days / 10));
+                } finally {
+                    scrubbing = false;
+                }
+            }
+            previous = time;
+            if (journeyView && journeyView.elapsedDays < trip.journey.days)
+                journeyRaf = requestAnimationFrame(tick);
+            else {
+                stopJourney();
+                updateJourneyControls();
+            }
+        };
         journeyRaf = requestAnimationFrame(tick);
-    else {
-        stopJourney();
         updateJourneyControls();
-    } }; journeyRaf = requestAnimationFrame(tick); updateJourneyControls(); }
+    }
     function focusEvent(id: any, eventId: any) { const p = records().find((x: any) => x.id === id); if (!p || !acceptVersion(p))
         return; const e = p.events.find((x: any) => x.id === eventId); if (!e)
         return; if (activeId !== id || view !== 'person' || panel.hidden)
@@ -455,12 +523,19 @@ interface PersonScope {
             pendingDelete = id;
             list();
             return;
-        } pendingDelete = null; app.people = records().filter((x: any) => x.id !== id); if (activeId === id)
+        } pendingDelete = null; const prevPeople = app.people, prevActive = activeId; app.people = app.people.filter((x: any) => x.id !== id); if (activeId === id)
             activeId = null; try {
-            await app.savePeople();
+            const saved = await app.savePeople();
+            if (!saved) {
+                app.people = prevPeople;
+                activeId = prevActive;
+                app.toast?.('删除人物未能保存，已恢复原列表');
+            }
         }
         catch (error: any) {
-            app.toast?.(error.message);
+            app.people = prevPeople;
+            activeId = prevActive;
+            app.toast?.(error?.message || String(error));
         } list(); app.map?.drawDynamic(); });
     }
     function draw(c: any, map: any, ks: any, year: any) {

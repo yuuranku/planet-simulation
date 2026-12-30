@@ -1,4 +1,7 @@
         const { P: PRen, Cl: ClRen, K: KRen, Hy: HyRen, Cv } = world;
+        const plateSourceRen = world._soloGeoOverlay?.P || PRen;
+        // 分条绘制期间保持同一张稀疏矿晕，切换图层即释放上一张。
+        let geoPaintKey = '', geoPaint: ReturnType<typeof geoPainterRen> | null = null;
         const popPosition = (value: number) => {
             if (!(value > 0))
                 return 0;
@@ -18,8 +21,8 @@
         const authoredLakes = surveyedRen || !!(PRen.editedLakes || PRen.terrainImport?.editor);
         // Negative authored lake samples encode depth below their local water surface.
         // Only the marine field may be tested against sea level to draw the ocean.
-        const liftedBeds = authoredLakes && HyRen.lakeLv && HyRen.lake.some((wet: any, i: number) => wet && elevRen[i] <= 0);
-        const marineElev = liftedBeds ? Float32Array.from(elevRen, (z: any, i: number) => z <= 0 && HyRen.lake[i] ? Math.max(.5, HyRen.lakeLv[i]) : z) : elevRen;
+        const liftedBeds = authoredLakes && HyRen.lakeLv && HyRen.lake.some((wet: number, i: number) => wet && elevRen[i] <= 0);
+        const marineElev = liftedBeds ? Float32Array.from(elevRen, (z: number, i: number) => z <= 0 && HyRen.lake[i] ? Math.max(.5, HyRen.lakeLv[i]) : z) : elevRen;
         const inputLakesRen = authoredLakes && HyRen.lakeRel ? null : PRen.editedLakes || PRen.terrainImport?.lakes;
         if (faithful) {
             G.TerrainImport.bind(PRen);
@@ -36,7 +39,7 @@
         const pal: any = {
             ...humanPalette(Cv, provCountry),
             species: Uint8Array.from(Cv.speciesLibraries.flatMap((s: any) => s.color)),
-            plate: catPalette(PRen.plates.length, 0.4, 0.78, 6),
+            plate: catPalette(plateSourceRen.plates.length, 0.4, 0.78, 6),
             basin: catPalette(HyRen.basinCount + 1, 0.45, 0.76, 7),
             dejure: Uint8Array.from((Cv.dejureTitles || []).flatMap((t: any) => t.rgb)) // 法理头衔：配色与历史时间线同一套
         };
@@ -139,12 +142,8 @@
             out[1] = c[1];
             out[2] = c[2];
         };
-        // 附庸国 → 直接宗主（-1 为独立）；地图上附庸只用同色系，不画斜纹
-        const VAS = (() => { const v = new Int16Array(Cv.countries.length).fill(-1); let any = false; Cv.countries.forEach((k: any, i: number) => { if (k.liege !== undefined && k.liege >= 0 && k.liege !== i) {
-            v[i] = k.liege;
-            any = true;
-        } }); return any ? v : null; })();
-        const fullCol = (topic: string, f: number, out: any) => {
+        // 地图上附庸国色已在 pal.country 中由顶层宗主同色系派生，不画斜纹
+        const fullCol = (topic: string, f: number, out: number[]) => {
             const y = (f / WRen) | 0, x = f - y * WRen, vi = Math.min(vH - 1, y >> 1) * vW + Math.min(vW - 1, x >> 1);
             // 标签取政区标签场（与显示用湖岸一致）：显示为陆地的湖岸格也有国家，显示为湖面的格不画国界
             const m = POL ? POL.MF[f] : null, k = m === null ? Cv.countryF[f] : m >= 2000000 ? m - 2000000 : m >= 1000000 ? provCountry[m - 1000000] : m < -1 ? -2 : m;
@@ -537,11 +536,196 @@
             POL = { M, MF, C, I: G.Edges.index(C, WRen, HRen), topicOf };
             return POL;
         }
-        const snowField = new Float32Array(WRen * HRen);
-        for (let i = 0; i < WRen * HRen; i++)
-            snowField[i] = ClRen.snow[i] === 1 ? .08 + .14 * Math.max(0, Math.min(1, -ClRen.Tann[i]/12)) :
-                SNOW_AMT[ClRen.snow[i]] || 0;
-        const frostField = Float32Array.from(ClRen.frost);
+        // 积雪叠色：无 snowLine 的旧存档/简化桩沿用按行双线性回退；标准世界按逐像素连续高程与雪线渲染，消除粗格锯齿。
+        const snowRows = new Float32Array(WRen * 2);
+        const snowRow = { ty: 0, r0: 0, r1: WRen };
+        let snowStart = -1;
+        function snowAmount(gx: number, row: ReturnType<typeof sampleRow>) {
+            if (snowStart !== row.r0) {
+                snowStart = row.r0;
+                for (let j = 0; j < snowRows.length; j++) {
+                    const i = j < WRen ? row.r0 + j : row.r1 + j - WRen;
+                    snowRows[j] = ClRen.snow[i] === 1 ? .08 + .14 * Math.max(0, Math.min(1, -ClRen.Tann[i]/12)) :
+                        SNOW_AMT[ClRen.snow[i]] || 0;
+                }
+            }
+            snowRow.ty = row.ty;
+            return sampleGrid(snowRows, gx, WRen, snowRow, WRen);
+        }
+        interface SnowSmoothFields {
+            perm: Float32Array;
+            winter: Float32Array;
+            seaIce: Float32Array;
+        }
+        let snowFieldsCache: SnowSmoothFields | null = null;
+        function blurMaskedSnow(raw: Float32Array, mask: Uint8Array, outsideDefault: number): Float32Array {
+            const N = WRen * HRen;
+            const tmpV = new Float32Array(N);
+            const tmpW = new Float32Array(N);
+            const outV = new Float32Array(N);
+            let src = raw;
+            let dst = outV;
+            // 仅对掩膜内部做 2 遍加权 3×3 盒式模糊；紧邻掩膜的外部 1 格顺带外推岸边值，避免海陆双线性边界被 0 拉低。
+            for (let pass = 0; pass < 2; pass++) {
+                for (let y = 0; y < HRen; y++) {
+                    const row = y * WRen;
+                    for (let x = 0; x < WRen; x++) {
+                        const xl = x === 0 ? WRen - 1 : x - 1;
+                        const xr = x + 1 === WRen ? 0 : x + 1;
+                        const i0 = row + xl, i1 = row + x, i2 = row + xr;
+                        const w0 = mask[i0], w1 = mask[i1], w2 = mask[i2];
+                        tmpV[i1] = (w0 ? src[i0] : 0) + (w1 ? src[i1] : 0) + (w2 ? src[i2] : 0);
+                        tmpW[i1] = w0 + w1 + w2;
+                    }
+                }
+                for (let y = 0; y < HRen; y++) {
+                    const yu = (y > 0 ? y - 1 : 0) * WRen;
+                    const ym = y * WRen;
+                    const yd = (y + 1 < HRen ? y + 1 : HRen - 1) * WRen;
+                    for (let x = 0; x < WRen; x++) {
+                        const sv = tmpV[yu + x] + tmpV[ym + x] + tmpV[yd + x];
+                        const sw = tmpW[yu + x] + tmpW[ym + x] + tmpW[yd + x];
+                        const idx = ym + x;
+                        dst[idx] = sw > 0 ? sv / sw : (mask[idx] ? src[idx] : outsideDefault);
+                    }
+                }
+                if (pass === 0) {
+                    const next = new Float32Array(N);
+                    src = dst;
+                    dst = next;
+                }
+            }
+            return dst;
+        }
+        function ensureSnowFields(): SnowSmoothFields {
+            if (snowFieldsCache) return snowFieldsCache;
+            const N = WRen * HRen;
+            const landMask = new Uint8Array(N);
+            const seaMask = new Uint8Array(N);
+            const permRaw = new Float32Array(N);
+            const winterRaw = new Float32Array(N);
+            const seaRaw = new Float32Array(N);
+            const snowArr = ClRen.snow;
+            const snowLineArr = ClRen.snowLine;
+            const pannArr = ClRen.Pann;
+            const tannArr = ClRen.Tann;
+            const lakeArr = HyRen.lake;
+            for (let y = 0; y < HRen; y++) {
+                const row = y * WRen;
+                const yu = (y > 0 ? y - 1 : 0) * WRen;
+                const yd = (y + 1 < HRen ? y + 1 : HRen - 1) * WRen;
+                for (let x = 0; x < WRen; x++) {
+                    const i = row + x;
+                    const isLandCell = elevRen[i] > 0 && !lakeArr[i];
+                    const code = snowArr[i];
+                    if (isLandCell) {
+                        landMask[i] = 1;
+                        if (code === 2) {
+                            permRaw[i] = 1;
+                            // 仅在高纬/寒带与冬雪带接壤的常年雪格延续冬雪底值，防止低纬孤立雪山脚下渗出粗格白晕。
+                            const xl = x === 0 ? WRen - 1 : x - 1;
+                            const xr = x + 1 === WRen ? 0 : x + 1;
+                            const nearWinter = snowArr[row + xl] === 1 || snowArr[row + xr] === 1 ||
+                                snowArr[yu + x] === 1 || snowArr[yd + x] === 1;
+                            if (nearWinter) {
+                                winterRaw[i] = 0.08 + 0.14 * Math.max(0, Math.min(1, -tannArr[i] / 12));
+                            }
+                        } else {
+                            if (snowLineArr && elevRen[i] > snowLineArr[i] + 30) {
+                                // 海拔已超雪线但气候引擎因干旱/背风升华判无常年雪，不误涂白。
+                                permRaw[i] = 0;
+                            } else if (pannArr) {
+                                const pu = Math.max(0, Math.min(1, (pannArr[i] - 18) / 57));
+                                permRaw[i] = pu * pu * (3 - 2 * pu);
+                            } else {
+                                permRaw[i] = 1;
+                            }
+                            if (code === 1) {
+                                winterRaw[i] = 0.08 + 0.14 * Math.max(0, Math.min(1, -tannArr[i] / 12));
+                            }
+                        }
+                    } else if (!lakeArr[i]) {
+                        seaMask[i] = 1;
+                        seaRaw[i] = code === 4 ? 0.8 : code === 3 ? 0.22 : 0;
+                    }
+                }
+            }
+            snowFieldsCache = {
+                perm: blurMaskedSnow(permRaw, landMask, 1),
+                winter: blurMaskedSnow(winterRaw, landMask, 0),
+                seaIce: blurMaskedSnow(seaRaw, seaMask, 0)
+            };
+            return snowFieldsCache;
+        }
+        function landSnowAmount(
+            gx: number,
+            gy: number,
+            row: ReturnType<typeof sampleRow>,
+            eBase: number,
+            eFine: number,
+            realSlope: number,
+            seasonal: boolean,
+            temp: number
+        ): number {
+            const snowLineArr = ClRen.snowLine;
+            if (!snowLineArr || snowLineArr.length < WRen * HRen) {
+                if (seasonal) {
+                    const u = Math.max(0, Math.min(1, (-1 - temp) / 4));
+                    return Math.max(sampleGrid(ClRen.snow, gx, WRen, row, WRen) >= 1.5 ? 0.86 : 0, 0.34 * u * u * (3 - 2 * u));
+                }
+                return snowAmount(gx, row);
+            }
+            const fields = ensureSnowFields();
+            // 融合等高线同源连续高程与山影精细山脊/河谷起伏，使雪线严丝合缝贴合等高线与山体立体脉络。
+            const eSnow = eBase + (eFine - eBase) * 0.62;
+            const sl = sampleGrid(snowLineArr, gx, WRen, row, WRen);
+            const halfBand = sl < 450 ? 220 : 165;
+            let perennial = 0;
+            if (eSnow > sl - halfBand - 115) {
+                const perm = sampleGrid(fields.perm, gx, WRen, row, WRen);
+                if (perm > 0.005) {
+                    const jitter = wrappedReliefNoise(gx, gy + 37.3, 2, 36) * 1.4;
+                    const steepShift = realSlope > 0.16 ? Math.min(130, (realSlope - 0.16) * 260) : 0;
+                    const u = (eSnow - (sl + jitter + steepShift - halfBand)) / (2 * halfBand);
+                    if (u > 0) {
+                        const t = u >= 1 ? 1 : u * u * (3 - 2 * u);
+                        perennial = 0.86 * t * perm;
+                    }
+                }
+            }
+            if (seasonal) {
+                const localTemp = temp - 0.0065 * (eSnow - eBase);
+                const u = Math.max(0, Math.min(1, (-0.6 - localTemp) / 4.2));
+                const seasonSnow = 0.34 * u * u * (3 - 2 * u);
+                return perennial > seasonSnow ? perennial : seasonSnow;
+            }
+            const winter = sampleGrid(fields.winter, gx, WRen, row, WRen);
+            return perennial > winter ? perennial : winter;
+        }
+        function seaSnowAmount(
+            gx: number,
+            gy: number,
+            row: ReturnType<typeof sampleRow>,
+            seasonal: boolean,
+            temp: number
+        ): number {
+            if (seasonal) {
+                const u = Math.max(0, Math.min(1, (-1.5 - temp) / 3));
+                return 0.4 * u * u * (3 - 2 * u);
+            }
+            if (!ClRen.snowLine || ClRen.snowLine.length < WRen * HRen) {
+                return snowAmount(gx, row);
+            }
+            const base = sampleGrid(ensureSnowFields().seaIce, gx, WRen, row, WRen);
+            if (base <= 0.015) return 0;
+            if (base >= 0.785) return base;
+            // 在海冰过渡边缘引入跨经线无缝微扰，打破粗格直线感。
+            const edge = wrappedReliefNoise(gx, gy + 71.7, 2, 24) * 0.0042;
+            const v = base + edge;
+            return v <= 0 ? 0 : v >= 0.8 ? 0.8 : v;
+        }
+        // 双线性采样只读，直接复用气候层的逐格霜冻值。
+        const frostField: Uint8Array = ClRen.frost;
         function bl3(t: any, gx: number, gy: number) {
             const gw = t.gw, gh = t.gh, A = t.arr;
             const fx = gx / WRen * gw - 0.5, fy = Math.min(gh - 1.001, Math.max(0, gy / HRen * gh - 0.5));

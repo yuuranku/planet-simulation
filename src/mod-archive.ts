@@ -146,17 +146,26 @@
         }
     }
     async function directory(blob: Blob) {
-        const end = blob.size - 22;
-        check(end >= 0, 'ZIP 目录缺失');
-        const tail = await view(blob, end, 22);
-        const count = tail.getUint16(10, true),
-            length = tail.getUint32(12, true),
-            start = tail.getUint32(16, true);
+        check(blob.size >= 22, 'ZIP 目录缺失');
+        // 兼容标准 ZIP 末尾注释（最长 65535 字节），逆序搜索合法 EOCD 记录。
+        const searchLen = Math.min(blob.size, 22 + 65535);
+        const searchBase = blob.size - searchLen;
+        const tailBuf = await view(blob, searchBase, searchLen);
+        let eocdPos = -1;
+        for (let i = searchLen - 22; i >= 0; i--) {
+            if (tailBuf.getUint32(i, true) === 0x06054b50 && i + 22 + tailBuf.getUint16(i + 20, true) === searchLen) {
+                eocdPos = i;
+                break;
+            }
+        }
+        check(eocdPos >= 0, 'ZIP 目录缺失');
+        const end = searchBase + eocdPos;
+        const count = tailBuf.getUint16(eocdPos + 10, true),
+            length = tailBuf.getUint32(eocdPos + 12, true),
+            start = tailBuf.getUint32(eocdPos + 16, true);
         check(
-            tail.getUint32(0, true) === 0x06054b50 &&
-                !tail.getUint32(4, true) &&
-                !tail.getUint16(20, true) &&
-                count === tail.getUint16(8, true) &&
+            !tailBuf.getUint32(eocdPos + 4, true) &&
+                count === tailBuf.getUint16(eocdPos + 8, true) &&
                 count > 0 &&
                 count <= 8193 &&
                 length <= 8 * MiB &&
@@ -202,8 +211,9 @@
                         : ++files <= 4097 && size <= (path.startsWith('packages/') ? maxPackage : maxFile)),
                 path + ' 展开容量或资源项数超限'
             );
+            check(!(flags & 1), path + ' ZIP 已加密，请不要设置密码');
             check(
-                !(flags & ~2054) && ((method === 0 && size === packed) || method === 8),
+                !(flags & ~2062) && ((method === 0 && size === packed) || method === 8),
                 path + ' ZIP 压缩方式或长度错误'
             );
             entries.push({ path, size, packed, flags, method, crc, offset: u32(pos + 42) });
@@ -217,13 +227,17 @@
             check(offset === cursor && offset + 30 <= start, path + ' ZIP 文件区间异常');
             const h = await view(blob, offset, Math.min(start - offset, 30 + new TextEncoder().encode(path).length));
             const len = h.getUint16(26, true);
+            const hasDD = (e.flags & 8) !== 0;
+            const lhCrc = h.getUint32(14, true);
+            const lhPacked = h.getUint32(18, true);
+            const lhSize = h.getUint32(22, true);
             check(
                 h.getUint32(0, true) === 0x04034b50 &&
                     h.getUint16(6, true) === e.flags &&
                     h.getUint16(8, true) === e.method &&
-                    h.getUint32(14, true) === e.crc &&
-                    h.getUint32(18, true) === e.packed &&
-                    h.getUint32(22, true) === e.size &&
+                    (lhCrc === e.crc || (hasDD && lhCrc === 0)) &&
+                    (lhPacked === e.packed || (hasDD && lhPacked === 0)) &&
+                    (lhSize === e.size || (hasDD && lhSize === 0)) &&
                     30 + len === h.byteLength &&
                     nameAt(h, 30, len) === path,
                 path + ' ZIP 本地文件头不匹配'
@@ -231,6 +245,19 @@
             e.offset = offset + 30 + len + h.getUint16(28, true);
             cursor = e.offset + e.packed;
             check(cursor <= start, path + ' ZIP 数据越界');
+            if (hasDD) {
+                // 标准流式 ZIP Data Descriptor：16 字节（含 0x08074b50 签名）或 12 字节（无签名）。
+                check(cursor + 12 <= start, path + ' ZIP 数据描述符截断');
+                const dd = await view(blob, cursor, Math.min(16, start - cursor));
+                if (dd.byteLength >= 16 && dd.getUint32(0, true) === 0x08074b50 &&
+                    dd.getUint32(4, true) === e.crc && dd.getUint32(8, true) === e.packed && dd.getUint32(12, true) === e.size) {
+                    cursor += 16;
+                } else if (dd.getUint32(0, true) === e.crc && dd.getUint32(4, true) === e.packed && dd.getUint32(8, true) === e.size) {
+                    cursor += 12;
+                } else {
+                    throw Error(path + ' ZIP 数据描述符不匹配');
+                }
+            }
         }
         check(cursor === start, 'ZIP 数据与目录区间异常');
         return { entries, total };

@@ -1,16 +1,66 @@
   // 星球推演 · 城市生成器源码/src/site.js
 // 圈内待转片段提供的全局，拼装时清理
+  interface TownFineTerrain {
+    nf: number;
+    cf: number;
+    dem: Float32Array;
+    depth: Float32Array;
+    wd: Float32Array;
+    rd: Float32Array;
+    cd: Float32Array;
+    kind: Uint8Array;
+    lakeDistance: Float32Array | null;
+    coast: ReturnType<typeof dressCoast> | null;
+    realm?: {
+      dominant: number; share: number;
+      zone: Uint8Array; power: Uint8Array; seam: Uint8Array;
+      frost?: ReturnType<typeof frostValley>;
+    };
+    ancient?: { ridge: Uint8Array; forest?: Uint8Array };
+    deep?: {
+      ridge: Uint8Array; reserve: Uint8Array; glow: Uint8Array; food: Uint8Array;
+      shells: DeepFooting[]; cave: boolean; sealed: boolean; cs: number; sn: number;
+    };
+  }
+  type FineTownSite = InstanceType<typeof Site> & { fine: TownFineTerrain };
+  type DeepTownSite = FineTownSite & { fine: { deep: NonNullable<TownFineTerrain['deep']> } };
+  type MagicTownSite = FineTownSite & { fine: { realm: NonNullable<TownFineTerrain['realm']> } };
+  interface TownSiteInput {
+    frame: { n: number; cell: number; half: number };
+    elevation: Float32Array;
+    land: Float32Array;
+    waterKind: Uint8Array;
+    fine?: TownFineTerrain | null;
+    climate: TownClimate & { snowLineM: number; veg: number };
+    city: {
+      population: number;
+      refuge?: { capacity: number; heat: number };
+      deep?: { terrain: string };
+      treeCity?: boolean;
+      tier?: string;
+      naturalSite?: { proto: string };
+    };
+    region?: { archipelago?: boolean };
+    geo?: TownGeography;
+    wetland?: Float32Array;
+    spring?: { x: number; y: number; r: number; heading: number };
+    hydro?: { creeks: Float32Array[] };
+    navigation?: { radius: number; seed: number };
+    freshLake?: Uint8Array | null;
+    rivers: { shaped?: boolean; pts: ArrayLike<number> }[];
+    key: { worldSeed: number; cityIndex: number };
+  }
   var Site = class {
-    input: any;
+    input: TownSiteInput;
     n: number;
     cell: number;
     half: number;
-    elev: any;
-    land: any;
-    kind: any;
+    elev: Float32Array;
+    land: Float32Array;
+    kind: Uint8Array;
     /** 河道段：ax,ay,bx,by,wa,wb */
     rseg: Float64Array;
-    rgrid: any;
+    rgrid: InstanceType<typeof Grid>;
     rstamp: Int32Array;
     rmark: number = 1;
     slope: Float32Array;
@@ -18,14 +68,15 @@
     riverD: Float32Array;
     maxRiverW: number = 0;
     /** 城图用河道（世界河段 + 格下河曲），x,y,w */
-    rivers: any[] = [];
+    rivers: Float64Array[] = [];
     /** 精细地形与水面（先地形后城市）：dem 地面、wd 离水距离（水中为负）、rd 离河距离 */
-    fine: any = null;
+    fine: TownFineTerrain | null = null;
+    declare townHills?: (x: number, y: number) => number;
     declare hasSnow: boolean;
-    declare freshD: any;
-    declare landscape: any;
-    declare hearth: any;
-    constructor(input: any) {
+    declare freshD: Float32Array;
+    declare landscape: ReturnType<typeof cityLandscape>;
+    declare hearth?: number[];
+    constructor(input: TownSiteInput) {
       this.input = input;
       const f = input.frame;
       this.n = f.n;
@@ -36,7 +87,7 @@
       this.kind = input.waterKind;
       this.fine = input.fine || null;
       this.hasSnow = (this.fine?.dem || this.elev).some((h: number) => h > input.climate.snowLineM);
-      this.rivers = input.rivers.map((r: {shaped?: boolean; pts: ArrayLike<number>}, k: number) => r.shaped ? Float64Array.from(r.pts) : this.meander(r.pts, hash32("river", input.key.worldSeed, input.key.cityIndex, k)));
+      this.rivers = input.rivers.map((r, k) => r.shaped ? Float64Array.from(r.pts) : this.meander(r.pts, hash32("river", input.key.worldSeed, input.key.cityIndex, k)));
       const segs: number[] = [];
       for (const p of this.rivers) {
         for (let i = 3; i < p.length; i += 3) {
@@ -177,7 +228,7 @@
       return this.bil(this.slope, x, y);
     }
     fbil(F: ArrayLike<number>, x: number, y: number) {
-      const fz = this.fine, nf = fz.nf, c = fz.cf, h = this.half;
+      const fz = this.fine!, nf = fz.nf, c = fz.cf, h = this.half;
       let fx = (x + h) / c, fy = (y + h) / c;
       fx = fx < 0 ? 0 : fx > nf - 1.0001 ? nf - 1.0001 : fx;
       fy = fy < 0 ? 0 : fy > nf - 1.0001 ? nf - 1.0001 : fy;
@@ -263,7 +314,7 @@
       const a=this.fine?.ancient;
       return a?.forest ? this.fbil(a.ridge,x,y) : 0;
     }
-    rootFree(poly: any[]) {
+    rootFree(poly: number[]) {
       if(!this.fine?.ancient?.forest)return true;
       const [x0,y0,x1,y1]=bboxOf(poly),step=Math.min(5,this.fine.cf);
       for(let j=poly.length-2,i=0;i<poly.length;j=i,i+=2) {
@@ -285,7 +336,7 @@
       return true;
     }
     /** 多边形（含边上加密点）全在陆上 */
-    polyDry(p: any[], buffer: number = 0, step: number = 3) {
+    polyDry(p: number[], buffer: number = 0, step: number = 3) {
       if(this.fine?.ancient?.forest && !this.rootFree(p))return false;
       const n = p.length;
       if (this.fine && this.fine.cd) {
@@ -321,7 +372,7 @@
   };
   // 寻路内核（Rust path.rs）：无回调时整表进出、堆序与 JS 逐字一致；
   // 带 canTraverse 回调的调用（湖岸 straight/clear 判定）留在 JS，两处都是低频。
-  const trapMapTown: WeakMap<object, Set<() => void>> = ((globalThis as any).__atlasWasmTraps ||= new WeakMap());
+  const trapMapTown: WeakMap<object, Set<() => void>> = ((globalThis as { __atlasWasmTraps?: WeakMap<object, Set<() => void>> }).__atlasWasmTraps ||= new WeakMap());
   function registerWasmTrapTown(ex: object | null | undefined, fb: () => void) {
     if (!ex || typeof ex !== 'object') return;
     let set = trapMapTown.get(ex);
@@ -336,12 +387,19 @@
     }
     fb();
   }
-  let pathKernel: any;
+  type TownPathKernel = WebAssembly.Exports & {
+      memory: WebAssembly.Memory;
+      path_prepare(n: number, count: number): number;
+      path_buffer(index: number): number;
+      path_astar(n: number, start: number, goal: number, scale: number, limit: number): number;
+      path_dijkstra(n: number, count: number): void;
+  };
+  let pathKernel: TownPathKernel | null = null;
   function bindTownPaths(instance: WebAssembly.Instance | null | undefined) {
     const expathKernel = instance && instance.exports;
     // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
     if (!expathKernel || !expathKernel['memory'] || ['path_astar','path_buffer','path_dijkstra','path_prepare'].some(n => typeof expathKernel[n] !== 'function')) { bindTownPathsFallback(); return; }
-    pathKernel = expathKernel;
+    pathKernel = expathKernel as TownPathKernel;
     registerWasmTrapTown(expathKernel, () => { if (pathKernel === expathKernel) bindTownPathsFallback(); });
     }
   function bindTownPathsFallback() {
@@ -351,7 +409,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711perf1', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=180010', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;
@@ -382,9 +440,9 @@
         try {
           const { memory, path_prepare, path_buffer, path_astar } = kernel;
           if (path_prepare(n, 0)) {
-            new Float32Array(memory.buffer, path_buffer(0), N).set(cost);
+            new Float32Array(memory.buffer, path_buffer(0) >>> 0, N).set(cost);
             const len = path_astar(n, start, goal, hScale, limitU32);
-            if (len > 0) return Array.from(new Int32Array(memory.buffer, path_buffer(4), len));
+            if (len > 0) return Array.from(new Int32Array(memory.buffer, path_buffer(4) >>> 0, len));
             return null;
           }
         } catch (e) { poisonWasmTown(kernel, () => { if (pathKernel === kernel) bindTownPathsFallback(); }); }
@@ -405,20 +463,20 @@
         try {
           const { memory, path_prepare, path_buffer, path_dijkstra } = kernel;
           if (path_prepare(n, srcs.length)) {
-            new Float32Array(memory.buffer, path_buffer(0), N).set(cost);
-            new Int32Array(memory.buffer, path_buffer(5), srcs.length).set(srcs);
+            new Float32Array(memory.buffer, path_buffer(0) >>> 0, N).set(cost);
+            new Int32Array(memory.buffer, path_buffer(5) >>> 0, srcs.length).set(srcs);
             path_dijkstra(n, srcs.length);
-            return new Float32Array(memory.buffer, path_buffer(1), N).slice();
+            return new Float32Array(memory.buffer, path_buffer(1) >>> 0, N).slice();
           }
         } catch (e) { poisonWasmTown(kernel, () => { if (pathKernel === kernel) bindTownPathsFallback(); }); }
       }
     }
     return dijkstraJs(n, cost, sources);
   }
-  if (typeof self !== 'undefined') (self as any).TownPathKernel = { astar, dijkstra, buildCost, terrainPrep, bindTerrainPrep, bindTerrainPrepFallback, bindTownPaths, bindTownPathsFallback, bindCostKernel, bindCostKernelFallback, ensureTownPathKernel };
-  function astarJs(n: number, cost: any, start: number, goal: number, hScale: number, maxExpand: number = 4e5, canTraverse?: any) {
+  if (typeof self !== 'undefined') Object.assign(self, { TownPathKernel: { astar, dijkstra, buildCost, terrainPrep, bindTerrainPrep, bindTerrainPrepFallback, bindTownPaths, bindTownPathsFallback, bindCostKernel, bindCostKernelFallback, ensureTownPathKernel } });
+  function astarJs(n: number, cost: ArrayLike<number>, start: number, goal: number, hScale: number, maxExpand: number = 4e5, canTraverse?: ((from: number, to: number) => unknown) | null) {
     const N = n * n, g = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
-    const heap: any[] = [], hf: any[] = [];
+    const heap: number[] = [], hf: number[] = [];
     const gi = goal % n, gj = goal / n | 0;
     const h = (k2: number) => {
       const i = k2 % n, j = k2 / n | 0, dx = Math.abs(i - gi), dy = Math.abs(j - gj);
@@ -437,7 +495,7 @@
       }
     };
     const pop = () => {
-      const top = heap[0], lk = heap.pop(), lf = hf.pop();
+      const top = heap[0], lk = heap.pop()!, lf = hf.pop()!;
       if (heap.length) {
         heap[0] = lk;
         hf[0] = lf;
@@ -494,8 +552,8 @@
     }
     return path.reverse();
   }
-  function dijkstraJs(n: number, cost: ArrayLike<number>, sources: any) {
-    const N = n * n, g = new Float32Array(N).fill(Infinity), heap: any[] = [], hf: any[] = [];
+  function dijkstraJs(n: number, cost: ArrayLike<number>, sources: Iterable<number> | null | undefined) {
+    const N = n * n, g = new Float32Array(N).fill(Infinity), heap: number[] = [], hf: number[] = [];
     const push = (k: number, f: number) => {
       heap.push(k);
       hf.push(f);
@@ -509,7 +567,7 @@
       }
     };
     const pop = () => {
-      const top = heap[0], lk = heap.pop(), lf = hf.pop();
+      const top = heap[0], lk = heap.pop()!, lf = hf.pop()!;
       if (heap.length) {
         heap[0] = lk;
         hf[0] = lf;
@@ -527,7 +585,7 @@
       }
       return top;
     };
-    for (const s of sources) if (isFinite(cost[s])) {
+    for (const s of sources || []) if (isFinite(cost[s])) {
       g[s] = 0;
       push(s, 0);
     }
@@ -553,18 +611,28 @@
   }
   // 代价场内核（Rust cost.rs）：fbil 采样与逐格算术在 Rust 按原式复刻；
   // snowMask/realmBad/attract 三项纯判定在 JS 预计算整表（attract 含 Math.exp 留 JS 保证逐位一致）。
-  let costKernel: any;
-  function bindCostKernel(instance: any) {
+  type TownCostKernel = WebAssembly.Exports & {
+      memory: WebAssembly.Memory;
+      cost_buffer(index: number): number;
+      cost_prepare(n: number, nf: number, snow: number, realm: number, attract: number, deep: number,
+          sealed: number, ancient: number, creek: number): number;
+      cost_run(n: number, nf: number, cf: number, half: number, cell: number, forBuild: number,
+          slopeCost: number, maxSlope: number, floodBand: number, creekBand: number, snow: number,
+          realm: number, attract: number, deep: number, sealed: number, ancient: number,
+          ancientForest: number, creek: number): void;
+  };
+  let costKernel: TownCostKernel | null = null;
+  function bindCostKernel(instance: WebAssembly.Instance | null) {
     const excostKernel = instance && instance.exports;
     // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
-    if (!excostKernel || !excostKernel.memory || ['cost_buffer','cost_prepare','cost_run'].some(n => typeof excostKernel[n] !== 'function')) { bindCostKernelFallback(); return; }
-    costKernel = excostKernel;
+    if (!excostKernel || !excostKernel['memory'] || ['cost_buffer','cost_prepare','cost_run'].some(n => typeof excostKernel[n] !== 'function')) { bindCostKernelFallback(); return; }
+    costKernel = excostKernel as TownCostKernel;
     registerWasmTrapTown(excostKernel, () => { if (costKernel === excostKernel) bindCostKernelFallback(); });
     }
   function bindCostKernelFallback() {
     costKernel = null;
   }
-  function buildCost(site: any, p: any, forBuild: any) {
+  function buildCost(site: InstanceType<typeof Site>, p: Parameters<typeof buildCostJs>[1], forBuild: boolean) {
     if (costKernel && typeof costKernel.cost_prepare === 'function') {
       const n = site.n, N = n * n, fine = site.fine;
       const isU8 = (a: unknown) => ArrayBuffer.isView(a) && (a as { BYTES_PER_ELEMENT?: unknown }).BYTES_PER_ELEMENT === 1;
@@ -596,7 +664,7 @@
         if (hasSnow) for (let k = 0; k < N; k++) snowMask[k] = site.snowAt(site.X(k % n), site.Y(k / n | 0)) ? 1 : 0;
         const realmBad = new Uint8Array(hasRealm ? N : 0);
         if (hasRealm) for (let k = 0; k < N; k++) {
-          const soil = magicCover(site, site.X(k % n), site.Y(k / n | 0));
+          const soil = magicCover(site as MagicTownSite, site.X(k % n), site.Y(k / n | 0));
           realmBad[k] = soil === COVER['rock'] || soil === COVER['marsh'] ? 1 : 0;
         }
         const attract = new Float64Array(attractOn ? N : 0);
@@ -633,10 +701,10 @@
     }
     return buildCostJs(site, p, Boolean(forBuild));
   }
-  function buildCostJs(site: any, p: { slopeCost: number; maxSlope: number; floodBand: number; wArterial: number; waterAttract: number }, forBuild: boolean) {
+  function buildCostJs(site: InstanceType<typeof Site>, p: { slopeCost: number; maxSlope: number; floodBand: number; wArterial: number; waterAttract: number }, forBuild: boolean) {
     const n = site.n, N = n * n, cost = new Float32Array(N);
     const s0 = 0.08;
-    const creek = !forBuild && site.input?.hydro?.creeks?.length ? site.fine.cd : null;
+    const creek = !forBuild && site.input?.hydro?.creeks?.length ? (site.fine?.cd ?? null) : null;
     const creekBand2 = site.cell * 0.65 + p.wArterial / 2;
     for (let k = 0; k < N; k++) {
       if (site.land[k] <= 0 || site.kind[k] === 4 || forBuild && site.snowAt(site.X(k % n), site.Y(k / n | 0))) {
@@ -657,7 +725,7 @@
         } else c+=height*height*(forBuild?5.1:2.7);
       }
       if (site.fine?.realm) {
-        const soil = magicCover(site,site.X(k % n),site.Y(k / n | 0));
+        const soil = magicCover(site as MagicTownSite,site.X(k % n),site.Y(k / n | 0));
         // 选址优先选避开热缝、沼地的地块，保留沿岸交通。
         if (soil === COVER['rock'] || soil === COVER['marsh']) c += forBuild ? 1.4 : .65;
       }

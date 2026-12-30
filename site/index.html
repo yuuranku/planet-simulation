@@ -4,18 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0c0d10">
-  <title>星球推演 1.7.11</title>
+  <title>星球推演 1.8.0</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%230c0d10'/%3E%3Ccircle cx='23' cy='18' r='11' fill='none' stroke='%23f2efe6' stroke-width='2'/%3E%3Cpath d='M4 38 30 4' stroke='%23ff4f00' stroke-width='5'/%3E%3C/svg%3E">
-  <script src="entry-init.js"></script>
+  <script src="entry-init.js?v=180010"></script>
   <link rel="preload" href="app/fonts/NotoSerifSC-Bold-home.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app/site.css?v=1703r1">
-  <link rel="stylesheet" href="app/home.css?v=1711r9">
-  <link rel="stylesheet" href="app/android.css?v=1703r1">
-  <script src="app/viewport.js?v=1703r2"></script>
-  <script defer src="app/planet.js?v=1711perf1"></script>
-  <script defer src="app/mod-navigation.js?v=1711overlay8"></script>
-  <script defer src="app/site.js?v=1711perf1"></script>
-  <link rel="stylesheet" href="engine/app/mod-manager.css?build=1711playset2">
+  <link rel="stylesheet" href="app/site.css?v=180010">
+  <link rel="stylesheet" href="app/home.css?v=180010">
+  <link rel="stylesheet" href="app/android.css?v=180010">
+  <script src="app/viewport.js?v=180010"></script>
+  <script defer src="app/planet.js?v=180010"></script>
+  <script defer src="app/mod-navigation.js?v=180010"></script>
+  <script defer src="app/site.js?v=180010"></script>
+  <link rel="stylesheet" href="engine/app/mod-manager.css?build=180010">
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -241,8 +241,8 @@
     <!-- 首页：观测窗 -->
     <section id="home" aria-label="世界总览">
       <header class="ob-top">
-        <button type="button" class="brand" data-go="overview" aria-label="星球推演 1.7.11">
-          <svg class="g" aria-hidden="true"><use href="#g-globe"/></svg><b>星球推演 1.7.11</b><span class="x-ext" lang="en">Fault Atlas</span>
+        <button type="button" class="brand" data-go="overview" aria-label="星球推演 1.8.0">
+          <svg class="g" aria-hidden="true"><use href="#g-globe"/></svg><b>星球推演 1.8.0</b><span class="x-ext" lang="en">Fault Atlas</span>
         </button>
         <span class="ob-top-r"><span id="engineState">引擎未连接</span><span id="worldTally">—</span><button type="button" class="theme-btn" data-theme-toggle title="切换黑白界面" aria-label="切换黑白界面"><svg class="icon"><use href="#i-contrast"/></svg><span class="theme-name">白色</span></button></span>
       </header>
@@ -298,11 +298,12 @@
           <button type="button" id="openNativeMods"><b>模组管理</b><span id="modCount">—</span></button>
           <button type="button" data-sheet="library"><svg class="g" aria-hidden="true"><use href="#g-dots"/></svg><b>文化库</b><span data-count="library">—</span></button>
           <button type="button" data-sheet="religions"><svg class="g" aria-hidden="true"><use href="#g-radial"/></svg><b>宗教库</b><span data-count="religions">—</span></button>
-          <button type="button" data-sheet="species"><svg class="g" aria-hidden="true"><use href="#g-head"/></svg><b>种族库</b><span data-count="species">—</span></button>
+          <button type="button" data-sheet="species"><svg class="g" aria-hidden="true"><use href="#g-head"/></svg><b>物种库</b><span data-count="species">—</span></button>
+          <button type="button" data-sheet="resources"><svg class="g" aria-hidden="true"><use href="#g-layers"/></svg><b>资源库</b><span data-count="resources">—</span></button>
         </nav>
-        <span class="note">世界按浏览器与端口保存在本机；换端口或换浏览器看不到旧世界时，请去旧端口导出 .planet.zip 再导入。</span>
+        <span class="note">世界保存在本机。更换浏览器或端口前，请先导出 .planet.zip，切换后再导入。</span>
         <button type="button" class="link" data-sheet="notes">更新说明</button>
-        <span class="ver">v1.7.11</span>
+        <span class="ver">v1.8.0</span>
       </footer>
     </section>
 
@@ -355,7 +356,7 @@
 
     <section id="failure" hidden role="alert">
       <span class="code">ERR</span><p></p>
-      <div><button type="button" class="key key-line" data-go="overview">回到总览</button><button type="button" class="key key-build" id="retry">重新推演</button></div>
+      <div><button type="button" class="key key-line" data-go="overview">回到总览</button><button type="button" class="key key-line" id="returnEditor" data-go="edit" hidden>返回编辑修改</button><button type="button" class="key key-build" id="retry">重新推演</button></div>
     </section>
 
     <footer id="statusbar"><span class="sb-code" id="sbCode">M·A1</span><span id="topicStatus">地形与水系</span><span id="worldStats"></span></footer>
@@ -397,7 +398,7 @@
       <header class="st-head">
         <div>
           <h2 id="stTitle">存档位置</h2>
-          <p class="st-sub" id="stSub">管理本机世界存档、快照、照片与城图的保存文件夹</p>
+          <p class="st-sub" id="stSub">每个世界独立保存在 worlds/ 下的单独文件夹，删除世界会自动清理该文件夹</p>
         </div>
         <button type="button" class="st-x" id="stClose" aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
       </header>

@@ -103,6 +103,10 @@ test("WorldStore: 多 rulesVersion 共存、删首项不误抢置顶、一端删
                 transaction() {
                     const tx = {
                         oncomplete: null, onerror: null, onabort: null, _ops: 0,
+                        abort() {
+                            tx.oncomplete = null;
+                            queueMicrotask(() => tx.onabort?.());
+                        },
                         objectStore() {
                             return {
                                 get(k) {
@@ -176,7 +180,12 @@ test("WorldStore: 多 rulesVersion 共存、删首项不误抢置顶、一端删
     // 3) w2 删除 B 后，正在游玩 B 的 w1 修改 B 并保存 -> B_edited 必须按 upsert 保住而不丢失
     await w2.save([D]); // IDB 仅剩 [D]
     const BEdited = { ...B, name: "B-已编辑" };
+    await assert.rejects(w1.save([BEdited, D], { source: B }), /被替换或删除/);
+    assert.equal(w2.list().some((w) => w.key === "B"), false);
+    // 显式新建，不携带正在编辑的来源，仍可另存。用原来源继续写回须检测同键冲突。
     await w1.save([BEdited, D]);
+    await assert.rejects(w1.save([B, D], { source: B }), /其他窗口已更改/);
+    await w1.save([{ ...BEdited, updated: 19 }, D], { source: { ...BEdited, updated: 10 } });
     const afterUpsert = w1.list().filter((x) => !x.builtin);
     assert.ok(afterUpsert.some((x) => x.key === "B" && x.name === "B-已编辑"), "正在编辑并保存的世界不得因另一端删除而静默蒸发");
 });

@@ -17,7 +17,7 @@
             return S.F;
         if (S.pending !== d) {
             S.pending = d;
-            S.loading = app.call('compoFields', { terrainKey: d === app.data ? undefined : d.key }).then((m: any) => {
+            S.loading = app.call('compoFields', { terrainKey: d === app.data ? undefined : d.key }).then((m: {data:unknown}) => {
                 if (S.pending !== d)
                     return;
                 S.pending = null;
@@ -25,24 +25,24 @@
                     return;
                 S.data = d;
                 S.F = m.data;
-                S.F.ancients = (d.magic?.sites || []).filter((o: { metrics: { ancient?: boolean }; proto?: string }) => o.metrics.ancient && o.proto!=='magic-worldtree')
-                    .map((s: any) => ({...s,cos:Math.cos((s.y/d.H-.5)*Math.PI)}));
-                if (d.magic) S.F.maelstroms = d.magic.sites.filter((s: any) => s.proto === 'magic-maelstrom');
+                S.F.ancients = (d.magic?.sites || []).filter((o: { metrics?: { ancient?: boolean }; proto?: string }) => o?.metrics?.ancient && o.proto!=='magic-worldtree')
+                    .map((s: {y:number}) => ({...s,cos:Math.cos((s.y/d.H-.5)*Math.PI)}));
+                if (d.magic) S.F.maelstroms = (d.magic.sites || []).filter((s: {proto?:string}) => s?.proto === 'magic-maelstrom');
                 S.tiles.clear();
                 S.cache = null;
                 app.map?.draw();
-            }).catch((e: any) => { if (S.pending === d)
+            }).catch((e: unknown) => { if (S.pending === d)
                 S.pending = null; console.warn(e); });
         }
         return null;
     }
     const wrapX = (x: number, W: number) => ((x % W) + W) % W;
-    function bil(A: any, F: any, gx: number, gy: number) {
+    function bil(A: ArrayLike<number>, F: { W: number; H: number }, gx: number, gy: number) {
         const W = F.W, H = F.H;
         const sx = wrapX(gx - 0.5, W), sy = Math.min(H - 1.001, Math.max(0, gy - 0.5)), xi = sx | 0, tx = sx - xi, xj = xi + 1 === W ? 0 : xi + 1, yi = sy | 0, ty = sy - yi, yj = Math.min(H - 1, yi + 1);
         return (A[yi * W + xi] * (1 - tx) + A[yi * W + xj] * tx) * (1 - ty) + (A[yj * W + xi] * (1 - tx) + A[yj * W + xj] * tx) * ty;
     }
-    const cellOf = (F: any, gx: number, gy: number) => Math.min(F.H - 1, Math.max(0, Math.floor(gy))) * F.W + Math.floor(wrapX(gx, F.W));
+    const cellOf = (F: { W: number; H: number }, gx: number, gy: number) => Math.min(F.H - 1, Math.max(0, Math.floor(gy))) * F.W + Math.floor(wrapX(gx, F.W));
     function hash(a: number, b: number, c: number) { let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul((b | 0) + 7919, 0x165667b1) ^ Math.imul((c | 0) + 104729, 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0; }
     const rnd = (h: number, k: number) => (hash(h, k, 77) & 0xffff) / 65536;
     const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -60,7 +60,7 @@
             return m;
     } return NMAX; }
     // 同一种地物轮换几个手绘版本（同一只手画的不同剪影），一片山、一片林不再像复制粘贴
-    const VAR: any = { T0: [['T', 0], ['M', 0], ['M', 1], ['M', 2], ['M', 3]], T1: [['T', 1], ['M', 4], ['M', 5], ['M', 6], ['M', 7]], T2: [['T', 2], ['M', 8], ['M', 10], ['M', 11]], T3: [['T', 3], ['M', 9], ['M', 10]],
+    const VAR: Record<string, [string, number][]> = { T0: [['T', 0], ['M', 0], ['M', 1], ['M', 2], ['M', 3]], T1: [['T', 1], ['M', 4], ['M', 5], ['M', 6], ['M', 7]], T2: [['T', 2], ['M', 8], ['M', 10], ['M', 11]], T3: [['T', 3], ['M', 9], ['M', 10]],
         T4: [['T', 4], ['M', 12], ['M', 15]], T5: [['T', 5], ['M', 13], ['M', 14]], T8: [['T', 8], ['W', 0], ['W', 1], ['W', 2], ['W', 3]], T9: [['T', 9], ['W', 4], ['W', 5]],
         T10: [['T', 10], ['W', 6], ['W', 7], ['W', 8]], T11: [['T', 11], ['W', 9], ['W', 10]], T12: [['T', 12], ['W', 12], ['W', 13], ['T', 12], ['W', 11]], T13: [['T', 13], ['W', 14], ['W', 15]] };
     function tile(F: any, n: number, tx: number, ty: number, clr: boolean, enchanted: boolean) {
@@ -113,7 +113,7 @@
                 }
             }
         }
-        T.sort((a: any, b: any) => a.y - b.y);
+        T.sort((a: {y:number}, b: {y:number}) => a.y - b.y);
         S.tiles.set(key, T);
         while (S.tiles.size > 1200)
             S.tiles.delete(S.tiles.keys().next().value);
@@ -122,7 +122,7 @@
     // ---------- 这一点画什么 ----------
     // 地形图集槽位：0 低山 1 中山 2 高山 3 双峰高山 4 雪山 5 雪峰群 6 丘 7 双丘 8 北方针叶 9 冷杉 10 落叶树 11 热带阔叶 12 雨林簇 13 金合欢 14 沙丘 15 湿地
     // 聚落图集槽位：0 都城 1 大都会 2 城市 3 城镇 4 村落 5 港口 6 圣城 7 要塞 8 遗迹 9 火山 10 草丛 11 灌丛 12 岩石 13 苔原 14 砾石 15 仙人掌
-    const FOREST: any = { 2: [8, 8, 8, 9], 4: [10, 10, 10, 9], 5: [9, 9, 9, 10], 10: [11, 11, 10, 11], 11: [12, 12, 11, 12] };
+    const FOREST: Partial<Record<number, number[]>> = { 2: [8, 8, 8, 9], 4: [10, 10, 10, 9], 5: [9, 9, 9, 10], 10: [11, 11, 10, 11], 11: [12, 12, 11, 12] };
     const barren = (z: number) => z === 2 || z === 3 || z === 4 || z === 6 || z === 8;
     function classify(F: any, gx: number, gy: number, sd: number, b: number, n: number, enchanted: boolean): any {
         const i = cellOf(F, gx, gy), fl = F.fl[i], zone = fl >>> 4;
@@ -235,31 +235,54 @@
         [34,655,256,231],[328,680,292,198],[625,695,302,186],[951,650,272,232],
         [25,936,291,276],[319,960,302,267],[630,1005,300,207],[933,976,306,226]
     ].map(([x,y,w,h])=>({x,y,w,h,pad:0}));
-    const GLY: Record<string, any> = { D: ancient, A: arcane, M: [{ "x": 0, "y": 0, "w": 178, "h": 67, "pad": 4 }, { "x": 178, "y": 0, "w": 156, "h": 79, "pad": 4 }, { "x": 334, "y": 0, "w": 197, "h": 81, "pad": 4 }, { "x": 531, "y": 0, "w": 192, "h": 72, "pad": 4 }, { "x": 723, "y": 0, "w": 222, "h": 115, "pad": 4 }, { "x": 0, "y": 115, "w": 220, "h": 120, "pad": 4 }, { "x": 220, "y": 115, "w": 215, "h": 150, "pad": 4 }, { "x": 435, "y": 115, "w": 223, "h": 130, "pad": 4 }, { "x": 658, "y": 115, "w": 177, "h": 206, "pad": 4 }, { "x": 0, "y": 321, "w": 223, "h": 199, "pad": 4 }, { "x": 223, "y": 321, "w": 236, "h": 164, "pad": 4 }, { "x": 459, "y": 321, "w": 231, "h": 180, "pad": 4 }, { "x": 690, "y": 321, "w": 208, "h": 184, "pad": 4 }, { "x": 0, "y": 520, "w": 244, "h": 159, "pad": 4 }, { "x": 244, "y": 520, "w": 245, "h": 164, "pad": 4 }, { "x": 489, "y": 520, "w": 246, "h": 140, "pad": 4 }], W: [{ "x": 0, "y": 0, "w": 101, "h": 156, "pad": 4 }, { "x": 101, "y": 0, "w": 114, "h": 173, "pad": 4 }, { "x": 215, "y": 0, "w": 147, "h": 181, "pad": 4 }, { "x": 362, "y": 0, "w": 168, "h": 182, "pad": 4 }, { "x": 530, "y": 0, "w": 104, "h": 198, "pad": 4 }, { "x": 634, "y": 0, "w": 190, "h": 201, "pad": 4 }, { "x": 824, "y": 0, "w": 131, "h": 139, "pad": 4 }, { "x": 0, "y": 201, "w": 210, "h": 160, "pad": 4 }, { "x": 210, "y": 201, "w": 184, "h": 170, "pad": 4 }, { "x": 394, "y": 201, "w": 202, "h": 167, "pad": 4 }, { "x": 596, "y": 201, "w": 207, "h": 207, "pad": 4 }, { "x": 803, "y": 201, "w": 154, "h": 182, "pad": 4 }, { "x": 0, "y": 408, "w": 191, "h": 158, "pad": 4 }, { "x": 191, "y": 408, "w": 188, "h": 175, "pad": 4 }, { "x": 379, "y": 408, "w": 215, "h": 148, "pad": 4 }, { "x": 594, "y": 408, "w": 178, "h": 116, "pad": 4 }], B: [{ "x": 0, "y": 0, "w": 237, "h": 90, "pad": 4 }, { "x": 237, "y": 0, "w": 225, "h": 87, "pad": 4 }], T: [{ "x": 0, "y": 0, "w": 164, "h": 74, "pad": 4 }, { "x": 164, "y": 0, "w": 214, "h": 119, "pad": 4 }, { "x": 378, "y": 0, "w": 212, "h": 187, "pad": 4 }, { "x": 590, "y": 0, "w": 228, "h": 152, "pad": 4 }, { "x": 0, "y": 187, "w": 213, "h": 172, "pad": 4 }, { "x": 213, "y": 187, "w": 242, "h": 189, "pad": 4 }, { "x": 455, "y": 187, "w": 200, "h": 73, "pad": 4 }, { "x": 655, "y": 187, "w": 232, "h": 93, "pad": 4 }, { "x": 887, "y": 187, "w": 99, "h": 185, "pad": 4 }, { "x": 0, "y": 376, "w": 146, "h": 209, "pad": 4 }, { "x": 146, "y": 376, "w": 153, "h": 158, "pad": 4 }, { "x": 299, "y": 376, "w": 223, "h": 171, "pad": 4 }, { "x": 522, "y": 376, "w": 222, "h": 173, "pad": 4 }, { "x": 744, "y": 376, "w": 227, "h": 145, "pad": 4 }, { "x": 0, "y": 585, "w": 222, "h": 94, "pad": 4 }, { "x": 222, "y": 585, "w": 200, "h": 134, "pad": 4 }], P: [{ "x": 0, "y": 0, "w": 225, "h": 243, "pad": 4 }, { "x": 225, "y": 0, "w": 246, "h": 228, "pad": 4 }, { "x": 471, "y": 0, "w": 217, "h": 155, "pad": 4 }, { "x": 688, "y": 0, "w": 221, "h": 206, "pad": 4 }, { "x": 0, "y": 243, "w": 197, "h": 108, "pad": 4 }, { "x": 197, "y": 243, "w": 246, "h": 182, "pad": 4 }, { "x": 443, "y": 243, "w": 216, "h": 224, "pad": 4 }, { "x": 659, "y": 243, "w": 211, "h": 198, "pad": 4 }, { "x": 0, "y": 467, "w": 216, "h": 161, "pad": 4 }, { "x": 216, "y": 467, "w": 236, "h": 205, "pad": 4 }, { "x": 452, "y": 467, "w": 194, "h": 116, "pad": 4 }, { "x": 646, "y": 467, "w": 216, "h": 118, "pad": 4 }, { "x": 0, "y": 672, "w": 216, "h": 145, "pad": 4 }, { "x": 216, "y": 672, "w": 205, "h": 78, "pad": 4 }, { "x": 421, "y": 672, "w": 196, "h": 79, "pad": 4 }, { "x": 617, "y": 672, "w": 116, "h": 174, "pad": 4 }] };
-    const ROADTEX = [{ "y": 0, "h": 66, "len": 1352, "thick": 60 }, { "y": 68, "h": 31, "len": 1352, "thick": 25 }, { "y": 101, "h": 24, "len": 1352, "thick": 18 }], FILES: Record<string, string> = { T: 'terrain', P: 'places', M: 'mtn', W: 'trees', B: 'bridges', R: 'roads', A: 'magic', D:'ancient' }, NIMG = 8;
-    const IMG: Record<string, HTMLImageElement> = { D: new Image(), A: new Image(), T: new Image(), P: new Image(), M: new Image(), W: new Image(), B: new Image(), R: new Image() };
-    let ready = 0;
-    for (const k in IMG) {
-        IMG[k].onload = () => { if (++ready === NIMG) {
-            S.sprites.clear();
-            S.cache = null;
-            legendCache = null;
+    const GLY: Record<string, { x: number; y: number; w: number; h: number; pad: number }[]> = { D: ancient, A: arcane, M: [{ "x": 0, "y": 0, "w": 178, "h": 67, "pad": 4 }, { "x": 178, "y": 0, "w": 156, "h": 79, "pad": 4 }, { "x": 334, "y": 0, "w": 197, "h": 81, "pad": 4 }, { "x": 531, "y": 0, "w": 192, "h": 72, "pad": 4 }, { "x": 723, "y": 0, "w": 222, "h": 115, "pad": 4 }, { "x": 0, "y": 115, "w": 220, "h": 120, "pad": 4 }, { "x": 220, "y": 115, "w": 215, "h": 150, "pad": 4 }, { "x": 435, "y": 115, "w": 223, "h": 130, "pad": 4 }, { "x": 658, "y": 115, "w": 177, "h": 206, "pad": 4 }, { "x": 0, "y": 321, "w": 223, "h": 199, "pad": 4 }, { "x": 223, "y": 321, "w": 236, "h": 164, "pad": 4 }, { "x": 459, "y": 321, "w": 231, "h": 180, "pad": 4 }, { "x": 690, "y": 321, "w": 208, "h": 184, "pad": 4 }, { "x": 0, "y": 520, "w": 244, "h": 159, "pad": 4 }, { "x": 244, "y": 520, "w": 245, "h": 164, "pad": 4 }, { "x": 489, "y": 520, "w": 246, "h": 140, "pad": 4 }], W: [{ "x": 0, "y": 0, "w": 101, "h": 156, "pad": 4 }, { "x": 101, "y": 0, "w": 114, "h": 173, "pad": 4 }, { "x": 215, "y": 0, "w": 147, "h": 181, "pad": 4 }, { "x": 362, "y": 0, "w": 168, "h": 182, "pad": 4 }, { "x": 530, "y": 0, "w": 104, "h": 198, "pad": 4 }, { "x": 634, "y": 0, "w": 190, "h": 201, "pad": 4 }, { "x": 824, "y": 0, "w": 131, "h": 139, "pad": 4 }, { "x": 0, "y": 201, "w": 210, "h": 160, "pad": 4 }, { "x": 210, "y": 201, "w": 184, "h": 170, "pad": 4 }, { "x": 394, "y": 201, "w": 202, "h": 167, "pad": 4 }, { "x": 596, "y": 201, "w": 207, "h": 207, "pad": 4 }, { "x": 803, "y": 201, "w": 154, "h": 182, "pad": 4 }, { "x": 0, "y": 408, "w": 191, "h": 158, "pad": 4 }, { "x": 191, "y": 408, "w": 188, "h": 175, "pad": 4 }, { "x": 379, "y": 408, "w": 215, "h": 148, "pad": 4 }, { "x": 594, "y": 408, "w": 178, "h": 116, "pad": 4 }], B: [{ "x": 0, "y": 0, "w": 237, "h": 90, "pad": 4 }, { "x": 237, "y": 0, "w": 225, "h": 87, "pad": 4 }], T: [{ "x": 0, "y": 0, "w": 164, "h": 74, "pad": 4 }, { "x": 164, "y": 0, "w": 214, "h": 119, "pad": 4 }, { "x": 378, "y": 0, "w": 212, "h": 187, "pad": 4 }, { "x": 590, "y": 0, "w": 228, "h": 152, "pad": 4 }, { "x": 0, "y": 187, "w": 213, "h": 172, "pad": 4 }, { "x": 213, "y": 187, "w": 242, "h": 189, "pad": 4 }, { "x": 455, "y": 187, "w": 200, "h": 73, "pad": 4 }, { "x": 655, "y": 187, "w": 232, "h": 93, "pad": 4 }, { "x": 887, "y": 187, "w": 99, "h": 185, "pad": 4 }, { "x": 0, "y": 376, "w": 146, "h": 209, "pad": 4 }, { "x": 146, "y": 376, "w": 153, "h": 158, "pad": 4 }, { "x": 299, "y": 376, "w": 223, "h": 171, "pad": 4 }, { "x": 522, "y": 376, "w": 222, "h": 173, "pad": 4 }, { "x": 744, "y": 376, "w": 227, "h": 145, "pad": 4 }, { "x": 0, "y": 585, "w": 222, "h": 94, "pad": 4 }, { "x": 222, "y": 585, "w": 200, "h": 134, "pad": 4 }], P: [{ "x": 0, "y": 0, "w": 225, "h": 243, "pad": 4 }, { "x": 225, "y": 0, "w": 246, "h": 228, "pad": 4 }, { "x": 471, "y": 0, "w": 217, "h": 155, "pad": 4 }, { "x": 688, "y": 0, "w": 221, "h": 206, "pad": 4 }, { "x": 0, "y": 243, "w": 197, "h": 108, "pad": 4 }, { "x": 197, "y": 243, "w": 246, "h": 182, "pad": 4 }, { "x": 443, "y": 243, "w": 216, "h": 224, "pad": 4 }, { "x": 659, "y": 243, "w": 211, "h": 198, "pad": 4 }, { "x": 0, "y": 467, "w": 216, "h": 161, "pad": 4 }, { "x": 216, "y": 467, "w": 236, "h": 205, "pad": 4 }, { "x": 452, "y": 467, "w": 194, "h": 116, "pad": 4 }, { "x": 646, "y": 467, "w": 216, "h": 118, "pad": 4 }, { "x": 0, "y": 672, "w": 216, "h": 145, "pad": 4 }, { "x": 216, "y": 672, "w": 205, "h": 78, "pad": 4 }, { "x": 421, "y": 672, "w": 196, "h": 79, "pad": 4 }, { "x": 617, "y": 672, "w": 116, "h": 174, "pad": 4 }] };
+    const ROADTEX = [{ "y": 0, "h": 66, "len": 1352, "thick": 60 }, { "y": 68, "h": 31, "len": 1352, "thick": 25 }, { "y": 101, "h": 24, "len": 1352, "thick": 18 }], FILES: Record<string, string> = { T: 'terrain', P: 'places', M: 'mtn', W: 'trees', B: 'bridges', R: 'roads', A: 'magic', D:'ancient' };
+    const IMG: Record<string, HTMLImageElement> = {};
+    let atlasLoad: Promise<void> | undefined;
+    let atlasError = '';
+    let atlasReady = false;
+    // 首页、地形底图不使用图集。首次绘制、图例和导出共用一次加载，失败的图不能送入 drawImage。
+    function loadAtlases(): Promise<void> {
+        if (atlasLoad) return atlasLoad;
+        atlasError = '';
+        atlasLoad = Promise.all(Object.entries(FILES).map(async ([key, name]) => {
+            if (IMG[key]) return undefined;
+            const image = new Image();
+            image.src = 'app/compo-' + name + (key === 'A' || key === 'D' ? '.png' : '.webp') + '?build=180010';
+            try {
+                await image.decode();
+                IMG[key] = image;
+                return undefined;
+            } catch {
+                return name;
+            }
+        })).then(results => {
+            const failed = results.filter(Boolean);
+            atlasReady = !failed.length;
+            if (failed.length) {
+                atlasError = '综合地图图集加载失败（' + failed.join('、') + '）。请重新打开世界或重试导出。';
+                console.warn(atlasError);
+            }
             refreshLegend();
-            G.app && G.app.map && G.app.map.draw();
-        } };
-        IMG[k].src = 'app/compo-' + FILES[k] + (k === 'A' || k === 'D' ? '.png' : '.webp') + '?build=1703r1';
+            G.app?.map?.draw();
+        });
+        return atlasLoad;
     }
-    const ok = () => ready === NIMG;
+    function ok(): boolean {
+        if (!atlasLoad) void loadAtlases();
+        return atlasReady;
+    }
     // 小图：按目标宽度（设备像素，按四分之一倍频程分档）从图集缩出；mono>0 时褪成棕墨单色（叠人文图用）
     // 版画式分色：把生成图里的细碎渐变压成三档平涂（亮面 / 中间 / 暗面），墨线统一成一种棕墨，颜色略褪、略向纸色靠——
     // 整张图的符号像同一块木版套色印出来的，而不是一张张贴图。tone：每个符号的深浅微差；ice：极地与高寒的白山
-    const ROCK_INKS: any[] = [
+    const ROCK_INKS = [
         null,
         [[94,63,50], [146,100,71], [196,150,107]], // 火山岩
         [[91,86,95], [145,138,141], [197,188,182]], // 禁魔区的灰岩
         [[108,87,83], [167,136,118], [215,188,160]] // 结晶与裂谷
     ];
-    function stylize(d: Uint8ClampedArray, tone: number, ice: any, ink: number) {
+    function stylize(d: Uint8ClampedArray, tone: number, ice: boolean, ink: number) {
+        const pigments = ROCK_INKS[ink];
         for (let i = 0; i < d.length; i += 4) {
             if (!d[i + 3])
                 continue;
@@ -280,8 +303,8 @@
                 d[i + 2] = v + 6;
                 continue;
             }
-            if (ink) {
-                const rock = ROCK_INKS[ink][L < 140 ? 0 : L < 192 ? 1 : 2];
+            if (pigments) {
+                const rock = pigments[L < 140 ? 0 : L < 192 ? 1 : 2];
                 d[i] = rock[0] * tone;
                 d[i + 1] = rock[1] * tone;
                 d[i + 2] = rock[2] * tone;
@@ -300,9 +323,16 @@
             d[i + 2] = b * 0.88 * tone;
         }
     }
-    const TONES: any[] = [0.94, 1, 1.05];
+    const TONES: number[] = [0.94, 1, 1.05];
     // 小图：按目标宽度（设备像素，按四分之一倍频程分档）从图集缩出；fx 水平翻转、tv 深浅档、ice 白山；mono>0 时褪成棕墨单色（叠人文图用）
-    function sprite(a: string, s: number, wd: number, mono: number, fx?: any, tv?: any, ice?: any, ink = 0) {
+    function evictOldestSprite() {
+        const oldestKey = S.sprites.keys().next().value;
+        if (oldestKey === undefined) return;
+        const old = S.sprites.get(oldestKey);
+        if (old?.cv) old.cv.width = old.cv.height = 0;
+        S.sprites.delete(oldestKey);
+    }
+    function sprite(a: string, s: number, wd: number, mono: number, fx?: boolean | 0 | 1, tv?: number, ice?: boolean | 0 | 1, ink = 0) {
         fx = fx ? 1 : 0;
         tv = tv || 1;
         ice = ice ? 1 : 0;
@@ -313,7 +343,7 @@
         const iw = b, ih = Math.max(1, Math.round((g.h - 2 * g.pad) * b / (g.w - 2 * g.pad))), cv = document.createElement('canvas');
         cv.width = iw + 2;
         cv.height = ih + 2;
-        const c: any = cv.getContext('2d');
+        const c = cv.getContext('2d')!;
         c.imageSmoothingQuality = 'high';
         if (fx) {
             c.translate(cv.width, 0);
@@ -324,10 +354,11 @@
             const t = document.createElement('canvas');
             t.width = iw * 2;
             t.height = ih * 2;
-            const tc: any = t.getContext('2d');
+            const tc = t.getContext('2d')!;
             tc.imageSmoothingQuality = 'high';
             tc.drawImage(IMG[a], g.x + g.pad, g.y + g.pad, sw, sh, 0, 0, t.width, t.height);
             c.drawImage(t, 1, 1, iw, ih);
+            t.width = t.height = 0;
         }
         else
             c.drawImage(IMG[a], g.x + g.pad, g.y + g.pad, sw, sh, 1, 1, iw, ih);
@@ -335,7 +366,7 @@
         const D = c.getImageData(0, 0, cv.width, cv.height), d = D.data;
         // 冰脊使用雪山的冷色墨线。涡心和浪花保留图集的蓝灰色，不染成陆地的赭墨。
         if (a !== 'B' && !(a === 'A' && s >= 8 && s < 12))
-            stylize(d, TONES[tv], ice || (a === 'A' && s < 4), ink);
+            stylize(d, TONES[tv], !!ice || (a === 'A' && s < 4), ink);
         if (a === 'A' && (s === 8 || s === 9)) {
             // 在缓存图符上削去涡心外圈实边，避免缩放时盖住海水中的螺旋流纹。
             for (let y = 0, i = 3; y < cv.height; y++)
@@ -362,7 +393,7 @@
         }
         S.sprites.set(key, sp);
         if (S.sprites.size > 2400)
-            S.sprites.delete(S.sprites.keys().next().value);
+            evictOldestSprite();
         return sp;
     }
     // ---------- 道路贴图：生成的手绘路面长条（已拉直、首尾无缝），按弧长沿路线一段段铺上去 ----------
@@ -375,24 +406,27 @@
         const k = hb / m.thick, cv = document.createElement('canvas');
         cv.width = Math.max(4, Math.round(m.len * k));
         cv.height = Math.max(2, Math.round(m.h * k));
-        const c: any = cv.getContext('2d');
+        const c = cv.getContext('2d')!;
         c.imageSmoothingQuality = 'high';
         if (k < 0.34) {
             const t = document.createElement('canvas');
             t.width = cv.width * 2;
             t.height = cv.height * 2;
-            const tc: any = t.getContext('2d');
+            const tc = t.getContext('2d')!;
             tc.imageSmoothingQuality = 'high';
             tc.drawImage(IMG['R'], 0, m.y, m.len, m.h, 0, 0, t.width, t.height);
             c.drawImage(t, 0, 0, cv.width, cv.height);
+            t.width = t.height = 0;
         }
         else
             c.drawImage(IMG['R'], 0, m.y, m.len, m.h, 0, 0, cv.width, cv.height);
         sp = { cv, len: cv.width, h: cv.height };
         S.sprites.set(key, sp);
+        if (S.sprites.size > 2400)
+            evictOldestSprite();
         return sp;
     }
-    function paintRoads(mv: any, c: CanvasRenderingContext2D, app: any, ox: number, oy: number, gx0: number, gx1: number, gy0: number, gy1: number) {
+    function paintRoads(mv: any, c: CanvasRenderingContext2D, app: { aux: { roads: boolean } }, ox: number, oy: number, gx0: number, gx1: number, gy0: number, gy1: number) {
         if (app.aux.roads === false || (G.Studio && (G.Studio.terrainDraft || G.Studio.roadDraft)))
             return;
         roadPaths(mv);
@@ -453,38 +487,51 @@
         c.restore();
         return true;
     }
+    interface CompoMark {
+        a: string; s: number; x: number; y: number; z: number; born: number;
+        fx: boolean; tv: number; ice: boolean; ink: number;
+    }
     // ---------- 逐帧绘制 ----------
     function paint(mv: any, c: CanvasRenderingContext2D, app: any, ox: number, oy: number, W2: number, H2: number) {
         const F = S.F, v = mv.view, s = v.s, dpr = mv.dpr, zf = Math.max(1, Math.min(2.4, Math.pow(Math.max(1, mv.zoomRel()), 0.3)));
         const enchanted = !!F.magicStrength && !!F.maelstroms && app.aux.naturals !== false;
-        const U = 26 * zf, SPT = 0.36 * U, nStar = Math.log2(G0 * s / SPT); // U：中号山的宽（CSS 像素）；林的格距约为它的 0.36
+        const cards: TerrainPaperBatch | undefined = mv.paperBatch;
+        const U = 26 * zf, SPT = (cards ? .49 : .36) * U, nStar = Math.log2(G0 * s / SPT); // U：中号山的宽（CSS 像素）；林的格距约为它的 0.36
         const n = Math.max(NMIN + 1, Math.min(NMAX - 1, Math.ceil(nStar - 1e-6))), fade = Math.max(0, Math.min(1, (nStar - (n - 1)) * 1.8 - 0.25));
-        const g = G0 / Math.pow(2, n), mg = U * 1.2 / s, clr = app.aux.roads !== false && mv.zoomRel() >= 2.5; // 道路显示时（区域级起）才让出路廊
+        const g = G0 / Math.pow(2, n), mg = U * 1.2 / s, clr = !cards && app.aux.roads !== false && mv.zoomRel() >= 2.5; // 道路显示时（区域级起）才让出路廊
         const gx0 = (ox - v.x) / s - mg, gx1 = (ox + W2 - v.x) / s + mg, gy0 = Math.max(0, (oy - v.y) / s - mg * 0.3), gy1 = Math.min(F.H, (oy + H2 - v.y) / s + mg * 1.4);
-        const span = TB * g, spanY = TB * g * ROW, rows: any[] = [];
+        const span = TB * g, spanY = TB * g * ROW, rows: CompoMark[][] = [];
         for (let ty = Math.floor(gy0 / spanY); ty <= Math.floor(gy1 / spanY); ty++) {
-            const row: any[] = [];
+            const row: CompoMark[] = [];
             for (let tx = Math.floor(gx0 / span); tx <= Math.floor(gx1 / span); tx++)
                 for (const o of tile(F, n, tx, ty, clr, enchanted))
                     if (o.x >= gx0 && o.x <= gx1 && o.y >= gy0 && o.y <= gy1)
                         row.push(o);
-            row.sort((a: any, b: any) => a.y - b.y);
+            row.sort((a, b) => a.y - b.y);
             rows.push(row);
         }
-        paintRoads(mv, c, app, ox, oy, gx0, gx1, gy0, gy1); // 道路在符号之下：两侧的山林已让出路廊
+        if (!mv.surfacePass) paintRoads(mv, c, app, ox, oy, gx0, gx1, gy0, gy1); // 道路在符号之下：两侧的山林已让出路廊
         const humA = app.aux.humA > 0.04 ? Math.min(1, app.aux.humA) : 0, mono = Math.round(humA * 4);
         c.save();
         c.setTransform(1, 0, 0, 1, 0, 0);
         c.imageSmoothingEnabled = true;
         c.imageSmoothingQuality = 'medium';
         const tree = enchanted && !mv.sphere && F.tree;
-        const treeW = tree && treeWidth(tree.radius*s);
+        const treeW = tree && AncientArt.width('magic-worldtree', tree.radius * s);
+        const clearance = cards && TerrainPaper.clearance(mv, U);
+        if (cards) cards.wash = mono / 4;
         const base = U / 214 * dpr; // 图集里中号山宽 214 px
         for (const row of rows)
             for (const o of row) {
-                const wd = (o.a === 'A' || o.a === 'D' ? 178 : GLY[o.a][o.s].w) * base * o.z, sp = sprite(o.a, o.s, wd, mono, o.fx, o.tv, o.ice, o.ink), k = wd / sp.w;
-                const sx = (v.x + o.x * s - ox) * dpr, sy = (v.y + o.y * s - oy) * dpr;
-                let al = (o.born === n ? fade : 1) * (1 - humA * 0.22);
+                const plant = cards && TerrainPaper.plant(o.a, o.s);
+                // 三维山体由高程网格表现，不再叠加手绘山峰、沙丘与碎石。
+                if (cards && !plant && o.a !== 'A' && o.a !== 'D') continue;
+                let growth = o.born === n ? fade : 1;
+                if (plant && growth < 1) {
+                    const origin = rnd(hash(Math.round(o.x * 1024), Math.round(o.y * 1024), 53), 4) * .83;
+                    growth = smooth(origin, origin + .17, growth);
+                }
+                let al = growth * (1 - humA * 0.22);
                 // 林木退到树干两侧，让主树的轮廓在不同缩放级别都能辨认。
                 if (tree && Math.abs(o.y-tree.y-.5)*s < 1.2*treeW) {
                     const dx = o.x-tree.x-.5, dy = (o.y-tree.y-.5)*s;
@@ -493,6 +540,20 @@
                 }
                 if (al <= 0.02)
                     continue;
+                const wd = (o.a === 'A' || o.a === 'D' ? 178 : GLY[o.a][o.s].w) * base * o.z;
+                if (cards && plant && clearance) {
+                    const room = clearance(o.x, o.y);
+                    if (room < .15) continue;
+                    const sp = sprite(o.a, o.s, 64, 0, false, 1, o.ice, o.ink);
+                    const width = wd / dpr * (.4 + .6 * growth) * (.37 + .63 * room);
+                    cards.items.push({
+                        image: sp.cv, x: o.x, y: o.y, width, height: width * sp.h / sp.w,
+                        flip: !!o.fx, tone: TONES[o.tv], alpha: al
+                    });
+                    continue;
+                }
+                const sp = sprite(o.a, o.s, wd, mono, o.fx, o.tv, o.ice, o.ink), k = wd / sp.w;
+                const sx = (v.x + o.x * s - ox) * dpr, sy = (v.y + o.y * s - oy) * dpr;
                 c.globalAlpha = al;
                 // 经纬贴图在高纬会横向压缩，按纬圈长度调整图符宽高。
                 const ratio = mv.sphere ? Math.sqrt(Math.max(.32,Math.sin(Math.PI*o.y/F.H))) : 1;
@@ -546,8 +607,14 @@
         }
     }
     function draw(mv: any, c: CanvasRenderingContext2D, app: any) {
-        if (!fields(app) || !ok() || !(mv.vw > 0) || !(mv.vh > 0))
+        const imagesReady = ok();
+        if (!fields(app) || !imagesReady || !(mv.vw > 0) || !(mv.vh > 0))
             return;
+        // 三维渲染已有带边距的底图缓存，每次换底图需同步更新世界坐标下的纸片实例。
+        if (mv.paperBatch) {
+            paint(mv, c, app, 0, 0, mv.vw, mv.vh);
+            return;
+        }
         const v = mv.view, dpr = mv.dpr, key = [S.F.W, app.aux.naturals !== false, Math.round((app.aux.humA || 0) * 4), mv.vw, mv.vh, dpr, app.aux.roads !== false, mv.level(), mv.roadView().level].join(':'), C = S.cache;
         // 拖动 / 缩放中：用上一张精画的符号层（四周带边距）按新视图缩放平移顶替
         if (C && C.key === key && (mv.motionFrame || (!G.Studio?.isOpen && v.s === C.s && v.x === C.x && v.y === C.y && app.aux.humA === C.humA))) {
@@ -579,32 +646,12 @@
         c.drawImage(cv, -M * dpr, -M * dpr);
         c.restore();
     }
-    // 图集 D 的单株古树只用在母树中心。根颈对准城址；透明的枝缝不抢地图点击。
-    function treeWidth(radius: number) {
-        return Math.min(148,32+6.4*Math.sqrt(radius));
-    }
-    function drawMotherTree(c: CanvasRenderingContext2D, x: number, y: number, radius: number, humA: number, dpr: number) {
-        const w=treeWidth(radius), mono=Math.round(Math.min(1,humA||0)*4);
-        const sp=sprite('D',2,w*dpr,mono), h=w*sp.h/sp.w;
-        const left=x-.46*w,top=y-.86*h;
-        c.save();
-        c.imageSmoothingQuality='high';
-        c.globalAlpha*=.9;
-        c.drawImage(sp.cv,1,1,sp.w,sp.h,left,top,w,h);
-        c.restore();
-        return {
-            box:[left,top,left+w,top+h],
-            contains(sx: number, sy: number) {
-                const i=Math.floor((sx-left)*sp.w/w),j=Math.floor((sy-top)*sp.h/h);
-                return i>=0 && i<sp.w && j>=0 && j<sp.h && sp.alpha[j*sp.w+i]>40;
-            }
-        };
-    }
     // Use the display's symbol placement for exported raster strips as well.
     async function exportSymbols(app: any, width: number, shift: number, humA: number, sphere = false) {
       const world = app.data;
-      if (!fields(app, world)) await S.loading;
-      if (!ok()) await Promise.all(Object.values(IMG).map(img => img.decode()));
+      if (atlasError) atlasLoad = undefined;
+      await Promise.all([loadAtlases(), fields(app, world) ? undefined : S.loading]);
+      if (atlasError) throw Error(atlasError);
       if (!S.F || S.data !== world) throw Error('综合地图符号数据未就绪。');
       const scale = width / world.W, zoom = Math.max(1, width / 1400);
       const view = { sphere, view: { x: -shift * scale, y: 0, s: scale }, dpr: 1, zoomRel: () => zoom };
@@ -612,13 +659,20 @@
       return (ctx: CanvasRenderingContext2D, y: number, height: number) => {
         if (S.data !== world) throw Error('导出期间世界已切换。');
         paint(view, ctx, style, 0, y, width, height);
-        const t=S.F.tree;
-        if(t && !sphere && style.aux.naturals){
-            const r=t.radius*scale,w=treeWidth(r),cy=(t.y+.5)*scale-y;
-            if(cy < -w || cy > height+w)return;
-            const x=wrapX(t.x+.5-shift,world.W)*scale;
-            for(const cx of [x-width,x,x+width])if(cx>=-w && cx<=width+w)
-                drawMotherTree(ctx,cx,cy,r,humA,1);
+        if (sphere || !style.aux.naturals) return;
+        for (const site of (world.naturals || [])) {
+            const metrics = site?.metrics;
+            if (!metrics) continue;
+            const kit = metrics.giant;
+            const r = (metrics.radius || 0) * scale, w = kit ? LandmarkKits.width(site.proto,r) : AncientArt.width(site.proto, r), cy = site.y * scale - y;
+            if (!kit && site.proto !== 'magic-worldtree') continue;
+            if (cy < -w || cy > height + w) continue;
+            const x = wrapX(site.x - shift, world.W) * scale;
+            for (const cx of [x - width, x, x + width]) {
+                if (cx < -w || cx > width+w) continue;
+                if (kit) LandmarkKits.draw(ctx,site.proto,cx,cy,w,'atlas','whole',LandmarkKits.seed(world.cfg.seed,site.id));
+                else AncientArt.draw(ctx, cx, cy, site.proto, r, humA, LandmarkKits.seed(world.cfg.seed,site.id));
+            }
         }
       };
     }
@@ -640,15 +694,16 @@
         return bx;
     }
     // 直接绘制寻路后的实测路线，交叉口、过河点和历史地图共用坐标。
-    let RP: any = null;
+    type RoadBounds = Record<string, { p: ArrayLike<number>; x0: number; x1: number; y0: number; y1: number }[]>;
+    let RP: { view: object; pts: RoadBounds } | null = null;
     function roadPaths(mv: any) {
         const view = mv.roadView();
         if (RP && RP.view === view)
             return view.paths;
-        const pts0: any = {};
+        const pts0: RoadBounds = {};
         for (const k of ['trunk', 'regional', 'local']) {
             pts0[k] = [];
-            for (const pts of view.lines[k]) {
+            for (const pts of (view?.lines?.[k] || [])) {
                 if (pts.length < 4) continue;
                 let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
                 for (let q = 0; q < pts.length; q += 2) {
@@ -680,15 +735,15 @@
         return [t, '周边起伏约 ' + Math.round(r / 10) * 10 + ' m'];
     }
     // ---------- 图例 ----------
-    const LEG_T: any[] = [['T', 1, '山地（起伏越大越密，越高越大）'], ['T', 5, '雪线以上与极地的白山'], ['T', 7, '丘陵'], ['T', 8, '北方针叶林'], ['T', 9, '温带雨林'], ['T', 10, '温带落叶林'], ['T', 11, '热带季雨林'], ['T', 12, '热带雨林'], ['T', 13, '稀树草原'], ['P', 10, '草原'], ['P', 11, '地中海灌丛'], ['T', 14, '沙丘（热带荒漠）'], ['P', 14, '砾漠'], ['P', 13, '冻原'], ['P', 12, '高山草甸与裸岩'], ['T', 15, '湿地与三角洲'], ['P', 9, '火山']];
-    const LEG_P: any[] = [['P', 0, '都城'], ['P', 1, '大都会'], ['P', 2, '城市'], ['P', 3, '城镇'], ['P', 4, '村落与小聚落'], ['P', 5, '港口城市'], ['P', 6, '圣城'], ['P', 7, '边境要塞'], ['P', 8, '撤守旧关与遗址']];
-    function icon(a: any, s: number, ink = 0) { const cv = document.createElement('canvas'), W = 88, H = 64; cv.width = W; cv.height = H; const c: any = cv.getContext('2d'), sp = sprite(a, s, 150, 0, 0, 1, a === 'T' && s === 5 ? 1 : 0, ink), k = Math.min((W - 6) / sp.cv.width, (H - 6) / sp.cv.height); c.imageSmoothingQuality = 'high'; c.drawImage(sp.cv, (W - sp.cv.width * k) / 2, (H - sp.cv.height * k) / 2, sp.cv.width * k, sp.cv.height * k); return cv.toDataURL('image/png'); }
+    const LEG_T: [string, number, string][] = [['T', 1, '山地（起伏越大越密，越高越大）'], ['T', 5, '雪线以上与极地的白山'], ['T', 7, '丘陵'], ['T', 8, '北方针叶林'], ['T', 9, '温带雨林'], ['T', 10, '温带落叶林'], ['T', 11, '热带季雨林'], ['T', 12, '热带雨林'], ['T', 13, '稀树草原'], ['P', 10, '草原'], ['P', 11, '地中海灌丛'], ['T', 14, '沙丘（热带荒漠）'], ['P', 14, '砾漠'], ['P', 13, '冻原'], ['P', 12, '高山草甸与裸岩'], ['T', 15, '湿地与三角洲'], ['P', 9, '火山']];
+    const LEG_P: [string, number, string][] = [['P', 0, '都城'], ['P', 1, '大都会'], ['P', 2, '城市'], ['P', 3, '城镇'], ['P', 4, '村落与小聚落'], ['P', 5, '港口城市'], ['P', 6, '圣城'], ['P', 7, '边境要塞'], ['P', 8, '撤守旧关与遗址']];
+    function icon(a: string, s: number, ink = 0) { const cv = document.createElement('canvas'), W = 88, H = 64; cv.width = W; cv.height = H; const c: any = cv.getContext('2d'), sp = sprite(a, s, 150, 0, 0, 1, a === 'T' && s === 5 ? 1 : 0, ink), k = Math.min((W - 6) / sp.cv.width, (H - 6) / sp.cv.height); c.imageSmoothingQuality = 'high'; c.drawImage(sp.cv, (W - sp.cv.width * k) / 2, (H - sp.cv.height * k) / 2, sp.cv.width * k, sp.cv.height * k); return cv.toDataURL('image/png'); }
     function roadIcon(kind: string) {
         const cv = document.createElement('canvas'), W = 88, H = 32;
         cv.width = W;
         cv.height = H;
-        const c: any = cv.getContext('2d');
-        if (!ok())
+        const c = cv.getContext('2d');
+        if (!c || !ok())
             return '';
         if (kind === 'bridge0' || kind === 'bridge1') {
             const g = GLY['B'][kind === 'bridge0' ? 0 : 1], sw = g.w - 2 * g.pad, sh = g.h - 2 * g.pad, k = Math.min((W - 6) / sw, (H - 4) / sh);
@@ -699,7 +754,7 @@
         c.drawImage(IMG['R'], 0, m.y, Math.min(m.len, W / k), m.h, 0, H / 2 - m.h * k / 2, Math.min(m.len * k, W), m.h * k);
         return cv.toDataURL('image/png');
     }
-    let legendCache: any = null;
+    let legendCache: { t: string; r: string; p: string } | null = null;
     const featureKeys = new Map();
     function cut(slot: number, label: string) {
         if(!featureKeys.has(slot)) featureKeys.set(slot,icon('D',slot));
@@ -707,35 +762,46 @@
     }
     function legend() {
         if (!ok())
-            return '<p>符号加载中…</p>';
+            return '<p>' + (atlasError || '符号加载中…') + '</p>';
         if (!legendCache)
-            legendCache = { t: LEG_T.map(([a, s, n]: any) => `<span class="cm-leg"><img src="${icon(a, s)}" alt="" width="44" height="32"><em>${n}</em></span>`).join(''), r: [['trunk', '驿道（一级道路）'], ['regional', '官道（二级道路）'], ['local', '乡道（三级道路）'], ['bridge0', '石拱桥（驿道、官道）'], ['bridge1', '木桥（乡道）']].map(([k, n]) => `<span class="cm-leg"><img src="${roadIcon(k)}" alt="" width="44" height="16" style="height:16px"><em>${n}</em></span>`).join(''), p: LEG_P.map(([a, s, n]: any) => `<span class="cm-leg"><img src="${icon(a, s)}" alt="" width="44" height="32"><em>${n}</em></span>`).join('') };
-        if (G.app?.data?.magic?.sites.length && G.app.aux.naturals) {
-            const regions = new Set(G.app.data.magic.sites.map((site: any) => site.metrics.region));
-            const marks = [[8,'大漩涡'],[7,'永燃火原'],[1,'霜魂冰原'],[12,'结晶荒原'],[13,'古灵森林'],[14,'虚空裂隙'],[15,'魔瘴沼泽']]
+            legendCache = { t: LEG_T.map(([a, s, n]) => `<span class="cm-leg"><img src="${icon(a, s)}" alt="" width="44" height="32"><em>${n}</em></span>`).join(''), r: [['trunk', '驿道（一级道路）'], ['regional', '官道（二级道路）'], ['local', '乡道（三级道路）'], ['bridge0', '石拱桥（驿道、官道）'], ['bridge1', '木桥（乡道）']].map(([k, n]) => `<span class="cm-leg"><img src="${roadIcon(k)}" alt="" width="44" height="16" style="height:16px"><em>${n}</em></span>`).join(''), p: LEG_P.map(([a, s, n]) => `<span class="cm-leg"><img src="${icon(a, s)}" alt="" width="44" height="32"><em>${n}</em></span>`).join('') };
+        if (G.app?.data?.magic?.sites?.length && G.app.aux.naturals) {
+            const regions = new Set(G.app.data.magic.sites.map((site:{metrics?:{region?:number}}) => site?.metrics?.region));
+            const marks = ([[8,'大漩涡'],[7,'永燃火原'],[1,'霜魂冰原'],[12,'结晶荒原'],[13,'古灵森林'],[14,'虚空裂隙'],[15,'魔瘴沼泽']] as const)
                 .filter((_, i) => regions.has(i + 1));
-            const siteKinds=new Set(G.app.data.magic.sites.map((o: any)=>o.proto));
-            const woodcuts=[[2,'望海母树','worldtree'],[0,'根脊','worldtree'],[5,'心岛','ringsea'],[6,'破碎海崖','shatter'],[7,'裂谷河道','greatrift'],[4,'环盆断崖','saltbasin']]
-                .filter(([, ,k]: any)=>siteKinds.has('magic-'+k)).map(([slot,title]: any)=>cut(slot,title)).join('');
+            const woodcuts = G.DataNaturals.PROTOS
+                .filter((n: { id: string }) => G.app.data.magic.sites.some(
+                    (site: { proto: string; metrics: { ancient?: boolean } }) => site.proto === n.id && site.metrics.ancient
+                ))
+                .map((n: { id: string; name: string }) =>
+                    `<span class="cm-leg"><img src="${AncientArt.icon(n.id)}" width="44" height="32" alt=""><em>${n.name}</em></span>`
+                ).join('');
             return { ...legendCache, p:legendCache.p+cut(12,'法师城')+cut(13,'隐修院')+cut(14,'根港')+cut(15,'林地圣所'),
-                t:legendCache.t + woodcuts + (regions.has(4)?cut(8,'晶簇'):'') + marks.map(([s,n]: any) => '<span class="cm-leg"><img src="' + icon('A',s) + '" width="44" height="32" alt=""><em>' + n + '</em></span>').join('') +
+                t:legendCache.t + woodcuts + (regions.has(4)?cut(8,'晶簇'):'') + marks.map(([s,n]) => '<span class="cm-leg"><img src="' + icon('A',s) + '" width="44" height="32" alt=""><em>' + n + '</em></span>').join('') +
                 (regions.has(8) ? '<span class="cm-leg"><img src="' + icon('P', 12, 2) + '" width="44" height="32" alt=""><em>禁魔区</em></span>' : '') };
         }
         return legendCache;
     }
-    function refreshLegend() { if (G.app && G.app.topic && (G.app.topic() === 'compo' || G.DeepMap?.layer) && G.app.refreshLegend)
-        G.app.refreshLegend(); }
+    function refreshLegend(): void {
+        if (G.app?.topic?.() === 'compo' || G.DeepMap?.layer) G.app?.refreshLegend?.();
+    }
     function drawFeature(c: CanvasRenderingContext2D, slot: number, x: number, y: number, width: number){
         if(!ok() || !ancient[slot])return;
         const dpr=Math.max(1,c.getTransform().a), sp=sprite('D',slot,width*dpr,0);
         const h=width*sp.cv.height/sp.cv.width;
         c.drawImage(sp.cv,x-width/2,y-h,width,h);
     }
-        function resetWorld() {
+    function resetWorld(): void {
+        if (atlasError) atlasLoad = undefined;
         S.pending = S.loading = S.data = S.F = null;
+        RP = null;
         S.tiles.clear();
+        for (const sp of S.sprites.values()) {
+            if (sp?.cv) sp.cv.width = sp.cv.height = 0;
+        }
+        S.sprites.clear();
         if (S.cache?.cv) S.cache.cv.width = S.cache.cv.height = 0;
         S.cache = null;
     }
-    G.CompoMap = { resetWorld, drawMotherTree, drawFeature, draw, legend, fields, exportSymbols, roadPaths, drawBridge, roadIcon, drawPlace, placeBox, landformAt, ready: ok, _S: S, _classify: classify };
+    G.CompoMap = { resetWorld, drawFeature, draw, legend, fields, exportSymbols, roadPaths, drawBridge, roadIcon, drawPlace, placeBox, landformAt, ready: ok, _S: S, _classify: classify };
 })(window);

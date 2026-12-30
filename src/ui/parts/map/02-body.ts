@@ -8,7 +8,7 @@
         c.lineCap = 'round';
         c.lineJoin = 'round';
         const minGap = lv === 0 ? 48 : lv === 1 ? 36 : 26;
-        const placed: any = [];
+        const placed: [number, number][] = [];
         for (let i = 0; i < arr.length; i += 5) {
             const gx = arr[i], gy = arr[i + 1], ang = arr[i + 2], kind = arr[i + 3], imp = arr[i + 4];
             if (imp > 0 && lv < 1)
@@ -17,7 +17,7 @@
                 const sx = v.x + (gx + k * this.W) * s, sy = v.y + gy * s;
                 if (sx < -12 || sy < -12 || sx > this.vw + 12 || sy > this.vh + 12)
                     continue;
-                if (placed.some((p: any) => Math.abs(p[0] - sx) < minGap && Math.abs(p[1] - sy) < minGap))
+                if (placed.some(p => Math.abs(p[0] - sx) < minGap && Math.abs(p[1] - sy) < minGap))
                     continue;
                 placed.push([sx, sy]);
                 const sz = (imp === 0 ? 4.4 : 3.6) * (lv >= 2 ? 1.15 : 1);
@@ -111,7 +111,7 @@
         if (currentPaths.has(data)) return currentPaths.get(data);
         const { xy, anomaly, offsets, tier, lane, smooth, speed } = data;
         const threshold = G.Render.CURRENT_INK.threshold;
-        const kindOf = (value: any) => value > threshold ? 1 : value < -threshold ? 2 : 0;
+        const kindOf = (value: number) => value > threshold ? 1 : value < -threshold ? 2 : 0;
         const lengths = new Float64Array(anomaly.length), lines: any = [];
         for (let i: any = 0; i < tier.length; i++) {
             const start = offsets[i], end = offsets[i + 1];
@@ -365,6 +365,8 @@
     };
     MP.drawGraticule = function (this: any, zr: any, pol: any) {
         const c = this.ctx, v = this.view, s = v.s, W = this.W, H = this.H, step = zr > 6 ? 5 : zr > 2.5 ? 10 : 30;
+        if (!(s > 0 && W > 0 && H > 0 && this.vw > 0 && this.vh > 0 && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(s)))
+            return;
         c.strokeStyle = pol ? 'rgba(70,140,200,.32)' : 'rgba(70,105,135,.22)';
         c.lineWidth = pol ? 0.7 : 0.8;
         c.font = `10px ${FONT}`;
@@ -376,13 +378,15 @@
             c.lineTo(this.vw, y);
         }
         const x0 = Math.floor((-v.x / s) / W * 360 / step) * step;
-        for (let lo: any = x0;; lo += step) {
-            const x = v.x + lo / 360 * W * s;
-            if (x > this.vw)
-                break;
-            if (x >= 0) {
-                c.moveTo(x, Math.max(0, v.y));
-                c.lineTo(x, Math.min(this.vh, v.y + H * s));
+        if (Number.isFinite(x0)) {
+            for (let lo: any = x0, guard = 0; guard < 4096; lo += step, guard++) {
+                const x = v.x + lo / 360 * W * s;
+                if (x > this.vw)
+                    break;
+                if (x >= 0) {
+                    c.moveTo(x, Math.max(0, v.y));
+                    c.lineTo(x, Math.min(this.vh, v.y + H * s));
+                }
             }
         }
         c.stroke();
@@ -449,19 +453,177 @@
                 }
             }
     };
+    // 矿种共用 24×24 图稿。外轮廓表示矿种，浅色内线分出晶面和器物纹样。
+    const mineralArtMap: Record<ResourceKey, [string, string]> = {
+        salt: ['M0-10 9-5V5L0 10-9 5V-5Z', 'M-9-5 0 0 9-5M0 0V10'],
+        copper: ['M-10-2C-10-11 10-11 10-2V3C10 12-10 12-10 3Z', 'M-10-2C-10 6 10 6 10-2M-3-2 0-4 3-2 0 0Z'],
+        tin: ['M-10 8-8 0H-5L-3-7H3L5 0H8L10 8Z', 'M-8 0H8M0 0V8'],
+        iron: ['M-10-6H-4V-8H10V-3Q4-3 4 1Q4 4 8 5V8H-6V5Q-2 4-2 0Q-9-1-10-6Z', 'M-3-4H7M-3 5H5'],
+        coal: ['M-10 2-7-6 0-9 6-6 10 3 6 8H-5Z', 'M-9 1-3-3 3 0 6-6M3 0 5 5M-3-3-1-7'],
+        oil: ['M0-11C-2-6-8-2-8 3A8 8 0 0 0 8 3C8-2 2-6 0-11Z', 'M-4 2Q-5 6-1 7'],
+        sulfur: ['M-2-11Q6-6 4-1Q7-2 7-6C14 5 5 10 0 10C-7 10-12 3-6-5Q-6-1-4 0Q0-4-2-11Z', 'M-2 6Q-4 3 0 0Q4 4 1 7'],
+        nitrate: ['M-8 8-11-2-8-5-4-3-4-7 0-11 4-7 4-2 8-4 11-1 8 8Z', 'M-4-4-2 8M4-3 2 8'],
+        precious: ['M-10-3-5-8H5L10-3 0 9Z', 'M-10-3H10M0-8-4-3 0 9 4-3Z'],
+        stone: ['M-10-3 3-8 10-4V4L-3 9-10 5Z', 'M-10-3-3 1 10-4M-3 1V9'],
+        clay: ['M-5-10H5V-8C1-5 9-4 9 1Q9 5 5 8V10H-5V8Q-9 5-9 1C-9-4-1-5-5-8Z', 'M-5-6H5M-9 0Q0 3 9 0M-7 5Q0 7 7 5'],
+        mana: ['M-2-11 1-2 9 1 1 4-2 11-5 4-11 1-5-2ZM7-11 8-8 11-7 8-6 7-3 6-6 3-7 6-8Z', 'M-2-2V4M-5 1H1']
+    };
+    const mineralPaperMap = '#fffaeb';
+    const mineralPathsMap = new Map<string, [Path2D, Path2D]>();
+    declare namespace MapView { let mineralSvg: (key: ResourceKey) => string; }
+    MapView.mineralSvg = (key: ResourceKey): string => {
+        const [shape, lines] = mineralArtMap[key];
+        return `<svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="-12 -12 24 24" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">
+            <path d="${shape}" stroke="${mineralPaperMap}" fill="${G.GeoAtlas.ink[key]}" stroke-width="2.5" paint-order="stroke"/>
+            <path d="${lines}" stroke="${mineralPaperMap}" fill="none" stroke-width="1.65"/></svg>`;
+    };
+    function drawMineralMap(c: CanvasRenderingContext2D, key: string, ink: string, detail: number, grade: number, method = ''): void {
+        const icon = method + ':' + key;
+        let paths = mineralPathsMap.get(icon);
+        if (!paths) {
+            const [shape, lines] = Object.hasOwn(mineralArtMap, key) ? mineralArtMap[key as ResourceKey] : ResourceSymbols.art(key,method);
+            paths = [new Path2D(shape), new Path2D(lines)];
+            mineralPathsMap.set(icon, paths);
+        }
+        const size = [13, 18, 21, 23][detail] / 24;
+        c.save();
+        c.scale(size, size);
+        c.lineJoin = c.lineCap = 'round';
+        c.strokeStyle = mineralPaperMap;
+        c.lineWidth = 3 / size;
+        c.stroke(paths[0]);
+        c.fillStyle = ink;
+        c.fill(paths[0]);
+        c.lineWidth = 1.65;
+        c.stroke(paths[1]);
+        c.restore();
+        if (detail === 3) {
+            c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.font = 'bold 10px ' + SANS;
+            const txt = Math.round(grade / 2.55) + '%';
+            c.lineWidth = 3; c.strokeStyle = mineralPaperMap; c.fillStyle = ink;
+            c.strokeText(txt, 0, 18); c.fillText(txt, 0, 18);
+        }
+    }
+    type GeoSymbolMap = ResourceKey | 'anchor' | 'spring' | 'karst';
+    // 地理图印以全分辨率格心为锚。沿用地图的环绕副本、屏幕避让及文字命中框。
+    function geoStampMap(c: CanvasRenderingContext2D, x: number, y: number, symbol: GeoSymbolMap, ink: string, detail: number, grade: number): void {
+        c.save();
+        c.translate(x, y);
+        c.lineWidth = 1.3;
+        c.strokeStyle = ink;
+        c.fillStyle = '#fff5dd';
+        if (symbol === 'anchor') {
+            c.beginPath(); c.arc(0, -4.8, 1.8, 0, Math.PI * 2);
+            c.moveTo(0, -3); c.lineTo(0, 6);
+            c.moveTo(-3, -1); c.lineTo(3, -1);
+            c.moveTo(-6, 1); c.quadraticCurveTo(0, 11, 6, 1);
+            c.moveTo(-6, 1); c.lineTo(-3, 2); c.moveTo(6, 1); c.lineTo(3, 2);
+            c.lineWidth = 3.5; c.strokeStyle = '#fbf4dc'; c.stroke();
+            c.lineWidth = 1.55; c.strokeStyle = ink; c.stroke();
+        } else if (symbol === 'spring' || symbol === 'karst') {
+            c.beginPath();
+            c.arc(0, 0, 4, Math.PI, symbol === 'karst' ? 2 * Math.PI : 2.8 * Math.PI);
+            if (symbol === 'spring') c.quadraticCurveTo(-3, -3, 1, 0);
+            else { c.moveTo(-4, 2); c.lineTo(4, 2); }
+            c.lineWidth = 3.4; c.strokeStyle = '#fbf4dc'; c.stroke();
+            c.lineWidth = 1.45; c.strokeStyle = ink; c.stroke();
+        } else {
+            drawMineralMap(c, symbol, ink, detail, grade);
+        }
+        c.restore();
+    }
+
+    // 矿床表按矿种写入。只对索引排序，避免相邻矿点相互避让时永远优先画食盐。
+    const mineralOrderMap = new WeakMap<GeoDisplay['deposits'], Uint32Array>();
+    type DrawGeoMarkMap = (gx: number, gy: number, symbol: GeoSymbolMap, ink: string, detail: number,
+        grade: number, belt?: MineralBelt) => void;
+    function geoMarksMap(geo: GeoDisplay, W: number, topic: string, view: GeoRenderRequest, rivers: boolean,
+        lv: number, draw: DrawGeoMarkMap): void {
+        const atlas = G.GeoAtlas;
+        if (topic === 'resources' && !view.balanceLayer) {
+            const table = geo.deposits, keys = Object.keys(atlas.resources) as ResourceKey[];
+            const mineral = (k: number, belt?: MineralBelt) => {
+                if (!DistributionAtlas.hasDeposit(table, k, view)) return;
+                const cell = table.headCell[k], key = keys[table.resource[k]];
+                draw(cell % W + .5, Math.floor(cell / W) + .5, key, atlas.ink[key], lv, table.grade[k], belt);
+            };
+            for (const belt of geo.belts) mineral(belt.deposit, belt);
+            const minGrade = view.distributionIds?.length ? 0 : [210, 162, 105, 0][lv];
+            let order = mineralOrderMap.get(table);
+            if (!order) {
+                order = Uint32Array.from({ length: table.count }, (_, k) => k);
+                order.sort((a, b) => table.grade[b] - table.grade[a]);
+                mineralOrderMap.set(table, order);
+            }
+            for (const k of order) {
+                if (table.grade[k] < minGrade) break;
+                mineral(k);
+            }
+        } else if (topic === 'ocean') {
+            const ports = geo.ports;
+            for (let k = 0; k < ports.count; k++) {
+                if (ports.iceMonthMask[k] || ports.score[k] < 180) continue;
+                const cell = ports.waterCell[k];
+                draw(cell % W + .5, Math.floor(cell / W) + .5, 'anchor', '#254955', 0, 0);
+            }
+        } else if (topic === 'basin' && view.basinMode === 'regime' && rivers && lv >= 1) {
+            const springs = geo.springs;
+            for (let k = 0; k < springs.count; k++) {
+                const cell = springs.cell[k];
+                draw(cell % W + .5, Math.floor(cell / W) + .5, springs.kind[k] === 4 ? 'karst' : 'spring',
+                    '#176779', 0, springs.flow[k]);
+            }
+        }
+    }
+    // 球面和分带导出共用印记。以全图坐标避让，重叠行在两条带中选择同一枚印。
+    MP.paintGeoMarks = function (this: { d: { W: number; geo: GeoDisplay } }, c: CanvasRenderingContext2D,
+        topic: string, view: GeoRenderRequest, width: number, shift: number, y0: number, height: number): void {
+        if (!['basin', 'ocean', 'resources'].includes(topic)) return;
+        const scale = width / this.d.W, ore = topic === 'resources';
+        const lv = ore && width >= 16384 ? 3 : width >= 8192 ? 2 : width >= 4096 ? 1 : 0;
+        const pitch = ore ? [17, 22, 25, 38][lv] : 14 + lv * 8;
+        const used = new Set<number>(), cols = Math.max(1, Math.floor(width / pitch));
+        geoMarksMap(this.d.geo, this.d.W, topic, view, topic === 'basin', lv, (gx, gy, symbol, ink, detail, grade) => {
+            const x = ((gx - shift) * scale + width) % width, y = gy * scale;
+            const col = Math.floor(x * cols / width), row = Math.floor(y / pitch);
+            if (used.has(row * cols + col)) return;
+            if (ore) {
+                // 连同相邻格一起预留，避免相邻栏及经线两边的矿种图形或品位数字重叠。
+                for (let j = row - 1; j <= row + 1; j++)
+                    for (let i = col - 1; i <= col + 1; i++)
+                        used.add(j * cols + (i + cols) % cols);
+            } else used.add(row * cols + col);
+            if (y < y0 - 26 || y > y0 + height + 26) return;
+            geoStampMap(c, x, y - y0, symbol, ink, detail, grade);
+            if (x < 18 || x > width - 18) geoStampMap(c, x + (x < 18 ? width : -width), y - y0, symbol, ink, detail, grade);
+        });
+    };
+    function drawLabelMap(terrain: {active:boolean; text(c:CanvasRenderingContext2D, value:string, x:number, y:number):boolean} | undefined,
+        c:CanvasRenderingContext2D, value:string, x:number, y:number) {
+        if (terrain?.active && terrain.text(c, value, x, y)) return;
+        c.strokeText(value, x, y);
+        c.fillText(value, x, y);
+    }
     // ---------- 注记：原版优先级 + 屏幕避让 ----------
-    MP.drawLabels = function (this: any, ks: any, zr: any, lv: any) {
+    interface CountryLabelMap {
+        name: string; short?: string; lx?: number; ly: number; lsize?: number; n?: number; liege?: number;
+        confederation?: boolean; personalUnion?: boolean; vassalKind?: string | null; protectorate?: { label?: string };
+    }
+    MP.drawLabels = function (this: any, ks: readonly number[], zr: number, lv: number) {
         const c = this.ctx, v = this.view, s = v.s, d = this.d, app = this.app, aux = app.aux, tab = app.tab, topic = app.topic();
+        if (!(this.vw > 0 && this.vh > 0 && Number.isFinite(this.vw) && Number.isFinite(this.vh) && s > 0 && Number.isFinite(s)))
+            return;
         c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         // Screen rows narrow the collision search. Reserve the original rectangles in priority order.
-        const rows = new Array(Math.max(1, Math.ceil(this.vh / 32)));
-        const rowAt = (y: any) => Math.max(0, Math.min(rows.length - 1, Math.floor(y / 32)));
-        const reserve = (box: any) => {
-            for (let row: any = rowAt(box[1]), end: any = rowAt(box[3]); row <= end; row++)
+        const rows = new Array(Math.max(1, Math.min(2048, Math.ceil(this.vh / 32))));
+        const rowAt = (y: number) => Number.isFinite(y) ? Math.max(0, Math.min(rows.length - 1, Math.floor(y / 32))) : 0;
+        const reserve = (box: number[]) => {
+            for (let row = rowAt(box[1]), end = rowAt(box[3]); row <= end; row++)
                 (rows[row] ||= []).push(box);
         };
-        const overlaps = (x0: any, y0: any, x1: any, y1: any) => {
-            for (let row: any = rowAt(y0), end: any = rowAt(y1); row <= end; row++) {
+        const overlaps = (x0: number, y0: number, x1: number, y1: number) => {
+            for (let row = rowAt(y0), end = rowAt(y1); row <= end; row++) {
                 const boxes = rows[row];
                 if (boxes)
                     for (const b of boxes)
@@ -472,28 +634,64 @@
         };
         for (const box of app.toolBoxes?.() || [])
             reserve(box);
-        const free = (x0: any, y0: any, x1: any, y1: any) => {
+        const free = (x0: number, y0: number, x1: number, y1: number) => {
             if (overlaps(x0, y0, x1, y1))
                 return false;
             reserve([x0, y0, x1, y1]);
             return true;
         };
-        const onScreen = (sx: any, sy: any, m: any = 40) => sx > -m && sy > -m && sx < this.vw + m && sy < this.vh + m;
-        const each = (gx: any, gy: any, fn: any, margin: any=40) => { for (const k of ks) {
-            const sx = v.x + (gx + k * this.W) * s, sy = v.y + gy * s;
-            if (onScreen(sx, sy, margin))
-                fn(sx, sy);
-        } };
-        const pointInView = (gx: any, gy: any) => {
-            const sy = v.y + gy * s;
-            if (sy <= -40 || sy >= this.vh + 40)
-                return false;
-            for (const k of ks)
-                if (onScreen(v.x + (gx + k * this.W) * s, sy))
-                    return true;
-            return false;
+        const onScreen = (sx: number, sy: number, m = 40) => sx > -m && sy > -m && sx < this.vw + m && sy < this.vh + m;
+        // 仅投影地理锚点。注记排版、图标、避让和点选共用屏幕像素坐标。
+        const terrain = this.terrain3d?.active ? this.terrain3d : null;
+        const bounds = terrain?.bounds;
+        const project = (gx: number, gy: number): [number, number] =>
+            terrain ? terrain.project(gx, gy) : [v.x + gx * s, v.y + gy * s];
+        const visiblePoint = (gx: number, gy: number, margin: number): [number, number] | null => {
+            if (!terrain) {
+                const x = v.x + gx * s, y = v.y + gy * s;
+                return onScreen(x, y, margin) ? [x, y] : null;
+            }
+            if (gx < bounds.left || gx > bounds.right || gy < bounds.top || gy > bounds.bottom) return null;
+            const point = project(gx, gy);
+            return onScreen(point[0], point[1], margin) ? point : null;
         };
-        const left = (-v.x - 20) / s, right = (this.vw - v.x + 20) / s;
+        const each = (gx: number, gy: number, fn: (x: number, y: number, worldX: number) => void, margin = 40) => {
+            for (const k of ks) {
+                const x = gx + k * this.W;
+                const point = visiblePoint(x, gy, margin);
+                if (point) fn(point[0], point[1], x);
+            }
+        };
+        const firstVisible = (gx: number, gy: number, margin = 40): [number, number] | null => {
+            for (const k of ks) {
+                const point = visiblePoint(gx + k * this.W, gy, margin);
+                if (point) return point;
+            }
+            return null;
+        };
+        const pointInView = (gx: number, gy: number) => firstVisible(gx, gy) !== null;
+        if (terrain?.raisedLabels.length) {
+            c.save();
+            c.font='600 12px "Microsoft YaHei", sans-serif';
+            c.textAlign='center';
+            c.textBaseline='alphabetic';
+            c.lineJoin='round';
+            c.lineWidth=3.6;
+            c.strokeStyle='#151932df';
+            c.fillStyle='#fff4c9';
+            for (const {gx,gy,text,offset} of terrain.raisedLabels) {
+                const point = visiblePoint(gx,gy,80);
+                if (!point) continue;
+                const x = point[0], y = point[1]-offset, half = c.measureText(text).width/2+7;
+                if (free(x-half,y-16,x+half,y+7)) drawLabelMap(terrain,c,text,x,y);
+            }
+            c.restore();
+        }
+        // 旋转后，视口在格网中的范围与二维画布的范围不同，跨经线的路径仍需连续展开。
+        const left = bounds?.left ?? (-v.x - 20) / s, right = bounds?.right ?? (this.vw - v.x + 20) / s;
+        const overlapsLatitude = (box: readonly number[], margin: number) => bounds
+            ? box[3] >= bounds.top && box[1] <= bounds.bottom
+            : v.y + box[3] * s >= -margin && v.y + box[1] * s <= this.vh + margin;
         const boundsCache = this.bbCache ||= new WeakMap();
         const pathBounds = (pts: any) => {
             let box: any = boundsCache.get(pts);
@@ -511,7 +709,7 @@
         };
         const pathInView = (pts: any) => {
             const box = pathBounds(pts);
-            return v.y + box[3] * s >= -20 && v.y + box[1] * s <= this.vh + 20 &&
+            return overlapsLatitude(box, 20) &&
                 Math.ceil((left - box[2]) / this.W) <= Math.floor((right - box[0]) / this.W);
         };
         const items: any = []; // [priority, kind, payload, id]
@@ -522,6 +720,7 @@
         this.holySites = new Map();
         this.wonderDots = [];
         this.naturalDots = [];
+        this._drawnCityLabels = new Map<number, string>();
         // 构建城内奇观快速索引（按 d 引用缓存，零开销）
         if (!this._cwCache || this._cwCache.wonders !== d.wonders) {
             const byCity = new Map();
@@ -535,12 +734,12 @@
             }
             this._cwCache = { wonders: d.wonders, byCity };
         }
-        const N_ = (id: any, def: any) => app.nameOf ? app.nameOf(id, def) : def;
-        const ovT: any = topic === 'compo' && aux.humA > 0.04 ? aux.hum : null, zt = ovT || topic; // 综合地图叠人文图时，注记按所叠的人文图写
+        const N_ = (id: string, def: string) => app.nameOf ? app.nameOf(id, def) : def;
+        const ovT: string | null = topic === 'compo' && aux.humA > 0.04 ? aux.hum : null, zt = ovT || topic; // 综合地图叠人文图时，注记按所叠的人文图写
         const terrainDraft = G.Studio?.terrainDraft, human = tab === 'human' || !!ovT, polTopic = human && POLITICAL_TOPIC[zt];
-        // 大漩涡、火原与冰原是连续地貌。优先给核心留位，普通兴趣点不再重复盖章。
+        // 优先给大范围魔法地貌的核心留位，普通兴趣点不再重复盖章。
         const showRealms = !G.Timeline?.on && d.magic && !terrainDraft && !aux.gray && aux.naturals && (topic === 'terrain' || topic === 'compo');
-        const isRealm = (n: any) => n.cat === 'magic' && (n.metrics.ancient || n.metrics.region > 0 && (topic === 'compo' || n.metrics.region <= 3));
+        const isRealm = (n: { cat: string; metrics: { ancient?: boolean; giant?: boolean; cells?: number[]; region: number } }) => n.cat === 'magic' && (n.metrics.ancient || n.metrics.giant || n.metrics.cells || n.metrics.region > 0 && (topic === 'compo' || G.DataNaturals.wideRegion(n.metrics.region)));
         if (showRealms) {
             c.save();
             c.textAlign='center';
@@ -548,33 +747,63 @@
             c.font='600 ' + (zr > 3 ? 12 : 11) + 'px ' + FONT;
             for (const n of d.naturals) {
                 if (!isRealm(n)) continue;
-                const tree = topic==='compo' && n.proto==='magic-worldtree' && G.CompoMap.ready();
+                const terrainLandmark = topic === 'terrain' && (n.metrics.ancient || n.metrics.giant);
+                const tree = n.proto === 'magic-worldtree';
                 const ocean = n.metrics.region === 1;
-                const radius = Math.min(ocean ? 40 : 25, Math.max(9, (n.metrics.radius || 1)*s*.68));
-                each(n.x,n.y,(x: any,y: any) => {
-                    const glyph=tree && G.CompoMap.drawMotherTree(c,x,y,n.metrics.radius*s,aux.humA,this.dpr);
+                const footprint = Math.min(ocean ? 40 : 25, Math.max(9, (n.metrics.radius || 1)*s*.68));
+                each(n.x,n.y,(x: number,y: number) => {
+                    const model: TerrainPlacement|null = terrain?.landform(n);
+                    if (model?.hidden) return;
+                    // 地形专题不叠绘插画。远景将小标记提到锚点上方，留出下方的岛岸。
+                    if (terrainLandmark && !model) {
+                        const r = naturalRadius(n, lv);
+                        const cy = terrain ? y - r - 5 : y;
+                        if (!free(x - r, cy - r, x + r, cy + r)) return;
+                        this.symbols.natural(c, x, cy, n, r);
+                        this.naturalDots.push({ natural: n, x, y: cy, r });
+                        return;
+                    }
+                    const width = !terrain && n.metrics.giant ? LandmarkKits.width(n.proto, n.metrics.radius*s) : 0;
+                    const marker = terrain && !model && (tree || n.metrics.giant) ? naturalRadius(n, lv) : 0;
+                    const radius = model ? Math.max(model.radius,(model.top+model.bottom)/2) : marker || (width ? width*.48 : footprint);
+                    if (!terrain && width) {
+                        if (!free(x-radius,y-radius,x+radius,y+radius)) return;
+                        LandmarkKits.draw(c,n.proto,x,y,width,'atlas','whole',LandmarkKits.seed(d.cfg.seed,n.id));
+                        reserve([x-radius,y-width*.72,x+radius,y+width*.32]);
+                    }
+                    if (model) {
+                        x = model.x;
+                        y = model.y + (model.bottom-model.top)/2;
+                        // 实体与地表共用位置。制图注记只能避让，不能让实体随缩放消失。
+                        terrain.submitCity(model);
+                        reserve([x-model.radius,model.y-model.top,x+model.radius,model.y+model.bottom]);
+                    }
+                    const glyph = !terrain && tree &&
+                        AncientArt.draw(c, x, y, n.proto, n.metrics.radius * s, aux.humA, LandmarkKits.seed(d.cfg.seed,n.id));
+                    if (marker) this.symbols.natural(c, x, y, n, marker);
                     if(glyph)reserve(glyph.box);
                     this.naturalDots.push({natural:n, x,y, r:radius, glyph});
                     if (ocean) reserve([x-radius,y-radius*.64,x+radius,y+radius*.64]);
-                    if (!aux.names) return;
+                    if (terrainLandmark || !aux.names) return;
                     const id='natural:'+n.id, name=N_(id,n.name), w=c.measureText(name).width/2+3;
-                    const cy = glyph ? glyph.box[3]+10 : y+(y+radius+17>v.y+this.H*s ? -1 : 1)*(radius*.88+9);
-                    const box: any = [x-w,cy-8,x+w,cy+8];
-                    if (!free(...(box as [any, any, any, any]))) return;
+                    const lowerEdge = terrain ? this.vh : v.y + this.H * s;
+                    const cy = glyph ? glyph.box[3] + 10 : y + (y + radius + 17 > lowerEdge ? -1 : 1) * (model ? radius + 10 : radius * .88 + 9);
+                    const box: [number,number,number,number] = [x-w,cy-8,x+w,cy+8];
+                    if (!free(...box)) return;
                     c.lineWidth=3.3;
                     c.strokeStyle='rgba(254,250,232,.94)'; c.strokeText(name,x,cy);
-                    c.fillStyle=n.metrics.ancient ? n.col : ocean?'#23536b':n.metrics.region===2?'#8e3f23':'#365e83';
+                    c.fillStyle=n.metrics.ancient || n.metrics.giant || n.metrics.region>=9 ? n.col : ocean?'#23536b':n.metrics.region===2?'#8e3f23':'#365e83';
                     c.fillText(name,x,cy);
                     this.hits.push({id,box,name,x,y:cy});
-                },tree?150:40);
+                }, terrain ? 48 : tree ? 240 : n.metrics.ancient || n.metrics.giant ? 108 : 48);
             }
             c.restore();
         }
         const hist = !!G.Timeline?.on;
         if (hist) app.drawHistoryTop(c, this, ks, free, reserve, overlaps);
-        const showStates = !hist && !terrainDraft && (aux.borders || polTopic || (!!(VSTYLE[aux.style] || {}).political && topic === 'terrain')); // 政区风格只在地形底图上自带国名
-        if (tab === 'plates')
-            d.plates.forEach((p: any, i: any) => items.push([5, 'plate', p, 'plate:' + i]));
+        const showStates = !hist && !terrainDraft && (topic === 'trade' || topic === 'resources' || aux.borders || polTopic || (!!(VSTYLE[aux.style] || {}).political && topic === 'terrain')); // 政区风格只在地形底图上自带国名；资源/贸易图提供轻柔国名定位
+        if (topic === 'plates')
+            d.plates.forEach((p: any, i: number) => items.push([5, 'plate', p, 'plate:' + i]));
         // 专题注记：本专题的类别直接写在对应区域里，优先级最高
         const draft = this.draftGeography(), geography = draft?.source || d;
         const stemCache = draft?.stems || (this.stemCache ||= new Map());
@@ -604,18 +833,66 @@
             return out;
         };
         const zoneKey = zt === 'dejure' && app.djRoot && d.zones?.dejureRoot ? 'dejureRoot' : zt;
-        const zones = (tab === 'geo' || tab === 'human') && (draft?.source.zones[zoneKey] ?? d.zones?.[zoneKey]);
+        const zones = !(topic === 'basin' && app.basinMode === 'regime') && (tab === 'geo' || tab === 'human') && (draft?.source.zones[zoneKey] ?? d.zones?.[zoneKey]);
         const calm = topic === 'compo'; // 综合地图叠人文图：只写够大的国名，部众、羁縻与政区专题注记让给地图本身
         if (zones && app.zoneText && !(G.Studio && G.Studio.politicalDraft) && !(calm && POLITICAL_TOPIC[zt]))
-            zones.forEach((z: any, i: any) => { if (pointInView(z.x, z.y))
+            zones.forEach((z: any, i: number) => { if (pointInView(z.x, z.y))
                 items.push([(zt === 'govern' ? 16 : 8 + Math.min(1, 40 / (z.n + 40))) + (z.sub ? 2.5 : 0), 'zone', z, 'zone:' + zt + ':' + i]); });
+        const countries: readonly CountryLabelMap[] = d.countries;
         if (showStates && tab !== 'plates' && !(G.Studio && G.Studio.politicalDraft)) {
-            d.countries.forEach((k: any, i: any) => { if (k.lx !== undefined && pointInView(k.lx, k.ly))
-                items.push([10, 'state', k, 'country:' + i]); });
+            const topOf = (ci: number) => {
+                let x = ci;
+                for (let g = 0; g < 8; g++) {
+                    const l = countries[x]?.liege;
+                    if (l === undefined || l < 0 || l === x || !countries[l]) break;
+                    x = l;
+                }
+                return x;
+            };
+            const confedGroups = new Map<number, { cs: number; sn: number; sy: number; w: number; nMembers: number; lsize: number }>();
+            countries.forEach((k, i) => {
+                if (k.lx !== undefined && pointInView(k.lx, k.ly))
+                    items.push([10 - Math.min(1.8, (k.lsize || 1) / 35), 'state', k, 'country:' + i]);
+                const root = topOf(i);
+                const rootRec = countries[root];
+                // 成员数与边界的口径一致。太小而没有注记锚点的成员不参与中心和字号计算。
+                if (rootRec?.confederation && G.AdminSys.canJoinConfederation(k)) {
+                    let g = confedGroups.get(root);
+                    if (!g) confedGroups.set(root, g = { cs: 0, sn: 0, sy: 0, w: 0, nMembers: 0, lsize: 0 });
+                    g.nMembers++;
+                    if (k.lx === undefined) return;
+                    const w = Math.max(1, k.n || (k.lsize || 1) * (k.lsize || 1));
+                    const ang = (k.lx / this.W) * Math.PI * 2;
+                    g.cs += Math.cos(ang) * w;
+                    g.sn += Math.sin(ang) * w;
+                    g.sy += k.ly * w;
+                    g.w += w;
+                    g.lsize += (k.lsize || 1) * (k.lsize || 1);
+                }
+            });
+            if (zt === 'country' || zt === 'govern' || zt === 'system') {
+                for (const [root, g] of confedGroups) {
+                    if (g.nMembers < 5 || g.w <= 0) continue;
+                    const cx = ((Math.atan2(g.sn, g.cs) / (Math.PI * 2)) % 1 + 1) % 1 * this.W;
+                    const cy = g.sy / g.w;
+                    if (!pointInView(cx, cy)) continue;
+                    const rootRec = countries[root];
+                    if (!rootRec) continue;
+                    const baseName = String(app.names?.['country:' + root] || rootRec.short || rootRec.name || '').replace(/\s*·\s*共主邦联$/, '');
+                    items.push([8, 'confed', {
+                        x: cx,
+                        y: cy,
+                        name: baseName + ' · 共主邦联',
+                        baseName,
+                        nMembers: g.nMembers,
+                        size: Math.sqrt(g.lsize)
+                    }, 'confed:' + root]);
+                }
+            }
             if (polTopic && (zt === 'province' || lv >= 2))
                 d.provinces.forEach((p: any, i: any) => {
                     const seat: any = p.lx === undefined ? d.cities[p.seat] : null;
-                    if (seat ? pointInView(seat.x, seat.y + 12 / s) : pointInView(p.lx, p.ly))
+                    if (seat ? pointInView(seat.x, terrain ? seat.y : seat.y + 12 / s) : pointInView(p.lx, p.ly))
                         items.push([zt === 'province' ? 11 : 12, 'province', p, 'province:' + i]);
                 });
         }
@@ -675,10 +952,10 @@
             }
             // 河名：每一级河流在它显示出来的那一级起就有名字（全图不注河名）
             const bigKm = 2 * Math.PI * d.cfg.radius * 0.02;
-            if (aux.rivers && !G.Studio?.replacesMapRivers && lv >= (hist ? 2 : 1))
+            if (aux.rivers && !G.Studio?.replacesMapRivers && lv >= (hist || terrain ? 2 : 1))
                 geography.riverNames.forEach((r: any, k: any) => {
                     const t = r.tier === undefined ? (r.minor ? 3 : 0) : r.tier;
-                    if ((hist && t > lv - 2) || r.offRiver || lv < Math.max(1, t) || (t === 1 && lv < 2 && (r.km || 0) < bigKm))
+                    if (((hist || terrain) && t > lv - 2) || r.offRiver || lv < Math.max(1, t) || (t === 1 && lv < 2 && (r.km || 0) < bigKm))
                         return;
                     const points: any = r.stem !== undefined ? stemPath(r.stem) : null;
                     if (points ? !pathInView(points) : r.minor || !pointInView(r.x, r.y))
@@ -687,13 +964,17 @@
                 });
         }
         // 城市分级显示：按重要性（人口 × 都城 × 国家大小）排序，按屏幕面积给名额并保持最小间距——全图只见大国都城与大都会，越放大越多
-        const showSettlements = aux.cities && tab !== 'plates' && !terrainDraft;
+        const showSettlements = topic !== 'trade' && aux.cities && tab !== 'plates' && !terrainDraft;
         const cityRoads: any = showSettlements && aux.roads && lv > 0 && !hist && !G.Studio?.roadDraft
             ? this.roadView().cityRoads : null;
         const regionalCapitals = showSettlements && !hist && tab === 'human' && topic === 'country' && lv >= 1 && !G.Studio?.politicalDraft && !G.Studio?.cityDraft;
         if (showSettlements && !G.Studio?.cityDraft) {
             const score = this.citySig(), zrC = Math.max(1, zr), cand: any = [];
-            const minSep = PHONE_W(this.vw) ? [110, 70, 40, 0][lv] : [96, 60, 34, 0][lv], budget = lv >= 3 ? 1e9 : Math.round(this.vw * this.vh / Math.pow([235, 160, 105][lv] / Math.sqrt(zrC / [1, 2.5, 7][lv]), 2));
+            const countryFar = topic === 'country' && lv === 0;
+            const minSep = countryFar ? 155 : terrain ? [130, 93, 64, 38][lv] : PHONE_W(this.vw) ? [110, 70, 40, 0][lv] : [96, 60, 34, 0][lv];
+            const baseBudget = lv >= 3 ? 1e9 : Math.round(this.vw * this.vh / Math.pow([235, 160, 105][lv] / Math.sqrt(zrC / [1, 2.5, 7][lv]), 2));
+            // 全图远景让国名唱绝对主角：仅保留当前选中城市，放大至 lv>=1 再展现首都与主要城名
+            const budget = countryFar ? 0 : baseBudget;
             const sel = this.selCity;
             d.cities.forEach((ct: any, ci: any) => {
                 const cap = ct.capital !== undefined;
@@ -701,16 +982,9 @@
                 const terminal = cityRoads?.[ci] === 1;
                 if (!ok && !terminal && ci !== sel)
                     return;
-                let sx: any = null, sy: any = v.y + ct.y * s;
-                for (const k of ks) {
-                    const x = v.x + (ct.x + k * this.W) * s;
-                    if (onScreen(x, sy, 10)) {
-                        sx = x;
-                        break;
-                    }
-                }
-                if (sx === null)
-                    return;
+                const position = firstVisible(ct.x, ct.y, 10);
+                if (!position) return;
+                const [sx, sy] = position;
                 const priority = score[ci] * (topic === 'province' && ct.seat !== undefined ? 3 : 1);
                 cand.push([regionalCapitals && cap ? 1 : 0, ci === sel ? 1e12 : priority + (ct.pop>0 && (ct.refuge || ct.ancientPort) ? 2e6 : 0) + (terminal && !cap ? 16000 : 0), ci, sx, sy]);
             });
@@ -728,7 +1002,7 @@
                 const ct = d.cities[ci], cap = ct.capital !== undefined;
                 const cwRec0 = this._cwCache && this._cwCache.byCity.get(ci);
                 const isWonderCity = !!(cwRec0 && cwRec0.cityWonder);
-                if (fixed) {
+                if (fixed && (!terrain || !terrain.hasModel(ct))) {
                     const port = G.MapIcons.portOf(ct) && ct.tier !== 'site';
                     const hasHoly = !!(ct.holy && ct.holy.length);
                     const hasPip = !!(cwRec0 && cwRec0.list.some((w: any) => w.base !== 'city' && w.now !== 'ruin' && w.now !== 'lost'));
@@ -751,27 +1025,20 @@
             return st !== 'lost' || !!pf.showLost;
         };
         const poiLv = zr < 2.2 ? 0 : zr < 5.0 ? 1 : zr < 11.0 ? 2 : 3;
-        const poiPlaced: any = [];
-        const poiScreenPos = (gx: any, gy: any) => {
-            const sy = v.y + gy * s;
-            if (sy <= -40 || sy >= this.vh + 40) return null;
-            for (const k of ks) {
-                const sx = v.x + (gx + k * this.W) * s;
-                if (onScreen(sx, sy)) return [sx, sy];
-            }
-            return null;
-        };
-        const poiSepOk = (sx: any, sy: any, minD: any) => !minD || !poiPlaced.some((q: any) => Math.hypot(q[0] - sx, q[1] - sy) < minD);
+        const cityModels = new Map<number, TerrainWonder>();
+        const separateWonders = new Set<number>();
+        const poiPlaced: [number, number][] = [];
+        const poiSepOk = (sx: number, sy: number, minD: number) => !minD || !poiPlaced.some((q) => Math.hypot(q[0] - sx, q[1] - sy) < minD);
         // 1.6.7 严格四级 LOD 金字塔与共享像素最小间距排布：奇观 / 自然胜景 / 工程注记 / 历史遗迹
-        if (!terrainDraft && !(G.Timeline && G.Timeline.on) && tab !== 'plates') {
+        if (!terrainDraft && !(G.Timeline && G.Timeline.on) && tab !== 'plates' && !(topic === 'country' && lv === 0 && !isPoiTopic)) {
             // (1) 奇观（严格优先级 30–33 低于大陆/国名/首都，无 prestige>=86 上限绕过，低缩放城内归入城徽）
             const showWonders = d.wonders && d.wonders.length && (isPoiTopic ? pf.wonders !== 0 : !!aux.wonders);
             if (showWonders) {
-                const wBaseOn: any = isPoiTopic && app.wonderBase ? app.wonderBase : null;
+                const wBaseOn: Record<string, number> | null = isPoiTopic && app.wonderBase ? app.wonderBase : null;
                 const sortedW = this.symbols.wonders;
                 const wCap = poiLv === 0 ? (isPoiTopic ? 6 : 4) : poiLv === 1 ? (isPoiTopic ? 16 : 12) : Infinity;
                 const wSep = [150, 96, 54, 26][poiLv];
-                let wShown: any = 0;
+                let wShown = 0;
                 for (const w of sortedW) {
                     if (wShown >= wCap) break;
                     if (wBaseOn && wBaseOn[w.base] === 0) continue;
@@ -779,17 +1046,24 @@
                     if (!isPoiTopic && (w.now === 'ruin' || w.now === 'lost')) continue;
                     if (poiLv <= 1 && (w.now === 'ruin' || w.now === 'unfinished' || w.now === 'lost')) continue;
                     if (poiLv === 2 && w.now === 'lost' && !pf.showLost) continue;
+                    // 奇观城和所在城市共用一个三维模型与城市入口。
+                    const hostModel = w.city >= 0 && shownCitySet.has(w.city) && terrain?.hasModel(d.cities[w.city]);
+                    if (hostModel && w.base === 'city' && w.now !== 'ruin' && w.now !== 'lost') {
+                        cityModels.set(w.city, w);
+                        continue;
+                    }
                     // 城内单体奇观在 lv<=1 或非兴趣点图严格归入城徽右上角微金菱，避免叠压城徽与紫星
                     if (w.city >= 0 && w.base !== 'city' && (poiLv <= 1 || !isPoiTopic)) continue;
                     // 奇观城若该城已由城市层渲染双金框，则在低中缩放不重复另画独立图标
                     if (w.city >= 0 && w.base === 'city' && shownCitySet.has(w.city) && poiLv <= 1) continue;
-                    const pos = poiScreenPos(w.x, w.y);
+                    const pos = firstVisible(w.x, w.y);
                     if (!pos) continue;
                     if (!poiSepOk(pos[0], pos[1], wSep)) continue;
                     poiPlaced.push(pos);
                     wShown++;
                     const prio = w.base === 'city' ? 27 : (w.now === 'ruin' || w.now === 'lost') ? 52 : (w.prestige >= 86 ? 30 : 32);
-                    items.push([prio, 'wonder', w, 'wonder:' + w.id]);
+                    if (hostModel) separateWonders.add(w.city);
+                    items.push([hostModel ? 76 : prio, 'wonder', w, 'wonder:' + w.id]);
                 }
             }
             // (2) 自然胜景（与奇观共享 poiPlaced 防互压，严格执行四级上限与间距）
@@ -805,7 +1079,7 @@
                     if (showRealms && isRealm(nat)) continue;
                     if (nCatOn && nCatOn[nat.cat] === 0) continue;
                     if (poiLv === 0 && (nat.prestige || 0) < 88) continue;
-                    const pos = poiScreenPos(nat.x, nat.y);
+                    const pos = firstVisible(nat.x, nat.y);
                     if (!pos) continue;
                     if (!poiSepOk(pos[0], pos[1], nSep)) continue;
                     poiPlaced.push(pos);
@@ -844,7 +1118,7 @@
                     if (work.geom !== 'micro' || !work.segs?.length) continue;
                     if (isPoiTopic && (app.workCat?.[work.cat] === 0 || !statusPass(work.now))) continue;
                     const town = d.cities[work.city];
-                    const center = town && poiScreenPos(town.x,town.y);
+                    const center = town && firstVisible(town.x,town.y);
                     if (!center) continue;
                     items.push([76,'workPointLabel',{work,seg:work.segs[0],center},'work:'+work.id]);
                 }
@@ -859,7 +1133,7 @@
                     if (poiLv === 2 && o.imp < 2) return;
                     const ci = o.city>=0 ? o.city : o.mergedCity;
                     const host = d.cities[ci];
-                    const pos = poiScreenPos(host?.x ?? o.x,host?.y ?? o.y);
+                    const pos = firstVisible(host?.x ?? o.x,host?.y ?? o.y);
                     if (!pos) return;
                     if (o.cat==='religious' && host?.holy?.length && shownCitySet.has(ci)) {
                         if (!this.holySites.has(ci)) this.holySites.set(ci,i);
@@ -887,9 +1161,12 @@
             }
         }
         items.sort((a: any, b: any) => a[0] - b[0] || (b[2].pop || b[2].size || 0) - (a[2].pop || a[2].size || 0));
-        const PH = this.vw < 600, LS = PH ? 1.12 : 1, LP = PH ? 4 : 2; // 手机：标注放大 12%、避让间距加倍，字更清楚、不挤
+        const PH = this.vw < 600, LS = PH ? 1.12 : 1, LP = terrain ? 6 : PH ? 4 : 2; // 手机：标注放大 12%、避让间距加倍，字更清楚、不挤
         const HALO = topic === 'compo' ? 'rgba(240,233,214,.9)' : 'rgba(255,255,255,.88)'; // 综合地图：纸色描边
-        const text = (str: any, sx: any, sy: any, o: any) => {
+        const text = (str: string, sx: number, sy: number, o: {
+            size: number; color: string; weight?: number | string; ls?: number; angle?: number;
+            align?: 'left' | 'center'; halo?: number; haloColor?: string; id?: string;
+        }) => {
             o = PH ? { ...o, size: o.size * LS } : o;
             c.font = `${o.weight || 500} ${o.size}px ${FONT}`;
             if ('letterSpacing' in c)
@@ -913,39 +1190,112 @@
             c.lineJoin = 'round';
             c.lineWidth = o.halo || 3;
             c.strokeStyle = o.haloColor || HALO;
-            c.strokeText(str, 0, 0);
             c.fillStyle = o.color;
-            c.fillText(str, 0, 0);
+            drawLabelMap(this.terrain3d, c, str, 0, 0);
             c.restore();
             if ('letterSpacing' in c)
                 c.letterSpacing = '0px';
             return true;
         };
+        this.tradeHits = topic === 'trade' && app.tradeDisplay && !terrainDraft && !G.Timeline?.on
+            ? TradeView.draw(c,app.tradeDisplay,project,ks,this.W,this.vw,this.vh) : [];
+        const tradeNamedIds = new Set<number>();
+        if (this.tradeHits.length) {
+            for (const th of this.tradeHits) {
+                reserve([th.x - th.w - 4, th.y - th.h - 4, th.x + th.w + 4, th.y + th.h + 4]);
+                if (th.country?.id !== undefined) tradeNamedIds.add(th.country.id);
+            }
+        }
+        this.distributionHits = [];
+        if (!terrainDraft && !G.Timeline?.on && (topic === 'species' || topic === 'resources' || topic === 'agri') && app.distributionLabels?.length) {
+            const labels: DistributionZone[] = app.distributionLabels;
+            const impact = topic === 'resources' && app.geoView(topic).balanceTrade === 'impact';
+            const stamp = topic !== 'species';
+            const detail = Math.min(2, lv + 1);
+            const seen = new Map<string, number[][]>();
+            for (const z of labels) each(z.x, z.y, (x, y) => {
+                const prior = seen.get(z.itemId) || [];
+                if (prior.some(([sx,sy]) => Math.hypot(sx - x, sy - y) < (stamp ? 86 : 155))) return;
+                if (impact) {
+                    if (!text(z.name, x + 7, y, { size: 13, weight: 700, color: z.ink, halo: 4, align: 'left' })) return;
+                    c.save();
+                    c.beginPath();
+                    c.arc(x, y, 3.5, 0, Math.PI * 2);
+                    c.fillStyle = z.ink;
+                    c.fill();
+                    c.lineWidth = 1.5;
+                    c.strokeStyle = '#fff9e9';
+                    c.stroke();
+                    c.restore();
+                    this.distributionHits.push({x,y,zone:z});
+                    prior.push([x,y]);
+                    seen.set(z.itemId,prior);
+                    return;
+                }
+                if (stamp) {
+                    if (!free(x - 14, y - 14, x + 14, y + 14)) return;
+                    const source = app.data.cfg.resourceLibraries?.[z.c]?.sources[0];
+                    const method = ResourceRules.templates.find(t => t.id === source?.template)?.method;
+                    c.save();
+                    c.translate(x,y);
+                    drawMineralMap(c,z.itemId,z.ink,detail,0,method);
+                    this.distributionHits.push({x,y,zone:z});
+                    c.restore();
+                }
+                const name = z.name + (lv >= 2 && z.c >= 0 ? ' ' + Math.round(z.value) : '');
+                if (!stamp || lv >= 1) {
+                    const placed = text(name, stamp ? x+16+LP : x, y, {
+                        size:stamp ? 12 : 13, align:stamp ? 'left' : 'center', weight:700, color:z.ink, halo:3, haloColor:'#fff9e9'
+                    });
+                    if (!stamp && !placed) return;
+                }
+                prior.push([x,y]);
+                seen.set(z.itemId,prior);
+            });
+        }
+        if (d.geo && !terrainDraft && !G.Timeline?.on) {
+            const view = app.geoView(topic);
+            geoMarksMap(d.geo, d.W, topic, view, aux.rivers, lv,
+                (gx, gy, symbol, color, detail, grade, belt) => each(gx, gy, (x: number, y: number) => {
+                    const ore = topic === 'resources', all = ore && !view.distributionIds?.length;
+                    const r = ore ? [8, 11, 13, 15][detail] : symbol === 'anchor' ? 11 : 6;
+                    const box = [x - r, y - r, x + r, y + (detail === 3 ? 25 : r)];
+                    const gap = all ? [10, 10, 6, 2][detail] : 0;
+                    if (!free(box[0] - gap, box[1] - gap, box[2] + gap, box[3] + gap)) return;
+                    geoStampMap(c, x, y, symbol, color, detail, grade);
+                    if (ore) this.distributionHits.push({x, y, zone: {x:gx, y:gy, deposit:true, name:belt?.name}});
+                    if (!belt) return;
+                    const id = 'mineral:' + belt.id;
+                    this.hits.push({ id, box, name: belt.name, x, y });
+                    text(belt.name, x + r + gap + 6, y, { align: 'left', size: lv ? 14 : 12, weight: 700, color, id, haloColor: '#fff5dd' });
+                }));
+        }
         // 沿线排字：河名沿河道、山名沿山脊。逐字取路径切线方向，保持从左往右读；弯得太急或被别的注记占住就换位置
-        const pathText = (str: any, gpts: any, o: any) => {
-            const chars: any = [...str], n = chars.length;
+        const pathText = (str: string, gpts: any, o: any) => {
+            const chars = [...str], n = chars.length;
             if (!n)
                 return 0;
             const size = o.size * (PH ? LS : 1);
             c.font = `${o.weight || 500} ${size}px ${FONT}`;
             let cw: any = null, tw: any = 0;
             const measure = () => { if (!cw) {
-                cw = chars.map((ch: any) => c.measureText(ch).width);
+                cw = chars.map((ch) => c.measureText(ch).width);
                 tw = cw.reduce((a: any, b: any) => a + b, 0);
             } };
             let placed: any = 0;
             const box = pathBounds(gpts);
-            if (v.y + box[3] * s < -20 || v.y + box[1] * s > this.vh + 20)
+            if (!overlapsLatitude(box, 20))
                 return 0;
             for (const k of MapView.lineCopies(this.W, box[0], box[2], left, right)) {
                 // 屏幕坐标下、视口内（含边距）的最长连续一段
                 let run: any = [], best: any = [];
-                for (let i: any = 0; i < gpts.length; i += 2) {
-                    const sx = v.x + (gpts[i] + k * this.W) * s, sy = v.y + gpts[i + 1] * s;
-                    if (sx > -20 && sy > -20 && sx < this.vw + 20 && sy < this.vh + 20) {
+                for (let i = 0; i < gpts.length; i += 2) {
+                    const point = visiblePoint(gpts[i] + k * this.W, gpts[i + 1], 20);
+                    if (point) {
+                        const [sx, sy] = point;
                         const q = run[run.length - 1];
                         if (!q || Math.hypot(sx - q[0], sy - q[1]) > 1.2)
-                            run.push([sx, sy]);
+                            run.push(point);
                     }
                     else {
                         if (run.length > best.length)
@@ -1090,9 +1440,8 @@
                         c.rotate(ang);
                         c.lineWidth = o.halo || 3;
                         c.strokeStyle = o.haloColor || HALO;
-                        c.strokeText(ch, 0, 0);
                         c.fillStyle = o.color;
-                        c.fillText(ch, 0, 0);
+                        drawLabelMap(this.terrain3d, c, ch, 0, 0);
                         c.restore();
                     }
                     used.push(L * f);
@@ -1137,9 +1486,8 @@
                     c.lineJoin = 'round';
                     c.lineWidth = halo;
                     c.strokeStyle = HALO;
-                    c.strokeText(str, 0, 0);
                     c.fillStyle = color;
-                    c.fillText(str, 0, 0);
+                    drawLabelMap(this.terrain3d, c, str, 0, 0);
                     c.restore();
                 });
                 if ('letterSpacing' in c)
@@ -1154,11 +1502,11 @@
                 return;
             }
             const box = pathBounds(sampled);
-            if (v.y + box[3] * s < -40 || v.y + box[1] * s > this.vh + 40) {
+            if (!overlapsLatitude(box, 40)) {
                 c.globalAlpha = prevAlpha;
                 return;
             }
-            const chars: any = [...str], n = chars.length;
+            const chars = [...str], n = chars.length;
             const cw = chars.map((ch: any) => Math.max(size * 0.25, c.measureText(ch).width));
             const tw = cw.reduce((a: any, b: any) => a + b, 0);
             const fitCurve = cl.fitCurve !== false;
@@ -1166,8 +1514,12 @@
             for (const k of MapView.lineCopies(this.W, box[0], box[2], left, right)) {
                 const pts: any = [];
                 const cum: any = [0];
-                for (let i: any = 0; i < sampled.length; i += 2) {
-                    const sx = v.x + (sampled[i] + k * this.W) * s, sy = v.y + sampled[i + 1] * s;
+                for (let i = 0; i < sampled.length; i += 2) {
+                    const [sx, sy] = project(sampled[i] + k * this.W, sampled[i + 1]);
+                    if (!Number.isFinite(sx) || !Number.isFinite(sy)) {
+                        pts.length = 0;
+                        break;
+                    }
                     if (pts.length) {
                         const prev = pts[pts.length - 1];
                         const dl = Math.hypot(sx - prev[0], sy - prev[1]);
@@ -1216,15 +1568,20 @@
                     const mid = rev ? dStart + span - (pos + cw[j] * 0.5) : dStart + pos + cw[j] * 0.5;
                     const [x, y] = at(mid);
                     const p0 = at(mid - tanStep), p1 = at(mid + tanStep);
-                    let ang: any = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
-                    if (rev)
-                        ang += Math.PI;
-                    while (ang > Math.PI / 2)
-                        ang -= Math.PI;
-                    while (ang < -Math.PI / 2)
-                        ang += Math.PI;
-                    const maxTilt = steep ? 0.55 : 1.15;
-                    ang = Math.max(-maxTilt, Math.min(maxTilt, ang));
+                    let dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+                    if (rev) { dx = -dx; dy = -dy; }
+                    let ang: number;
+                    if (steep) {
+                        const tiltFromVert = Math.atan2(dx, Math.abs(dy) < 1e-4 ? 1e-4 : dy);
+                        ang = Math.max(-0.42, Math.min(0.42, -tiltFromVert * 0.45));
+                    } else {
+                        ang = Math.atan2(dy, dx);
+                        while (ang > Math.PI / 2)
+                            ang -= Math.PI;
+                        while (ang < -Math.PI / 2)
+                            ang += Math.PI;
+                        ang = Math.max(-1.15, Math.min(1.15, ang));
+                    }
                     const r = size * 0.58;
                     const bx: any = [x - r, y - r, x + r, y + r];
                     if (x > -size * 2 && x < this.vw + size * 2 && y > -size * 2 && y < this.vh + size * 2)
@@ -1249,9 +1606,8 @@
                     c.rotate(ang);
                     c.lineWidth = halo;
                     c.strokeStyle = HALO;
-                    c.strokeText(ch, 0, 0);
                     c.fillStyle = color;
-                    c.fillText(ch, 0, 0);
+                    drawLabelMap(this.terrain3d, c, ch, 0, 0);
                     c.restore();
                 }
                 this.hits.push({ id, box: [ux0, uy0, ux1, uy1], name: str, x: (ux0 + ux1) / 2, y: (uy0 + uy1) / 2 });
@@ -1266,14 +1622,22 @@
                 continue;
             }
             if (kind === 'plate')
-                each(o.x, o.y, (sx: any, sy: any) => {
+                each(o.x, o.y, (sx, sy, worldX) => {
                     if (!text(N_(id, o.name), sx, sy, { size: 14, weight: 700, color: '#2a3a46', id }))
                         return;
                     c.font = `11px ${FONT}`;
                     c.fillStyle = '#4a5965';
                     c.textAlign = 'center';
                     c.fillText(`运动 ${o.speed.toFixed(1)} cm/年`, sx, sy + 15);
-                    const sp = Math.hypot(o.ve, o.vn) || 1, dx = o.ve / sp, dy = -o.vn / sp;
+                    const sp = Math.hypot(o.ve, o.vn) || 1;
+                    let dx = o.ve / sp, dy = -o.vn / sp;
+                    if (terrain) {
+                        const [x, y] = project(worldX + dx * 16 / s, o.y + dy * 16 / s);
+                        const length = Math.hypot(x - sx, y - sy);
+                        if (!(length > 0)) return;
+                        dx = (x - sx) / length;
+                        dy = (y - sy) / length;
+                    }
                     c.strokeStyle = '#2a3a46';
                     c.lineWidth = 2;
                     c.beginPath();
@@ -1286,23 +1650,77 @@
                     c.stroke();
                     reserve([sx - 20, sy + 15, sx + 20, sy + 50]);
                 });
-            else if (kind === 'state') {
-                const pxs = (o.lsize || 1) * 2 * s;
-                if (pxs < (topic === 'compo' ? 34 : 14))
+            else if (kind === 'confed') {
+                const pxs = (o.size || 1) * 2 * s;
+                if (pxs < 28)
                     continue;
-                const size = Math.max(11, Math.min(18, 9 + pxs / 9)), lord: any = o.liege !== undefined ? d.countries[o.liege] : null;
+                const size = Math.max(15, Math.min(23, 12 + pxs / 13));
+                each(o.x, o.y, (sx: number, sy: number) => {
+                    if (!text(o.name, sx, sy, { size, weight: 800, color: '#23487a', ls: 4, halo: 4.2, haloColor: 'rgba(255,255,255,.96)', id }))
+                        return;
+                    const sub = Math.max(10, size * 0.54);
+                    text(`${o.nMembers} 国共主邦联`, sx, sy + (size + sub) * LS / 2 + 2 * LP + 1, { size: sub, weight: 700, color: '#466284', ls: 1.5, halo: 3.5, haloColor: 'rgba(255,255,255,.94)' });
+                });
+            }
+            else if (kind === 'state') {
+                if (topic === 'trade' && o.fromHistory !== undefined && tradeNamedIds.has(o.fromHistory))
+                    continue;
+                const subtleState = (topic === 'resources' || topic === 'trade') && !aux.borders && !polTopic;
+                const pxs = (o.lsize || 1) * 2 * s;
+                if (pxs < (topic === 'compo' ? 34 : subtleState ? 15 : (topic === 'country' && lv === 0 ? 20 : 14)))
+                    continue;
+                const rawSize = pxs >= 110
+                    ? Math.min(22, 14 + pxs / 26)
+                    : pxs >= 45
+                        ? 12.5 + (pxs - 45) / 18
+                        : Math.max(10.5, 9.5 + pxs / 14);
+                const size = subtleState ? Math.max(10, Math.min(18, rawSize * 0.86)) : rawSize;
+                const weight = subtleState ? 600 : pxs >= 45 ? 700 : 600;
+                const ls = pxs >= 110
+                    ? Math.min(subtleState ? 5 : 7.5, Math.max(2.0, pxs / 28))
+                    : pxs >= 45
+                        ? (subtleState ? 1.6 : 2.2)
+                        : 1.0;
+                const lord = o.liege !== undefined ? countries[o.liege] : null;
                 const name = app.names?.[id] || (lv >= 1 || pxs > 60 ? o.name : o.short);
-                each(o.lx, o.ly, (sx: any, sy: any) => {
+                let subLabel = '', subColor = '#58606d';
+                if (!subtleState && lord && (lv >= 1 || pxs >= 42)) {
+                    const lordName = lord.short || lord.name;
+                    if (!G.AdminSys.canJoinConfederation(o)) {
+                        const kind = o.protectorate ? 'protectorate' : o.vassalKind;
+                        subLabel = (o.protectorate?.label || G.AdminSys.subjectLabel(kind)) + ' · ' + lordName;
+                        if (kind === 'protectorate') subColor = '#5a6170';
+                    } else if (lord.confederation) {
+                        if (lv >= 1) subLabel = (o.isElector ? '★ 选侯 · ' : '邦联诸侯 · ') + lordName;
+                        subColor = '#2e588c';
+                    } else if (lord.personalUnion) {
+                        subLabel = '联统 · 共奉' + lordName;
+                        subColor = '#4b5a78';
+                    } else {
+                        subLabel = G.AdminSys.subjectLabel(o.vassalKind) + ' · 奉' + lordName + '为宗主';
+                    }
+                } else if (!subtleState && !lord && lv >= 1) {
+                    if (o.confederation) {
+                        subLabel = '邦联共主';
+                        subColor = '#254a78';
+                    } else if (o.personalUnion) {
+                        subLabel = '联统主国';
+                        subColor = '#4b5a78';
+                    }
+                }
+                const stateColor = subtleState ? '#4c443c' : '#1e242d';
+                const stateHaloColor = subtleState ? 'rgba(255,252,244,.90)' : 'rgba(255,255,255,.94)';
+                each(o.lx, o.ly, (sx, sy) => {
                     const gap = regionalCapitals ? G.MapIcons.R0.capital + size * LS / 2 + LP + 3 : 0;
                     for (const dy of regionalCapitals ? [0, -gap, gap] : [0]) {
                         const y = sy + dy;
                         if (dy && (y < size || y + size > this.vh))
                             continue;
-                        if (!text(name, sx, y, { size, weight: 700, color: '#3f3a36', ls: 2, id }))
+                        if (!text(name, sx, y, { size, weight, color: stateColor, ls, halo: subtleState ? 3.2 : 3.6, haloColor: stateHaloColor, id }))
                             continue;
-                        if (lord) {
+                        if (subLabel) {
                             const sub = Math.max(9.5, size * 0.6);
-                            text('附庸 · 奉' + (lord.short || lord.name) + '为宗主', sx, y + (size + sub) * LS / 2 + 2 * LP + 1, { size: sub, weight: 600, color: '#7a5a2a', ls: 1 });
+                            text(subLabel, sx, y + (size + sub) * LS / 2 + 2 * LP + 1, { size: sub, weight: 600, color: subColor, ls: 1 });
                         }
                         break;
                     }
@@ -1313,13 +1731,19 @@
                     const pxs = (o.lsize || 1) * s;
                     if (pxs < 9)
                         continue;
+                    const isFief = o.tier === 'fief' || o.tier === 'march';
                     const size = Math.max(10.5, Math.min(14, 9 + pxs / 10));
-                    each(o.lx, o.ly, (sx: any, sy: any) => text(N_(id, o.name), sx, sy, { size, weight: 600, color: '#5c4f46', ls: 2, id }));
+                    each(o.lx, o.ly, (sx: any, sy: any) => {
+                        const ok = text(N_(id, o.name), sx, sy, { size, weight: isFief ? 700 : 600, color: isFief ? '#523426' : '#5c4f46', ls: isFief ? 2.5 : 2, id });
+                        if (ok && lv >= 2 && isFief && o.holderLabel)
+                            text(o.holderLabel, sx, sy + size + 2, { size: 9.5, weight: 500, color: 'rgba(92,58,44,.78)', ls: 0.5 });
+                    });
                 }
                 else {
                     const ct = d.cities[o.seat];
                     if (ct)
-                        each(ct.x, ct.y + 12 / s, (sx: any, sy: any) => text(N_(id, o.name), sx, sy, { size: 10.5, color: '#6a5f58', ls: 1, id }));
+                        each(ct.x, terrain ? ct.y : ct.y + 12 / s, (sx, sy) =>
+                            text(N_(id, o.name), sx, terrain ? sy + 12 : sy, { size: 10.5, color: '#6a5f58', ls: 1, id }));
                 }
             }
             else if (kind === 'tribe') {
@@ -1382,7 +1806,7 @@
                         a += Math.PI;
                     if (a > Math.PI / 2)
                         a -= Math.PI;
-                    if (l.type === 'plateau' || len < 70)
+                    if (terrain || l.type === 'plateau' || len < 70)
                         a = 0;
                     each(l.x, l.y, (sx: any, sy: any) => text(nm, sx, sy, { size: 13, weight: 600, color: '#8a6446', ls: 3, angle: a * 0.85, id }));
                 }
@@ -1390,7 +1814,7 @@
             else if (kind === 'river') {
                 const gp: any = o.stem !== undefined ? stemPath(o.stem) : null, t = o.tier === undefined ? 0 : o.tier;
                 if (gp)
-                    pathText(N_(id, o.name), gp, { size: t === 0 ? 12 : t === 1 ? 11.5 : 11, weight: t === 0 ? 600 : 500, color: '#2f72a8', minGap: 0.25, maxGap: 1.4, fill: 0.3, maxTurn: 0.7, tilt: 0.8, offset: 0.75, smooth: 1.4, repeat: lv >= 2, id });
+                    pathText(N_(id, o.name), gp, { size: t === 0 ? 12 : t === 1 ? 11.5 : 11, weight: t === 0 ? 600 : 500, color: '#2f72a8', minGap: 0.25, maxGap: 1.4, fill: 0.3, maxTurn: 0.7, tilt: 0.8, offset: 0.75, smooth: 1.4, repeat: !terrain && lv >= 2, id });
                 else if (!o.minor)
                     each(o.x, o.y, (sx: any, sy: any) => text(N_(id, o.name), sx + 10, sy - 10, { size: 11, color: '#3f7fb0', ls: 1, id }));
             }
@@ -1407,7 +1831,7 @@
                         ang -= Math.PI;
                     if (ang < -Math.PI / 2)
                         ang += Math.PI;
-                    ang = Math.max(-0.6, Math.min(0.6, ang));
+                    ang = terrain ? 0 : Math.max(-0.6, Math.min(0.6, ang));
                     room = diam * Math.min(2.6, o.el * 0.9);
                 }
                 const nch = [...nm].length;
@@ -1448,10 +1872,22 @@
                 const label = !aux.roads || lv >= 3 || o.capital !== undefined || o.tier === 'metropolis' ||
                     (o.tier === 'city' && (cityRoads?.[+id.slice(5)] !== -1 || G.MapIcons.portOf(o))) ||
                     id === 'city:' + this.selCity || (topic === 'province' && o.seat !== undefined);
-                each(o.x, o.y, (sx: any, sy: any) => this.drawCity(o, sx, sy, free, lv, label, id, N_(id, o.name), regionalCapitals && o.capital !== undefined));
+                each(o.x, o.y, (sx: number, sy: number) => this.drawCity(o, sx, sy, free, lv, label, id, N_(id, o.name), regionalCapitals && o.capital !== undefined, cityModels.get(+id.slice(5)), separateWonders.has(+id.slice(5))));
             }
             else if (kind === 'fort')
-                each(o.x, o.y, (sx: any, sy: any) => {
+                each(o.x, o.y, (sx:number, sy:number) => {
+                    const ruin = G.FortLifecycle.kind(o, Infinity, lv)!=='fort';
+                    const gate:TerrainPlacement|null = terrain?.fort(o,ruin);
+                    if (gate) {
+                        if(gate.hidden)return;
+                        const r=gate.radius;
+                        sx=gate.x; sy=gate.y;
+                        if(!free(sx-r,sy-gate.top,sx+r,sy+gate.bottom))return;
+                        terrain.submitCity(gate);
+                        this.fortDots.push({fort:o,x:sx,y:sy,r});
+                        if (aux.names) text(N_(id,o.name),sx,sy+gate.bottom+9,{size:11,weight:600,color:'#59493a',align:'center',id});
+                        return;
+                    }
                     if (topic === 'compo' && G.CompoMap && G.CompoMap.ready()) {
                         const fk = G.FortLifecycle.kind(o, Infinity, lv) === 'fort' ? 'fort' : 'ruin', bx = G.CompoMap.placeBox(fk, sx, sy, zr);
                         if (!free(bx[0] + 2, bx[1] + 2, bx[2] - 2, bx[3]))
@@ -1472,7 +1908,7 @@
                     if (!aux.roads || lv >= 3) text(N_(id, o.name), sx + 8, sy, { size: 11, weight: 600, color: '#5a3f30', align: 'left', id });
                 });
             else if (kind === 'wonder')
-                each(o.x, o.y, (sx: any, sy: any) => this.drawWonder(o, sx, sy, overlaps, reserve, poiLv, id, N_(id, o.name), PH, LS, LP));
+                each(o.x, o.y, (sx: number, sy: number) => this.drawWonder(o, sx, sy, overlaps, reserve, poiLv, id, N_(id, o.name), PH, LS, LP));
             else if (kind === 'natural')
                 each(o.x, o.y, (sx: any, sy: any) => this.drawNatural(o, sx, sy, overlaps, reserve, poiLv, id, N_(id, o.name), PH, LS, LP));
             else if (kind === 'workPointLabel') {

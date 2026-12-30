@@ -6,10 +6,15 @@ interface WizardScope {
     MapImport: any;
     MilitarySettings: any;
     MagicSettings: any;
-    SpeciesLib: any;
+    SpeciesLib: {snapshot(magic?: boolean): {libraries: PlanetSpecies[]}; show(): void; selectedCount(): number};
+    ResourceLib: {snapshot(): {libraries: ResourceItem[]}; show(): void; selectedCount(): number};
     Home: any;
     RelLib: any;
-    Studio: any;
+    Studio: {
+        readonly isOpen: boolean;
+        startDialog(): void;
+        blank(settings: Record<string, unknown>, name: string, geography: unknown, signal: AbortSignal): Promise<void>;
+    };
     app: any;
     Wizard: any;
     [key: string]: any;
@@ -24,6 +29,8 @@ interface WizardScope {
     const BLANK_SIZE = -3;
     let selectMods: ((state: typeof st) => void) | undefined;
     let blankState: any, geographyOnly = false;
+    let resumeWorld = false;
+    let session: AbortController;
     // 世界名字：三种起点的界面最上面都有一栏，可自己填，也可点骰子从文化库的地名里随机抽一个；留空则沿用推演自动起的名字
     const NAME_TRIM = /(地区|平原|高原|山地|盆地|河谷|谷地|草原|荒原|半岛|海岸|湿地|荒野|峡地|旷原|牧野|林原|戈壁|沙海|沙漠|荒漠|环礁|丘陵|台地|高地|低地|山脉|雨林|森林|冰原|峡湾|海峡|海湾|三角洲|绿洲|林地|冻原|苔原|火山|雪原|沼泽|群岛|列岛|诸岛|岛|湾|岬)$/;
     function randomWorldName() {
@@ -66,6 +73,10 @@ interface WizardScope {
             $(id).disabled = value;
     }
     function open(state: any, done: any, _closable: unknown, resume: boolean, chooseMods?: typeof selectMods) {
+        session?.abort();
+        session = new AbortController();
+        clearLibClose();
+        resumeWorld = resume;
         selectMods = chooseMods;
         G.MapImport.cancel(st);
         blankState = null;
@@ -74,6 +85,8 @@ interface WizardScope {
         onDone = done;
         page = resume ? 0 : -2;
         mapMode = !!st.terrainInput;
+        if (resume && st.terrainInput)
+            G.MapImport.warm?.(st);
         if (!resume || typeof st.worldName !== 'string')
             st.worldName = randomWorldName(); // 新建时先随机一个；“修改设置”回来时保留刚才的名字
         preparing(false);
@@ -81,7 +94,30 @@ interface WizardScope {
         $('wizard').hidden = false;
         draw();
     }
-    function close() { G.MapImport.cancel(st); preparing(false); hideTip(); $('wizard').hidden = true; }
+    let pendingLibClose: (() => void) | null = null;
+    function clearLibClose() {
+        if (pendingLibClose) {
+            window.removeEventListener('library-close', pendingLibClose);
+            pendingLibClose = null;
+        }
+    }
+    function onLibClose(fn: () => void) {
+        clearLibClose();
+        const wrapped = () => {
+            if (pendingLibClose === wrapped) pendingLibClose = null;
+            fn();
+        };
+        pendingLibClose = wrapped;
+        window.addEventListener('library-close', wrapped, { once: true });
+    }
+    function close() {
+        session?.abort();
+        clearLibClose();
+        G.MapImport.cancel(st);
+        preparing(false);
+        hideTip();
+        $('wizard').hidden = true;
+    }
     function optBtn(st: any, q: any, o: any, i: any) {
         const on = st.a[q.id] === o[0] && !st.custom?.[q.id]?.on && !(q.id === 'climate' && st.climateCustom);
         const h = G.Config.hintOf(q.id, o[0]);
@@ -224,6 +260,13 @@ interface WizardScope {
             html += G.MagicSettings.html(st);
         return html;
     }
+    // 问卷由按钮直接跳页，不经过表单提交。把控件的数值范围和步长同时落实到推演参数。
+    function fieldValue(raw: string, min: number, max: number, step: number, fallback: number): number {
+        const value = raw.trim() === '' ? NaN : Number(raw);
+        if (!Number.isFinite(value)) return fallback;
+        const scale = 1 / step;
+        return Math.round(Math.max(min, Math.min(max, value)) * scale) / scale;
+    }
     function bindQuestions(root: any, state: any, redraw: any) {
         root.addEventListener('mouseover', (e: any) => { const m = e.target.closest('.hint'); if (m && m !== tipFor)
             showTip(m); });
@@ -240,10 +283,16 @@ interface WizardScope {
                 return;
             } // 点标记只看说明，不改选项
             if (e.target.closest('[data-magic-species]')) {
-                window.addEventListener('library-close', () => {
-                    st.slibs=G.SpeciesLib.snapshot();
+                onLibClose(() => {
+                    if ($('wizard').hidden && !root.isConnected) return;
+                    try {
+                        st.slibs = G.SpeciesLib.snapshot(!!st.magic);
+                        st.resourceLib = G.ResourceLib.snapshot();
+                    } catch (err: unknown) {
+                        alert('物种或资源库配置冲突：' + (err instanceof Error ? err.message : String(err)));
+                    }
                     redraw();
-                }, {once:true});
+                });
                 G.SpeciesLib.show();
                 return;
             }
@@ -321,11 +370,11 @@ interface WizardScope {
             }
             if (t.dataset.cq) {
                 const o = st.custom[t.dataset.cq];
-                let v = +t.value;
-                const f = G.Config.CUSTOM[t.dataset.cq].find((x: any) => x.key === t.dataset.ck);
-                v = Math.max(f.min, Math.min(f.max, isFinite(v) ? v : f.def));
+                const f = G.Config.CUSTOM[t.dataset.cq].find((x: { key: string }) => x.key === t.dataset.ck);
+                if (!o || !f) return;
+                const v = fieldValue(t.value, f.min, f.max, f.step, f.def);
                 o.v[t.dataset.ck] = v;
-                t.value = v;
+                t.value = String(v);
                 return;
             }
             if (t.dataset.c) {
@@ -336,14 +385,29 @@ interface WizardScope {
             }
             else if (t.dataset.f) {
                 if (t.dataset.f === 'seed') {
-                    st.seed = parseInt(t.value, 10) || 0;
+                    const parsed = parseInt(String(t.value ?? '').trim(), 10);
+                    const clamped = Number.isFinite(parsed)
+                        ? Math.max(-2147483648, Math.min(2147483647, Math.trunc(parsed)))
+                        : 0;
+                    st.seed = clamped;
+                    t.value = String(clamped);
                 } else if (t.dataset.f === 'popLo' || t.dataset.f === 'popHi') {
                     const r = G.Config.ERA_RANGE[({ A: 0, B: 1, C: 2 } as Record<string, number>)[st.a.era] ?? 1];
-                    const parsed = Number(t.value);
                     const fallback = t.dataset.f === 'popLo' ? r[0] : r[1];
-                    const clamped = Number.isFinite(parsed) ? Math.max(r[0], Math.min(r[1], parsed)) : fallback;
+                    const clamped = fieldValue(t.value, r[0], r[1], 0.1, fallback);
                     st[t.dataset.f] = clamped;
                     t.value = String(clamped);
+                    const curLo = Number.isFinite(Number(st.popLo)) ? Number(st.popLo) : r[0];
+                    const curHi = Number.isFinite(Number(st.popHi)) ? Number(st.popHi) : r[1];
+                    if (t.dataset.f === 'popLo' && curLo > curHi) {
+                        st.popHi = curLo;
+                        const hiInput = root.querySelector('input[data-f="popHi"]') as HTMLInputElement | null;
+                        if (hiInput) hiInput.value = String(curLo);
+                    } else if (t.dataset.f === 'popHi' && curHi < curLo) {
+                        st.popLo = curHi;
+                        const loInput = root.querySelector('input[data-f="popLo"]') as HTMLInputElement | null;
+                        if (loInput) loInput.value = String(curHi);
+                    }
                 } else {
                     st[t.dataset.f] = t.value;
                 }
@@ -409,7 +473,20 @@ interface WizardScope {
         $('wizSteps').innerHTML = PAGES.map((p: any, i: any) => `<button data-p="${i}" class="${i === page ? 'on' : ''} ${i < page ? 'done' : ''}"><i>${i < page ? '✓' : i + 1}</i><span><b>${p.t}</b><small>${p.final ? '总览倾向 · 开始推演' : p.magic ? (st.magic ? '已开启 · M1–M10' : '可选 · 已关闭') : p.q.map((qi: any) => qi + 1).join('、') + (p.military && G.MilitarySettings ? `、${G.MilitarySettings.first}–${G.MilitarySettings.first + G.MilitarySettings.count - 1}` : '') + ' 题'}</small></span></button>`).join('') + `<div class="wiz-steps-note">新世界预选类地天文与海陆条件。在世界总结中可查看温度和水汽相对地球的偏移。</div>`;
         let html = (page === 0 && !mapMode ? nameBlock() : '') + questions(st, P);
         if (P.final) {
-            html += trends(st);
+            let speciesCount = 0, resourceCount = 0, policy = '';
+            try {
+                html += trends(st);
+                const species = resumeWorld && st.slibs ? st.slibs : G.SpeciesLib.snapshot(!!st.magic);
+                const resources = resumeWorld && st.resourceLib ? st.resourceLib : G.ResourceLib.snapshot();
+                const active = G.Config.worldLibraries({ slibs: species, resourceLib: resources, magic: st.magic });
+                speciesCount = active.speciesLibraries.length;
+                resourceCount = active.resourceLibraries.length;
+                if (!st.magic && (speciesCount < species.libraries.length || resourceCount < resources.libraries.length))
+                    policy = '本世界未开启魔法，已排除魔法造物及其专属产物。';
+            } catch (error) {
+                // 失败后修改设置时，保留总结页与修正入口，避免步骤条和正文停在不同页面。
+                html += `<p class="mi-msg bad" role="alert">${esc(error instanceof Error ? error.message : String(error))}</p>`;
+            }
             html += `<div class="q"><h4><em>▧</em>地图来源</h4><p>${st.terrainInput ? esc((st.terrainInput.source?.asset || st.terrainInput.asset).name) + ' · 介入 ' + st.terrainInput.intervention + ' / 100' : '按生成设置推演海陆与地形'}</p><button type="button" class="btn ghost" data-act="map-source">${st.terrainInput ? '修改上传图纸' : '改用上传地图'}</button><p data-map-message role="status"></p></div>`;
             html += `<div class="q"><h4><em>⚙</em>推演参数</h4><div class="extra" style="margin-top:0">
         <label>种子 <input class="seedin" style="width:130px" data-f="seed" value="${st.seed}"></label>
@@ -419,8 +496,10 @@ interface WizardScope {
       <div class="wz-libs">
         <button type="button" data-act="libs"><b>文化库</b><span>已选 ${G.Home ? G.Home.selectedCount() : ''} 个</span><small>人名、地名、国号与制度，按文明生计大类匹配</small></button>
         <button type="button" data-act="rlibs"><b>宗教库</b><span>已选 ${G.RelLib ? G.RelLib.selectedCount() : ''} 个</span><small>按发源地文明匹配；类型与传播方式影响推演</small></button>
-        <button type="button" data-act="slibs"><b>种族库</b><span>已选 ${G.SpeciesLib ? G.SpeciesLib.selectedCount() : 0} 个</span><small>体质、寿命与天赋词条</small></button>
+        <button type="button" data-act="slibs"><b>物种库</b><span>本世界 ${speciesCount} 种</span><small>分类、文化与初始信仰</small></button>
+        <button type="button" data-act="resources"><b>资源库</b><span>本世界 ${resourceCount} 种</span><small>物品、产地与生物来源</small></button>
       </div>
+      ${policy ? '<p role="status">' + esc(policy) + '</p>' : ''}
       <h5 class="wz-sumtitle">设定一览 <small>点任意一项回到那一步修改</small></h5><div class="summary">${Q.map((q: any, i: any) => { const o = summaryChoice(st, q); return `<button type="button" data-p="${PAGES.findIndex((pg: any) => pg.q.includes(i))}"><span>${i + 1}. ${q.t}</span><b>${o[1]}</b>${o[2] && o[2].length < 18 ? `<small>${o[2]}</small>` : ''}</button>`; }).join('')}${G.MilitarySettings ? G.MilitarySettings.summary(st).map((m: any) => `<button type="button" data-p="${PAGES.findIndex((pg: any) => pg.military)}"><span>${m.n}. ${m.t}</span><b>${m.b}</b><small>${m.s}</small></button>`).join('') : ''}
       ${G.MagicSettings.summary(st).map((m: any) => `<button type="button" data-p="${PAGES.findIndex((pg: any) => pg.magic)}"><span>${m.n}. ${m.t}</span><b>${m.b}</b>${m.s ? `<small>${m.s}</small>` : ''}</button>`).join('')}</div></div>`;
         }
@@ -431,8 +510,9 @@ interface WizardScope {
         $('wizDots').innerHTML = `<span class="wz-prog"><i style="width:${(page + 1) / PAGES.length * 100}%"></i></span>`;
     }
     document.addEventListener('DOMContentLoaded', () => {
-        $('wizBody').addEventListener('mapinputchanged', (e: any) => { if (e.detail?.source === 'procedural') {
+        $('wizBody').addEventListener('mapinputchanged', (e: CustomEvent<{ source?: string }>) => { if (e.detail?.source === 'procedural') {
             mapMode = false;
+            geographyOnly = false;
             page = 0;
         } draw(); });
         bindQuestions($('wizBody'), () => page === BLANK_SIZE ? blankState : st, draw);
@@ -464,6 +544,7 @@ interface WizardScope {
             const source = e.target.closest<HTMLElement>('[data-world-source]');
             if (source) {
                 if (source.dataset['worldSource'] === 'blank') {
+                    geographyOnly = false;
                     if (!blankState) {
                         const candidate: unknown = G.Config.defaults();
                         if (!applyModSelection(candidate)) return;
@@ -480,10 +561,18 @@ interface WizardScope {
                     return;
                 }
                 if (!applyModSelection(st)) return;
+                // 必须在浅拷贝替换 st 之前先取消旧状态在途的图片处理 Worker，避免旧 Worker 劫持新 DOM。
+                G.MapImport.cancel(st);
                 mapMode = source.dataset['worldSource'] === 'upload';
+                resumeWorld = false;
+                st = { ...st };
+                delete st.earthReference;
+                delete st.humanEdit;
+                delete st.rivers;
+                delete st.rolls;
+                delete st.soloRolls;
                 if (!mapMode) {
-                    G.MapImport.cancel(st);
-                    st = { ...st };
+                    geographyOnly = false;
                     delete st.terrainInput;
                     delete st.creation;
                 }
@@ -494,6 +583,7 @@ interface WizardScope {
             }
             if (e.target.closest('[data-act="map-source"]')) {
                 mapMode = true;
+                geographyOnly = false;
                 page = -1;
                 draw();
                 $('wizBody').scrollTop = 0;
@@ -510,50 +600,94 @@ interface WizardScope {
                 st.seed = (Math.random() * 1e9) | 0;
                 draw();
             }
-            if (e.target.closest('[data-act=libs]')) {
-                G.Home.showLibrary();
-            }
-            if (e.target.closest('[data-act=rlibs]')) {
-                G.RelLib.show();
-            }
-            if (e.target.closest('[data-act=slibs]')) {
-                window.addEventListener('library-close', () => {
-                    st.slibs=G.SpeciesLib.snapshot();
+            const library = e.target.closest('[data-act]')?.getAttribute('data-act') ?? '';
+            if (['libs', 'rlibs', 'slibs', 'resources'].includes(library)) {
+                onLibClose(() => {
+                    if ($('wizard').hidden) return;
+                    try {
+                        if (resumeWorld) {
+                            st.slibs = G.SpeciesLib.snapshot(!!st.magic);
+                            st.resourceLib = G.ResourceLib.snapshot();
+                        } else {
+                            delete st.slibs;
+                            delete st.resourceLib;
+                        }
+                    } catch (err: unknown) {
+                        alert('素材库配置冲突：' + (err instanceof Error ? err.message : String(err)));
+                    }
                     draw();
-                }, {once:true});
-                G.SpeciesLib.show();
+                });
+                if (library === 'libs') G.Home.showLibrary();
+                else if (library === 'rlibs') G.RelLib.show();
+                else if (library === 'resources') G.ResourceLib.show();
+                else G.SpeciesLib.show();
             }
         });
-        $('wizSteps').addEventListener('click', (e: any) => { const b = e.target.closest('button'); if (b) {
-            page = +b.dataset.p;
+        $('wizSteps').addEventListener('click', (e: MouseEvent) => { const target = e.target; const b = target instanceof Element ? target.closest<HTMLElement>('button') : null; if (b) {
+            page = +(b.dataset['p'] || 0);
             draw();
             $('wizBody').scrollTop = 0;
         } });
-        $('wizPrev').addEventListener('click', () => { page = page > 0 ? page - 1 : page === 0 && mapMode ? -1 : -2; draw(); $('wizBody').scrollTop = 0; });
-        $('wizNext').addEventListener('click', async () => {
+        // 页脚按钮换页后仍在原位并保有焦点。一次双击或按住 Enter 不能越过总结页直接开始推演。
+        $('wizard').addEventListener('keydown', (e: KeyboardEvent) => {
+            if (e.repeat && e.key === 'Enter' && e.target instanceof HTMLButtonElement) e.preventDefault();
+        });
+        $('wizPrev').addEventListener('click', (e: MouseEvent) => {
+            if (e.detail > 1 || $('wizard').hidden) return;
+            if (page === -1) G.MapImport.cancel(st);
+            page = page > 0 ? page - 1 : page === 0 && mapMode ? -1 : -2;
+            draw();
+            $('wizBody').scrollTop = 0;
+        });
+        $('wizNext').addEventListener('click', async (e: MouseEvent) => {
+            if (e.detail > 1 || $('wizard').hidden) return;
+            const { signal } = session;
             if (page === BLANK_SIZE) {
                 const name = chosenName();
-                close();
-                G.Studio.blank(blankState, name);
+                const currentBlank = blankState;
+                preparing(true);
+                try {
+                    currentBlank.slibs = G.SpeciesLib.snapshot(!!currentBlank.magic);
+                    currentBlank.resourceLib = G.ResourceLib.snapshot();
+                    const payload = structuredClone(currentBlank);
+                    await G.Studio.blank(payload, name, undefined, signal);
+                    if (signal.aborted) return;
+                    if (G.Studio.isOpen) {
+                        close();
+                    } else if (!$('wizard').hidden) {
+                        preparing(false);
+                    }
+                } catch (err: unknown) {
+                    if (signal.aborted) return;
+                    preparing(false);
+                    alert('进入空世界失败：' + (err instanceof Error ? err.message : String(err)));
+                }
                 return;
             }
             if (page === -1) {
                 if (!G.MapImport.validateForGenerate(st, $('wizBody')))
                     return;
                 if (!st.terrainInput) {
-                    $('wizBody').querySelector('[data-map-message]').textContent = '请先上传一张世界地图。';
+                    const msg = $('wizBody').querySelector('[data-map-message]');
+                    if (msg) {
+                        msg.classList.add('bad');
+                        msg.textContent = '请先上传一张世界地图。';
+                    }
                     return;
                 }
                 if (geographyOnly) {
                     const current = st, name = chosenName() || '导入的世界';
-                    const active = () => current === st && !$('wizard').hidden && page === -1;
+                    const active = () => !signal.aborted && current === st && !$('wizard').hidden && page === -1;
                     const status = $('wizBody').querySelector('[data-map-message]');
                     preparing(true);
                     try {
                         await G.MapImport.ensureGrid(current);
                         if (!active())
                             return;
-                        status.textContent = '正在导入地理…';
+                        if (status) {
+                            status.classList.remove('bad');
+                            status.textContent = '正在导入地理…';
+                        }
                         const { terrainInput, ...settings } = current;
                         const terrainRaster = await G.MapImport.prepare(terrainInput);
                         if (!active())
@@ -561,15 +695,24 @@ interface WizardScope {
                         const { data } = await G.app.call('creationTerrain', { cfg: G.Config.toCfg(current), terrainRaster });
                         if (!active())
                             return;
-                        G.Studio.blank(settings, name, data);
-                        close();
+                        await G.Studio.blank(settings, name, data, signal);
+                        if (!signal.aborted && G.Studio.isOpen)
+                            close();
+                        else if (active() && status) {
+                            status.classList.add('bad');
+                            status.textContent = '未能进入编辑，请检查设置后重试。';
+                        }
                     }
-                    catch (error: any) {
-                        if (active() && error.name !== 'AbortError')
-                            status.textContent = error.message;
+                    catch (error: unknown) {
+                        if (active() && !(error instanceof Error && error.name === 'AbortError')) {
+                            if (status) {
+                                status.classList.add('bad');
+                                status.textContent = error instanceof Error ? error.message : String(error);
+                            }
+                        }
                     }
                     finally {
-                        if (current === st)
+                        if (!signal.aborted && current === st)
                             preparing(false);
                     }
                     return;
@@ -593,20 +736,35 @@ interface WizardScope {
                 preparing(true);
                 try {
                     await G.MapImport.ensureGrid(current);
-                    if (current !== st || $('wizard').hidden)
+                    if (signal.aborted || current !== st || $('wizard').hidden)
                         return;
-                    close();
-                    onDone && onDone(current);
+                    if (!resumeWorld) {
+                        current.slibs = G.SpeciesLib.snapshot(!!current.magic);
+                        current.resourceLib = G.ResourceLib.snapshot();
+                    }
+                    G.Config.toCfg(current);
+                    if (onDone) onDone(current);
+                    if (!signal.aborted) close();
                 }
-                catch (error: any) {
-                    if (current === st && error.name !== 'AbortError') {
-                        const el = $('wizBody').querySelector('[data-map-message]');
-                        if (el)
-                            el.textContent = error.message;
+                catch (error: unknown) {
+                    if (!signal.aborted && current === st && !(error instanceof Error && error.name === 'AbortError')) {
+                        const msg = error instanceof Error && error.message ? error.message : String(error);
+                        let el = $('wizBody').querySelector('[data-map-message]');
+                        if (!el) {
+                            el = document.createElement('p');
+                            el.setAttribute('data-map-message', '');
+                            el.setAttribute('role', 'alert');
+                            el.className = 'mi-msg bad';
+                            $('wizBody').prepend(el);
+                            $('wizBody').scrollTop = 0;
+                        }
+                        el.classList.add('bad');
+                        el.textContent = msg;
+                        el.scrollIntoView?.({ block: 'nearest' });
                     }
                 }
                 finally {
-                    if (current === st)
+                    if (!signal.aborted && current === st)
                         preparing(false);
                 }
                 return;
@@ -619,8 +777,8 @@ interface WizardScope {
         $('wizClose').addEventListener('click', () => { close(); if (!G.app || !G.app.data)
             G.Home.show(); });
     });
-    function editMagic(root: any,state: any) {
-        const redraw=()=>{root.innerHTML=G.MagicSettings.html(state);};
+    function editMagic(root: HTMLElement, state: Record<string, unknown>, opts?: { hideSpecies?: boolean }) {
+        const redraw=()=>{root.innerHTML=G.MagicSettings.html(state, opts);};
         bindQuestions(root,()=>state,redraw);
         redraw();
     }

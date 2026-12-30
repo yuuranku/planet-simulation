@@ -1533,12 +1533,14 @@
                 const drawCrateStack = (sx, sy, cols, rows, sz) => {
                     for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
                         const bx = sx + i * (sz + 1.4), by = sy + j * (sz + 1.4);
+                        if (kit.detail) { kit.detail('crate', bx + sz / 2, by + sz / 2, sz); continue; }
                         ctx.fillStyle = (i + j) % 2 ? '#b89f72' : '#9c835c';
                         ctx.strokeStyle = pal.ink; ctx.lineWidth = inkW(0.55);
                         ctx.fillRect(bx, by, sz, sz); ctx.strokeRect(bx, by, sz, sz);
                     }
                 };
                 const drawHayOrStonePile = (px0, py0, r0, kind = 'hay') => {
+                    if (kit.detail) return kit.detail(kind, px0, py0, r0);
                     const sh = worldShadowInLocal(curFrame().ang, r0 * 0.7);
                     ctx.fillStyle = env.shadow; ctx.beginPath(); ctx.arc(px0 + sh[0], py0 + sh[1], r0, 0, TAU); ctx.fill();
                     ctx.fillStyle = kind === 'hay' ? '#c8ad68' : '#9a9080';
@@ -1635,9 +1637,12 @@
                                 kit.hall(lx + pad + 2, ly + pad + 2, lw - pad * 2 - 4, ld * 0.24, { h: 7.5, isHall: false });
                                 kit.hall(lx + pad + 2, ly + ld * 0.36, lw * 0.20, ld * 0.48, { h: 7.0, isHall: false });
                                 const px0 = lx + lw * 0.50, py0 = ly + ld * 0.58, pr = M.min(lw, ld) * 0.135;
+                                if (kit.detail) kit.detail('well', px0, py0, pr);
+                                else {
                                 ctx.fillStyle = pal.stoneHi; ctx.strokeStyle = pal.ink; ctx.lineWidth = inkW(0.8);
                                 ctx.beginPath(); ctx.arc(px0, py0, pr, 0, TAU); ctx.fill(); ctx.stroke();
                                 ctx.fillStyle = env.pool; ctx.beginPath(); ctx.arc(px0, py0, pr * 0.72, 0, TAU); ctx.fill();
+                                }
                                 drawHayOrStonePile(lx + lw * 0.82, ly + ld * 0.42, 4.8, 'hay');
                                 drawHayOrStonePile(lx + lw * 0.82, ly + ld * 0.60, 4.6, 'hay');
                                 drawHayOrStonePile(lx + lw * 0.82, ly + ld * 0.78, 4.2, 'hay');

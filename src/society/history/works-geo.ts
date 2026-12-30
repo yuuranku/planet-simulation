@@ -48,7 +48,10 @@
         };
         start: number;
         done: number | null;
-        log: [number, string, string][];
+        log: [number, string, string, string?][];
+        eventId?: string;
+        geoCell?: number;
+        canalId?: number;
         magic?: string;
         now: string;
         terminals?: WorkTerminal[];
@@ -72,6 +75,7 @@
         const DW = G.DataWorks;
         if (!DW || !world || !Hc || !Hc.Pol || !Hc.R) return [];
         const { P, Hy, Cv, cfg } = world;
+        const geo: GeoWorldData | null = world.Geo?.geoV >= 2 ? world.Geo : null;
         const { R, C, Pol } = Hc;
         const regionF = Hc.regionF || null;
         const W = P.W, H = P.H, elev = P.elev, lake = Hy.lake;
@@ -188,7 +192,7 @@
             }
             return best;
         }
-        function continuous(pts: any) {
+        function continuous(pts: ArrayLike<number>) {
             const out = Float32Array.from(pts);
             let previous = wrapX(out[0]);
             for (let i = 0; i < out.length; i += 2) {
@@ -293,7 +297,7 @@
             Math.min(Math.max(km(a.x,a.y,p.x,p.y),km(b.x,b.y,q.x,q.y)),Math.max(km(a.x,a.y,q.x,q.y),km(b.x,b.y,p.x,p.y)))<58);
 
         // 大运河连接两条不同的通航河道。
-        function buildRealGrandCanal(regions: any) {
+        function buildRealGrandCanal(regions: readonly number[]) {
             if (!regions || !regions.length || !riverNodes.length) return null;
             const r0 = regions[0];
             const cx = R.cx[r0], cy = R.cy[r0];
@@ -329,7 +333,8 @@
 
         // 3. 长城 / 烽燧线 / 海防线：直接复用原版 G.Edges.chains 从全分辨率 regionF 提取真实山川边疆/海岸界线
         function extractRegionBoundaryLine(pairs: any, regions: any, coastOnly: boolean) {
-            const key = (a: number, b: number) => Math.min(a, b) * 65536 + Math.max(a, b);
+            const pairStride = Math.max(65536, (R.nR || 0) + 1);
+            const key = (a: number, b: number) => Math.min(a, b) * pairStride + Math.max(a, b);
             const allowed = new Set(pairs.map(([a, b]: any) => key(a, b)));
             const nearby: any = new Set(coastOnly ? regions : pairs.flatMap(([a, b]: any) => [a, b]));
             if (!regionF || !G.Edges?.chains || !nearby.size) return null;
@@ -438,9 +443,9 @@
             }
             return { len, climb };
         }
-        function publishableLine(pts: number[] | Float32Array) {
+        function publishableLine(pts: number[] | Float32Array, minKm = 85) {
             return pts.length >= 8 && !pts.some((v: number, i: number) => !Number.isFinite(v) ||
-                i >= 2 && i % 2 === 0 && Math.abs(v - pts[i - 2]) > W / 4) && lineStats(pts).len >= 85;
+                i >= 2 && i % 2 === 0 && Math.abs(v - pts[i - 2]) > W / 4) && lineStats(pts).len >= minKm;
         }
 
         function nearestFeature<T extends { x: number; y: number }>(items: T[] | null | undefined, x: number, y: number, max: number, kind: string, test: (item: T) => boolean = () => true) {
@@ -587,8 +592,19 @@
                 const stateName = polityShort(qObj, seg.start) || '古国';
                 let pts: Float32Array | number[] = [], terminalKinds: string[] | undefined = undefined, travelPts: number[] | Float32Array | undefined = undefined, mouths: WorkRiverMouth[] | undefined = undefined, servedTowns: number[] | undefined = undefined;
 
+                const cut: number | undefined = geo ? seg.canalId : undefined;
+                const site: number | undefined = geo ? seg.geoCell : undefined;
                 if (effectiveGeom === 'line') {
-                    if (proto.id === 'work-grand-canal') {
+                    if (geo && cut !== undefined) {
+                        // 沿入选鞍部的原剖面开凿，海门退到岸线，河门留在两流域河道上。
+                        const c = geo.canals, a = c.fromCell[cut], b = c.toCell[cut], saddle = c.saddleCell[cut];
+                        const coast = c.kind[cut] === 0;
+                        const dx = coast ? .5 * Math.sign(wrapD(b%W - a%W)) : 0;
+                        const dy = coast ? .5 * Math.sign(Math.floor(b/W) - Math.floor(a/W)) : 0;
+                        pts = [a%W+.5+dx, Math.floor(a/W)+.5+dy, saddle%W+.5, Math.floor(saddle/W)+.5,
+                            b%W+.5-dx, Math.floor(b/W)+.5-dy];
+                        terminalKinds = coast ? ['coast', 'coast'] : ['river', 'river'];
+                    } else if (proto.id === 'work-grand-canal') {
                         const cp = buildRealGrandCanal(seg.regions);
                         if (!cp) { seg.unlocatedReason = '缺少可跨接的独立流域'; continue; } // 无真实不同流域可连则放弃，绝不瞎造绕路假运河
                         ({ pts, mouths } = cp);
@@ -643,7 +659,10 @@
                     const r = seg.regions[0] || 1;
                     const anchor = Number.isInteger(seg.siteCell) ? landSite(seg.siteCell) : cityInR(r);
                     let px = anchor?.x ?? R.cx[r], py = anchor?.y ?? R.cy[r];
-                    if (proto.id === 'work-bridge' || proto.id === 'work-tunnel') {
+                    if (site !== undefined) {
+                        px = site%W + .5;
+                        py = Math.floor(site/W) + .5;
+                    } else if (proto.id === 'work-bridge' || proto.id === 'work-tunnel') {
                         const site = crossingSite(proto.id, seg, px, py);
                         if (!site) { seg.unlocatedReason = '未匹配现有道路上的河谷或山岭'; continue; }
                         px = site.x; py = site.y; travelPts = site.travelPts;
@@ -666,7 +685,7 @@
                         .filter((c: { idx: number; distance: number }) => c.distance <= reach)
                         .sort((a: { idx: number; distance: number }, b: { idx: number; distance: number }) => a.distance - b.distance)
                         .slice(0, 3).map((c: { idx: number; distance: number }) => c.idx);
-                    if (!servedTowns.length && DW.strength(seg.state)) { seg.unlocatedReason = '影响范围内没有常住城镇'; continue; }
+                    if (site === undefined && !servedTowns.length && DW.strength(seg.state)) { seg.unlocatedReason = '影响范围内没有常住城镇'; continue; }
                     if (si === 0 && !pointFarEnough(px, py)) { seg.unlocatedReason = '与邻近工程落点过近'; continue; }
                     pts = Float32Array.from([px, py]);
                     if (proto.geom === 'area') {
@@ -675,7 +694,7 @@
                 }
 
                 const terminals: WorkTerminal[] | null = effectiveGeom === 'line' ? anchorLineTerminals(pts, terminalKinds, proto.id==="work-imperial-road") : null;
-                if (terminals && !publishableLine(pts)) { seg.unlocatedReason = '端点校正后线路不可用'; continue; }
+                if (terminals && !publishableLine(pts, cut === undefined ? 85 : .01)) { seg.unlocatedReason = '端点校正后线路不可用'; continue; }
                 if (mouths && terminals) terminals.forEach((t: WorkTerminal, i: number) => Object.assign(t, mouths![i]));
                 if(proto.style==='canal' && terminals && terminals.length >= 2){if(usedCanal(terminals[0], terminals[1])){ seg.unlocatedReason = '运河端点与既有水道重复'; continue; }canalSites.push(terminals);}
                 // 铁路在途经城址设置站点，不能按区域人口另选不在线上的城市。
@@ -719,6 +738,9 @@
                     start: seg.start,
                     done: seg.done ?? null,
                     log: (seg.log || []).slice(),
+                    ...(site !== undefined ? { geoCell: site } : {}),
+                    ...(cut !== undefined ? { canalId: cut } : {}),
+                    ...(geo && seg.eventId ? { eventId: seg.eventId } : {}),
                     ...(seg.magic ? { magic: seg.magic } : {}),
                     now: seg.state || 'ruin'
                 };
@@ -795,11 +817,11 @@
                 const spanTxt = effectiveGeom === 'line'
                     ? `全长约 ${Math.round(totalLen).toLocaleString('zh-CN')} 公里${locks ? `，沿线设水闸 ${locks} 座` : ''}`
                     : totalArea > 0
-                        ? `惠及周边农垦区约 ${Math.round(totalArea).toLocaleString('zh-CN')} 平方公里`
-                        : `扼守水陆咽喉要津`;
+                        ? `泽被周边田土约 ${Math.round(totalArea).toLocaleString('zh-CN')} 平方公里`
+                        : `地当水陆往来要冲`;
                 const segDesc = segsOut.length > 1
-                    ? `历经 ${segsOut.length} 朝分段兴筑与延伸（${segsOut.map(s => `${s.builder.country}·${G.HistoryDate.shortLabel(s.start)}`).join(' → ')}）。`
-                    : `由${country0}${firstSeg.builder?.ruler ? firstSeg.builder.ruler : ''}于${G.HistoryDate.label(firstSeg.start)}兴工${segsOut[0].done ? `，${G.HistoryDate.label(segsOut[0].done)}告成` : '（中途未竟）'}。`;
+                    ? `前后分 ${segsOut.length} 期兴筑，递次延伸（${segsOut.map(s => `${s.builder.country}·${G.HistoryDate.shortLabel(s.start)}`).join(' → ')}）。`
+                    : `由${country0}${firstSeg.builder?.ruler ? firstSeg.builder.ruler : ''}于${G.HistoryDate.label(firstSeg.start)}兴工${segsOut[0].done ? `，${G.HistoryDate.label(segsOut[0].done)}告成` : '，工未告竣'}。`;
                 const nowState = ['active', 'decay', 'breach', 'build', 'ruin', 'abandoned']
                     .find(state => segsOut.some(s => s.now === state)) || 'ruin';
 
@@ -830,13 +852,13 @@
                 const candidates = edges.length ? walls.filter(w => edges.filter(e => w.seg.edges.includes(e)).length / edges.length >= 0.30) : [];
                 const cover = candidates.find(w => w.seq === raw.supersededBy) ||
                     candidates.sort((a, b) => a.seg.start - b.seg.start)[0];
-                const event = seg.log.find((row: [number, string, string]) => row[1] === 'superseded');
-                seg.log = seg.log.filter((row: [number, string, string]) => row[1] !== 'superseded');
+                const event = seg.log.find(row => row[1] === 'superseded');
+                seg.log = seg.log.filter(row => row[1] !== 'superseded');
                 if (!cover) continue;
                 seg.supersededBy = cover.item.id;
                 const year = Math.max(seg.start, cover.seg.start);
                 seg.log.push(event?.[0] === year ? event : [year, 'superseded', '改筑砖石长城，旧烽燧并入新墙']);
-                seg.log.sort((a: [number, string, string], b: [number, string, string]) => a[0] - b[0]);
+                seg.log.sort((a, b) => a[0] - b[0]);
             }
             if (item.segs.every(s => s.supersededBy)) item.now = 'superseded';
         }
@@ -887,8 +909,8 @@
         const finishedYear = startYear + 14;
         const ongoing = nowState === 'build' || (Number.isFinite(endYear) && finishedYear > endYear);
         const effectiveNow = ongoing ? 'build' : (nowState || 'active');
-        const log: [number, string, string][] = [[startYear, 'build', '伴生兴筑']];
-        if (!ongoing) log.push([finishedYear, 'active', '通水启用']);
+        const log: [number, string, string][] = [[startYear, 'build', '随城兴筑']];
+        if (!ongoing) log.push([finishedYear, 'active', '工竣启用']);
         return {
             id, proto: proto.id, cat: proto.cat, geom: 'micro', style: proto.style, glyph: proto.glyph,
             name, alias: [], x: city.x, y: city.y, city: city.idx,
@@ -902,7 +924,7 @@
             now: effectiveNow,
             lenKm: aqueduct ? 28 : lakeCrossing ? Math.max(1, Math.round(Math.hypot(dx * Math.cos((.5-city.y/H)*Math.PI),dy) * 2*Math.PI*world.cfg.radius/W)) : 6,
             areaKm2: 0, locks: 0, passes: [],
-            legend: `${proto.desc}依附${cName}而建（${G.HistoryDate.label(startYear)}兴工），点开城市可见城内实景。`,
+            legend: `${proto.desc}此工依${cName}而建，${G.HistoryDate.label(startYear)}兴工；点开城市可见城中实景。`,
             prestige: proto.prestige
         };
     }
@@ -932,7 +954,7 @@
             if (!Number.isFinite(start) || start + 14 > D.E) continue;
             const work = createMicroWork(world, 'work-breakwater', port, null, start, 'active');
             if (!work) continue;
-            work.legend += '港口连接' + served.size + '座城镇，进出港候潮时间缩短。';
+            work.legend += '港中海路通达' + served.size + '座城镇，船只进出候潮的时日因之缩短。';
             Cv.works.push(work);
             break;
         }

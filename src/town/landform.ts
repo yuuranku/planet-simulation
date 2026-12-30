@@ -15,21 +15,12 @@ interface LfLineBounds {
     const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
     return t * t * (3 - 2 * t);
   }
-  function lfCubic(F: ArrayLike<number>, n: number, fx: number, fy: number): number {
-    fx = fx < 0 ? 0 : fx > n - 1.0001 ? n - 1.0001 : fx;
-    fy = fy < 0 ? 0 : fy > n - 1.0001 ? n - 1.0001 : fy;
-    const i = fx | 0, j = fy | 0, tx = fx - i, ty = fy - j;
-    const cr = (a0: number, a1: number, a2: number, a3: number, t: number) => a1 + 0.5 * t * (a2 - a0 + t * (2 * a0 - 5 * a1 + 4 * a2 - a3 + t * (3 * (a1 - a2) + a3 - a0)));
-    const row = (jj: number) => {
-      jj = jj < 0 ? 0 : jj > n - 1 ? n - 1 : jj;
-      const o = jj * n, g = (ii: number) => F[o + (ii < 0 ? 0 : ii > n - 1 ? n - 1 : ii)];
-      return cr(g(i - 1), g(i), g(i + 1), g(i + 2), tx);
-    };
-    return cr(row(j - 1), row(j), row(j + 1), row(j + 2), ty);
+  function lfCubic(a0: number, a1: number, a2: number, a3: number, t: number): number {
+    return a1 + 0.5 * t * (a2 - a0 + t * (2 * a0 - 5 * a1 + 4 * a2 - a3 + t * (3 * (a1 - a2) + a3 - a0)));
   }
   // 大河急弯：两段河道之间夹出的细长尖嘴（宽度不到半个河宽）在真实河流里早被冲圆，
   // 这里对河岸陆地做一次形态学开运算：先按半径 r 收缩、再放回，凡回不来的尖嘴改成河水，凸岸随之变圆
-  function roundRiverBends(nf: number, cf: number, dem: Float32Array, lvl: Float32Array, wkind: Uint8Array, channels: any[]): number {
+  function roundRiverBends(nf: number, cf: number, dem: Float32Array, lvl: Float32Array, wkind: Uint8Array, channels: {w:number}[]): number {
     const NF = nf * nf;
     let wMax = 0;
     for (const ch of channels || []) wMax = Math.max(wMax, ch.w || 0);
@@ -475,7 +466,8 @@ interface LfLineBounds {
     return { sd, s: S, acc };
   }
   function lfHeap(cap: number) {
-    const hk = new Int32Array(cap), hv = new Float64Array(cap);
+    let limit = Math.max(16, cap);
+    let hk = new Int32Array(limit), hv = new Float64Array(limit);
     let m = 0;
     return {
       size: () => m,
@@ -484,7 +476,14 @@ interface LfLineBounds {
       },
       topV: () => hv[0],
       push(k: number, v: number) {
-        if (m >= cap) return;
+        if (m >= limit) {
+          limit *= 2;
+          const nk = new Int32Array(limit), nv = new Float64Array(limit);
+          nk.set(hk);
+          nv.set(hv);
+          hk = nk;
+          hv = nv;
+        }
         let c = m++;
         while (c > 0) {
           const p = c - 1 >> 1;
@@ -550,7 +549,150 @@ interface LfLineBounds {
     }
     return { rec, order, count: o };
   }
-  function shapeLand(input: any, want: any): any {
+  // 在城图边界给既有来路留出岸肩。河曲、溪线与后续水面、距离场都使用同一条修正线。
+  function bendAtRoadEnds(points: number[], stride: 2 | 3, width: number, ends: [number, number][]) {
+    for (const [x, y] of ends) {
+      const axis = Math.abs(x) > Math.abs(y) ? 1 : 0;
+      const target = axis ? y : x;
+      let offset = 0;
+      for (let i = 0; i + stride < points.length; i += stride) {
+        const dx = points[i + stride] - points[i], dy = points[i + stride + 1] - points[i + 1];
+        const t = Math.max(0, Math.min(1, ((x - points[i]) * dx + (y - points[i + 1]) * dy) / (dx*dx + dy*dy || 1)));
+        const u = points[i] + dx*t, v = points[i + 1] + dy*t;
+        const margin = (stride === 3 ? points[i + 2] : width) * .5 + 12;
+        if (Math.hypot(x - u, y - v) >= margin) continue;
+        const delta = (axis ? v : u) - target;
+        const shift = (Math.sign(delta) || 1) * (margin - Math.abs(delta));
+        if (Math.abs(shift) > Math.abs(offset)) offset = shift;
+      }
+      if (!offset) continue;
+      const reach = Math.max(120, width * 3, Math.abs(offset) * 5);
+      for (let i = 0; i < points.length; i += stride) {
+        const d = Math.hypot(points[i] - x, points[i + 1] - y);
+        points[i + axis] += offset * (1 - lfStep(reach * .4, reach, d));
+      }
+    }
+  }
+  // One continuous field in town metres for the centre, the outskirts and the regional mesh.
+  // Keep the street grades shallow. Long ridges break into smaller spurs beyond the built-up area.
+  function townHills(seed: number, rough: number, cx: number, cy: number, radius: number) {
+    const noise = noise2(hash32(seed, "town-hills"));
+    const turn = (seed >>> 0) * (Math.PI / 2147483648);
+    const cs = Math.cos(turn), sn = Math.sin(turn);
+    const urban = Math.max(270, radius);
+    return (x: number, y: number) => {
+      const a = x * cs + y * sn, b = y * cs - x * sn;
+      const bend = noise(a / 685 + 41, b / 784) * 175;
+      const u = a + bend, v = b + 136 * noise(b / 670, a / 950 + 8);
+      const r = Math.hypot(x - cx, y - cy) + bend;
+      const outside = lfStep(urban * .8, urban * 1.35 + 540, r);
+      const ridge = .87 - Math.abs(noise(u / 832, v / 1530));
+      const folds = noise((u + .55 * v) / 460, (v - .42 * u) / 815 + 14);
+      const spurs = noise((a - b * .32) / 198, (v + .6 * u) / 395);
+      const grain = noise((x + .48 * y) / 105, (y - .48 * x) / 132 + 32);
+      const local = 13 + 17 * ridge + 8 * folds + 2.5 * spurs + .66 * grain;
+      const upland = (26 + 75 * ridge + 34 * folds + 15 * spurs + 5 * grain) * (1 + rough * .44);
+      return Math.max(.4, local + outside * (upland - local));
+    };
+  }
+
+  // Shape only the dry ground. The original river bed, lake datum and navigable coast are unchanged.
+  function raiseTownBanks(fine: {
+    nf: number; cf: number; dem: Float32Array; kind: Uint8Array; wd: Float32Array;
+    rd: Float32Array; cd: Float32Array; lakeDistance: Float32Array | null;
+  }, hills: (x: number, y: number) => number, seed: number, cx: number, cy: number,
+    radius: number, bridges: { pts: ArrayLike<number> }[],
+    quays: { x: number; y: number; angle: number; bw: number; bd: number }[] = []) {
+    const { nf, cf, dem: base, kind, wd, rd, cd, lakeDistance } = fine;
+    const dem = base.slice();
+    const half = (nf - 1) * cf * .5, noise = noise2(hash32(seed, "town-banks"));
+    // Sample the broad hills once per ~20 m. The last metres to the water use the full survey below.
+    const cells = Math.ceil(2 * half / 20), side = cells + 1, spacing = 2 * half / cells;
+    const rise = new Float32Array(side * side);
+    for (let j = 0; j <= cells; j++) for (let i = 0; i <= cells; i++)
+      rise[j * side + i] = hills(i * spacing - half, j * spacing - half);
+    const span = Math.max(2, Math.round(39 / cf));
+    for (let j = 0, k = 0; j < nf; j++) for (let i = 0; i < nf; i++, k++) {
+      const d = wd[k];
+      if (kind[k] || d <= Math.max(7, 1.5 * cf)) continue;
+      const fx = i * cells / (nf - 1), fy = j * cells / (nf - 1);
+      const ix = Math.min(cells - 1, Math.floor(fx)), iy = Math.min(cells - 1, Math.floor(fy));
+      const q = iy * side + ix, tx = fx - ix, ty = fy - iy;
+      const hill = (rise[q] * (1-tx) + rise[q+1] * tx) * (1-ty) +
+        (rise[q+side] * (1-tx) + rise[q+side+1] * tx) * ty;
+      let gain = hill;
+      if (d < 610) {
+        const x = i * cf - half, y = j * cf - half;
+        const outside = lfStep(radius * .8, radius * 1.26 + 260, Math.hypot(x-cx, y-cy));
+        const patch = noise(x / 335, y / 370) + .36 * noise(x / 111, y / 93);
+        const river = rd[k] <= d + cf;
+        const lake = !river && lakeDistance && lakeDistance[k] <= d + cf;
+        let bank: number;
+        if (river) {
+          // The signed-distance curvature is positive on the cut bank, negative on point bars.
+          let bend = 0;
+          if (i >= span && j >= span && i + span < nf && j + span < nf) {
+            bend = (rd[k-span] + rd[k+span] + rd[k-span*nf] + rd[k+span*nf] - 4*d) / (span * cf);
+          }
+          const cut = lfStep(-.35, .45, bend + .45 * patch);
+          const bluff = (1.6 + outside * (3 + 10 * cut)) * lfStep(8, 106 - 57 * cut, d);
+          const terrace = (2.5 + 9 * outside) * lfStep(105 + 34 * patch, 230 + 47 * patch, d);
+          bank = bluff + terrace;
+        } else {
+          const cape = lfStep(-.39, .56, patch);
+          const head = outside * (lake ? .53 : 1) * cape;
+          const ledge = (2.6 + 33 * head) * lfStep(9, 147 - 73 * head, d);
+          const dune = (1.6 + outside * 4.4) * (1-cape) * lfStep(24, 88, d) * (1-lfStep(88, 198, d));
+          bank = ledge + dune + (3 + 12 * outside) * lfStep(98, 282 + 38 * patch, d);
+        }
+        const t = lfStep(93 + 32 * patch, 515 + 77 * patch, d);
+        gain = bank + (hill - bank) * t;
+      }
+      // Small streams collect in shallow swales rather than damming up the whole hillside.
+      if (cd[k] < 92) gain -= Math.min(gain * .43, 5.4) * (1 - lfStep(0, 92, cd[k]));
+      dem[k] += gain;
+    }
+
+    // Keep both abutments on the same local rise. At a main channel that rise is zero.
+    // A crossing high on a hillside should follow the hillside, not drop to the valley floor.
+    const pad = Math.max(26, 2 * half / 170), reach = pad + 112;
+    const index = (v: number) => Math.max(0, Math.min(nf - 1, Math.round((v + half) / cf)));
+    for (const { pts } of bridges) {
+      const last = pts.length - 2;
+      const a = index(pts[1]) * nf + index(pts[0]), b = index(pts[last+1]) * nf + index(pts[last]);
+      const level = .5 * (dem[a] - base[a] + dem[b] - base[b]) * lfStep(36, 84, Math.min(wd[a], wd[b]));
+      for (const end of [0, last]) {
+        const x = pts[end], y = pts[end+1];
+        const x1 = index(x + reach), y1 = index(y + reach);
+        for (let j = index(y - reach); j <= y1; j++) for (let i = index(x - reach); i <= x1; i++) {
+          const k = j * nf + i;
+          if (kind[k] || wd[k] <= Math.max(7, 1.5 * cf)) continue;
+          const d = Math.hypot(i * cf - half - x, j * cf - half - y);
+          const target = base[k] + level * lfStep(12, 68, wd[k]);
+          dem[k] += (target - dem[k]) * (1 - lfStep(pad, reach, d));
+        }
+      }
+    }
+    // The port was sited on the survey. Fade only the decorative rise at
+    // its actual rotated boundary, keeping the original grades and water.
+    for (const { x, y, angle, bw, bd } of quays) {
+      const a = Math.cos(angle), b = Math.sin(angle);
+      const apron = Math.max(20, 2 * cf), fade = apron + Math.max(112, Math.min(240, Math.hypot(bw, bd) * .65));
+      const dx = (Math.abs(a) * bw + Math.abs(b) * bd) / 2 + fade;
+      const dy = (Math.abs(b) * bw + Math.abs(a) * bd) / 2 + fade;
+      const endX = index(x + dx), endY = index(y + dy);
+      for (let j = index(y - dy); j <= endY; j++) for (let i = index(x - dx); i <= endX; i++) {
+        const k = j * nf + i;
+        if (kind[k] || dem[k] === base[k]) continue;
+        const u = i * cf - half - x, v = j * cf - half - y;
+        const gap = Math.hypot(Math.max(0, Math.abs(a*u + b*v) - bw/2), Math.max(0, Math.abs(a*v - b*u) - bd/2));
+        if (gap < fade) dem[k] = base[k] + (dem[k] - base[k]) * lfStep(apron, fade, gap);
+      }
+    }
+    fine.dem = dem;
+  }
+
+  function shapeLand(input: any, want: { terrain?: string; kind?: string } | null): any {
     const now2 = () => typeof performance !== "undefined" ? performance.now() : 0;
     const T0 = now2();
     const f = input.frame, n = f.n, half = f.half, cell = f.cell, N = n * n;
@@ -564,12 +706,14 @@ interface LfLineBounds {
     };
     const E0 = input.elevation, land0 = Float32Array.from(input.land), kind0 = input.waterKind;
     const X = (i: number) => -half + i * cell;
+    const bilinear = (F: ArrayLike<number>, k: number, tx: number, ty: number): number =>
+      (F[k] * (1 - tx) + F[k + 1] * tx) * (1 - ty) + (F[k + n] * (1 - tx) + F[k + n + 1] * tx) * ty;
     const pbil = (F: ArrayLike<number>, x: number, y: number): number => {
       let fx = (x + half) / cell, fy = (y + half) / cell;
       fx = fx < 0 ? 0 : fx > n - 1.0001 ? n - 1.0001 : fx;
       fy = fy < 0 ? 0 : fy > n - 1.0001 ? n - 1.0001 : fy;
       const i = fx | 0, j = fy | 0, tx = fx - i, ty = fy - j, k = j * n + i;
-      return (F[k] * (1 - tx) + F[k + 1] * tx) * (1 - ty) + (F[k + n] * (1 - tx) + F[k + n + 1] * tx) * ty;
+      return bilinear(F, k, tx, ty);
     };
     const cellM = (f.cellKm || 18) * 1e3;
     let lo = Infinity, hi = -Infinity, sum = 0, cnt = 0;
@@ -635,20 +779,37 @@ interface LfLineBounds {
     const lakeSize = lakeN ? mappedLakeLevels(lakeSrc, inD, n) : null;
     const lakeSizeAt = (x: number, y: number) => lakeSize![Math.min(n - 1, Math.max(0, Math.round((y + half) / cell))) * n + Math.min(n - 1, Math.max(0, Math.round((x + half) / cell)))];
     const passMode = wantT ? wantT === "pass" : input.city.fort?.siteType === "mountain-pass";
+    const mountainGate = passMode && !!input.city.fort && !special;
+    let passX = 0, passY = 0;
     let passU: number[] | null = null;
     if (passMode) {
       let ang = R() * Math.PI, bd = Infinity;
       for (const r of input.roads) for (let i = 2; i < r.pts.length; i += 2) {
-        const d = distPtSeg(0, 0, r.pts[i - 2], r.pts[i - 1], r.pts[i], r.pts[i + 1]);
+        const x = r.pts[i-2], y = r.pts[i-1], dx = r.pts[i]-x, dy = r.pts[i+1]-y;
+        const len2 = dx*dx+dy*dy;
+        if (len2 < 1) continue;
+        const t = Math.max(0,Math.min(1,-(x*dx+y*dy)/len2));
+        const px = x+t*dx, py = y+t*dy, d = Math.hypot(px,py);
         if (d < bd) {
           bd = d;
-          ang = Math.atan2(r.pts[i + 1] - r.pts[i - 1], r.pts[i] - r.pts[i - 2]);
+          ang = Math.atan2(dy,dx);
+          if (mountainGate && d < Math.min(560,half*.36)) {
+            passX = px;
+            passY = py;
+          }
         }
       }
       passU = [Math.cos(ang), Math.sin(ang)];
       notes.push("\u5C71\u53E3\uFF1A\u9053\u8DEF\u5728\u7A97\u53E3\u4E2D\u592E\u7FFB\u8FC7\u4E00\u9053\u5C71\u810A\u7684\u57AD\u53E3\u3002");
     }
     lap("base");
+    const worldRoads: ArrayLike<number>[] = input.roads.map((r: { pts: ArrayLike<number> }) => r.pts);
+    const roadEnds: [number, number][] = [];
+    if (!special && !input.city.heritage) for (const road of worldRoads) {
+      for (const [x, y] of frameRoadEnds(road, half)) {
+        if (!roadEnds.some(([u, v]) => Math.hypot(x - u, y - v) < 1)) roadEnds.push([x, y]);
+      }
+    }
     const rivers: any[] = [];
     let rin = input.rivers.filter((r: any) => r.pts.length >= 6);
     if (wantT === "river" && !rin.length) {
@@ -659,7 +820,7 @@ interface LfLineBounds {
     const riverAnchors: number[][] = [];
     {
       const wetW = (x: number, y: number) => pbil(land0, x, y) <= 0;
-      const densify = (src: any): number[] => {
+      const densify = (src: ArrayLike<number>): number[] => {
         const m = src.length / 3, out2 = [];
         const g = (k: number, o: number) => src[Math.max(0, Math.min(m - 1, k)) * 3 + o];
         const cr = (a0: number, a1: number, a2: number, a3: number, t: number) => 0.5 * (2 * a1 + (-a0 + a2) * t + (2 * a0 - 5 * a1 + 4 * a2 - a3) * t * t + (-a0 + 3 * a1 - 3 * a2 + a3) * t * t * t);
@@ -754,7 +915,7 @@ interface LfLineBounds {
         }
         return [bd, bx, by];
       };
-      const wOf = (r: any): number => {
+      const wOf = (r: { pts: ArrayLike<number> }): number => {
         let w = 0;
         for (let k = 2; k < r.pts.length; k += 3) w = Math.max(w, r.pts[k]);
         return w;
@@ -923,8 +1084,9 @@ interface LfLineBounds {
         return d;
       };
       const sinu = 1.03 + (1 - rough) * (0.1 + 0.4 * R()) * Math.min(1, Math.max(0, (fBase - w) / (w * 5))) * (w > 120 ? 0.45 : w > 60 ? 0.8 : w < 16 ? 0.6 : 1) + rough * 0.04 * R();
-      const mc: any = simAxis.length >= 10 ? meanderChannel(simAxis, w, { belt: (u: number) => floorAt(u + s00) - w * 0.9, sinu, seed: hash32(seed, "meander", ri), damp: dampAt, tEnd }) : { pts: Array.from(axis), scars: [] };
+      const mc = simAxis.length >= 10 ? meanderChannel(simAxis, w, { belt: (u: number) => floorAt(u + s00) - w * 0.9, sinu, seed: hash32(seed, "meander", ri), damp: dampAt, tEnd }) : { pts: Array.from(axis), scars: [] };
       const ch = simAxis.length >= 10 ? Array.from(axis.slice(0, i0)).concat(mc.pts, Array.from(axis.slice(i1 + 2))) : mc.pts;
+      bendAtRoadEnds(ch, 2, w, roadEnds);
       const bank = 1.4 + confine * 1.6 + Math.min(2, w * 0.012);
       rivers.push({ F, axisPts: axis, wl, w, floorAt, floorMax, bank, mouth: r.mouth, src: r, ch, mc, regAt, line: new LfLine(ch) });
     }
@@ -945,7 +1107,7 @@ interface LfLineBounds {
       for (let i = am - 2; i >= 0; i--) rv.wl[i] = Math.min(Math.max(rv.wl[i], rv.wl[i + 1]), rv.wl[am - 1] + Gt * (tot - acc[i]));
     }
     lap("rivers");
-    const wlAt = (rv: any, s: number): number => {
+    const wlAt = (rv: { F: { acc: ArrayLike<number> }; wl: Float64Array }, s: number): number => {
       const A2 = rv.F.acc, m = A2.length;
       if (s <= 0) return rv.wl[0];
       if (s >= A2[m - 1]) return rv.wl[m - 1];
@@ -1013,14 +1175,11 @@ interface LfLineBounds {
     for (let j = 0; j < n - 1; j++) per.push(j * n + n - 1);
     for (let i = n - 1; i > 0; i--) per.push((n - 1) * n + i);
     for (let j = n - 1; j > 0; j--) per.push(j * n);
+    const waterBase = new Uint8Array(N);
+    for (let k = 0; k < N; k++) if (isBase[k]) waterBase[k] = 1;
+    const dBase = lfDist(waterBase, n, n, cell);
     {
-      const src = new Uint8Array(N);
-      let any = false;
-      for (let k = 0; k < N; k++) if (isBase[k]) {
-        src[k] = 1;
-        any = true;
-      }
-      const dBase = lfDist(src, n, n, cell), sp0 = 1100 + 900 * (1 - rough), outs: number[] = [];
+      const sp0 = 1100 + 900 * (1 - rough), outs: number[] = [];
       let run = sp0 * R();
       for (const k of per) {
         run -= cell;
@@ -1036,7 +1195,7 @@ interface LfLineBounds {
         const m = half / Math.max(Math.abs(passU[0]), Math.abs(passU[1])), i = Math.max(0, Math.min(n - 1, Math.round((sg * passU[0] * m + half) / cell))), j = Math.max(0, Math.min(n - 1, Math.round((sg * passU[1] * m + half) / cell)));
         outs.push(j * n + i);
       }
-      if (!any && !outs.length) {
+      if (!waterBase.includes(1) && !outs.length) {
         let bk = per[0];
         for (const k of per) if (E0[k] < E0[bk]) bk = k;
         outs.push(bk);
@@ -1131,6 +1290,7 @@ interface LfLineBounds {
           }
         }
       }
+      for (let k = 0; k < N; k++) if (!Number.isFinite(Z[k])) Z[k] = Eref[k];
     };
     const landK: number[] = [];
     for (let k = 0; k < N; k++) if (isBase[k] !== 2 && isBase[k] !== 3) landK.push(k);
@@ -1170,7 +1330,43 @@ interface LfLineBounds {
         Z.set(o);
       }
     }
-    if (passU) {
+    if (passU && mountainGate) {
+      // The road crosses a saddle. Keep a buildable strip for both gates and
+      // raise two irregular spurs on its flanks before routing streets and walls.
+      const [ux,uy] = passU, zc = pbil(Z,passX,passY);
+      const capacity = input.city.fort.capacity ?? input.city.population ?? 0;
+      const width = Math.max(48,Math.min(99,Math.sqrt(2300+23*capacity)*.38));
+      const ridge = noise2(hash32(seed,"pass-shoulders"));
+      const reach = Math.min(half*.86,1290);
+      for (const k of landK) {
+        if (isBase[k] || dBase[k] <= cell) continue;
+        const dx = X(k%n)-passX, dy = X(k/n|0)-passY;
+        const along = dx*ux+dy*uy, across = dy*ux-dx*uy;
+        const r = Math.hypot(dx,dy);
+        if (r >= reach) continue;
+        const fade = (1-lfStep(reach*.62,reach,r))*lfStep(cell,165,dBase[k]);
+        const turn = lfStep(95,550,Math.abs(along));
+        const side = Math.abs(across+turn*92*ridge(along/425,7));
+        const gap = width + 10*ridge(along/210,across/260) + turn*.23*Math.abs(along);
+        const rise = Math.max(0,side-gap);
+        // Let each ridge turn and taper into the surrounding hills. Blend
+        // the valley back into the surveyed ground outside the two gates.
+        const folds = ridge(along/235,across/276)+.32*ridge(along/87,across/93);
+        const bend = lfStep(0,430,rise);
+        const crest = along + bend*(186*ridge(across/320,3)+.19*across+75*folds);
+        const shoulder = Math.exp(-((crest/(164+.32*rise+56*folds))**2));
+        const spur = .73*shoulder+.27*Math.exp(-((along/560)**2));
+        const taper = 1-.58*lfStep(320,1120,rise-160*folds);
+        const bank = (138+68*rough+54*folds)*spur*taper*lfStep(0,305+51*ridge(across/520,9),rise);
+        const floor = zc - 34*(1-Math.exp(-((along/495)**2)))+.09*(Z[k]-zc);
+        const cut = (1-lfStep(0,130,rise))*(1-lfStep(156,480,Math.abs(along)));
+        const saddle = Z[k]+(floor-Z[k])*cut;
+        const blend = 1-lfStep(156,860,Math.abs(along));
+        const toe = saddle+blend*Math.max(0,floor+bank-saddle);
+        Z[k] += fade*(toe-Z[k]);
+        if (Math.abs(along)<175 && side<gap && fade>.75) floorMask[k]=1;
+      }
+    } else if (passU) {
       const zc = pbil(Z, 0, 0);
       // 独立关塞只需一块小鞍部。居民城市还需要沿谷方向连续的缓坡，
       // 按建成区半径给山口留出谷底，两侧山脊仍沿原高程抬升。
@@ -1293,6 +1489,7 @@ interface LfLineBounds {
           for(let i=0;i<out2.length;i+=3)if(Math.hypot(out2[i]-tx,out2[i+1]-ty)<900){inside=true;break;}
           if(inside)continue;
         }
+        bendAtRoadEnds(out2, 3, 0, roadEnds);
         creeks.push({ pts: out2, end });
       }
     }
@@ -1303,15 +1500,31 @@ interface LfLineBounds {
     const dem = new Float32Array(NF), lvl = new Float32Array(NF).fill(-1e9), wkind = new Uint8Array(NF);
     const nzF = noise2(hash32(seed, "fine"));
     {
-      const fmF = new Float32Array(N);
-      for (let k = 0; k < N; k++) fmF[k] = floorMask[k];
-      for (let j = 0; j < nf; j++) {
-        const y = XF(j), fy = (y + half) / cell;
+      const amp2 = ampAt(cell * 2), amp1 = ampAt(cell);
+      const coords = new Float64Array(nf);
+      for (let i = 0; i < nf; i++) coords[i] = Math.max(0, Math.min(n - 1.0001, (XF(i) + half) / cell));
+      // 纵向三次插值只需要连续四行。保留横向插值的双精度，直到写入最终高程再舍入。
+      const rows = Array.from({ length: 4 }, () => new Float64Array(nf));
+      const rowIds = [-1, -1, -1, -1];
+      const row = (index: number): Float64Array => {
+        const r = Math.max(0, Math.min(n - 1, index)), slot = r % 4, out = rows[slot];
+        if (rowIds[slot] === r) return out;
+        const offset = r * n;
         for (let i = 0; i < nf; i++) {
-          const x = XF(i), fx = (x + half) / cell, k = j * nf + i;
-          const fl = pbil(fmF, x, y), rf = Math.min(1.6, 0.35 + 0.65 * pbil(U, x, y));
-          const fine = 0.5 * (nzF(x / (cell * 1.9), y / (cell * 1.9)) * ampAt(cell * 2) + 0.6 * nzF(x / (cell * 0.8) + 9.1, y / (cell * 0.8) - 3.3) * ampAt(cell)) * (1 - 0.85 * Math.min(1, fl));
-          dem[k] = lfCubic(H, n, fx, fy) + fine * rf;
+          const u = coords[i] | 0, k = offset + u;
+          out[i] = lfCubic(H[offset + Math.max(0, u - 1)], H[k], H[k + 1], H[offset + Math.min(n - 1, u + 2)], coords[i] - u);
+        }
+        rowIds[slot] = r;
+        return out;
+      };
+      for (let j = 0; j < nf; j++) {
+        const y = XF(j), v = coords[j] | 0, ty = coords[j] - v;
+        const a = row(v - 1), b = row(v), c = row(v + 1), d = row(v + 2);
+        for (let i = 0; i < nf; i++) {
+          const x = XF(i), u = coords[i] | 0, tx = coords[i] - u, k = v * n + u;
+          const fl = bilinear(floorMask, k, tx, ty), rf = Math.min(1.6, 0.35 + 0.65 * bilinear(U, k, tx, ty));
+          const fine = 0.5 * (nzF(x / (cell * 1.9), y / (cell * 1.9)) * amp2 + 0.6 * nzF(x / (cell * 0.8) + 9.1, y / (cell * 0.8) - 3.3) * amp1) * (1 - 0.85 * Math.min(1, fl));
+          dem[j * nf + i] = lfCubic(a[i], b[i], c[i], d[i], ty) + fine * rf;
         }
       }
     }
@@ -1321,8 +1534,10 @@ interface LfLineBounds {
         const ds = hasSea ? seaD[k] : 1e9, dl = lakeN ? lakeD[k] : 1e9, d = Math.min(ds, dl);
         SD[k] = seaSrc[k] || lakeSrc[k] ? -inD[k] : d;
       }
-      let SB = SD;
-      for (let t = 0; t < 3; t++) {
+      // Average across several source cells on long lake shores. Keep the shorter
+      // kernel for small coves and the original field for sub-cell ponds.
+      let SB = SD, broad = SD;
+      for (let t = 0; t < (lakeN ? 14 : 3); t++) {
         const o = new Float32Array(N);
         for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
           let s2 = 0, w2 = 0;
@@ -1330,13 +1545,21 @@ interface LfLineBounds {
             const ii = i + di, jj = j + dj;
             if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
             const w = (di ? 1 : 2) * (dj ? 1 : 2);
-            s2 += SB[jj * n + ii] * w;
+            s2 += broad[jj * n + ii] * w;
             w2 += w;
           }
           o[j * n + i] = s2 / w2;
         }
-        SB = o;
+        broad = o;
+        if (t === 2) SB = o;
       }
+      // 世界道路的平滑折线有时切入了粗格湖岸。仅对紧挨陆地的湖岸保留路基，
+      // 向内自然收拢至原岸线，禁止用跨湖桥把图框上的路口连到陆地。
+      const lakeRoads = roadEnds.flatMap(([x, y]) => {
+        const depth = pbil(inD, x, y);
+        return lakeN && pbil(lakeD, x, y) < 1 && depth <= half * .25
+          ? [{x, y, offset: depth + 3 * cell}] : [];
+      });
       const nzC = noise2(hash32(seed, "coast")), flat2 = 1 - lfStep(0.12, 0.55, rough);
       const bigA = 210 + 130 * rough, amp = 95 + 170 * rough, small = 20 + 70 * rough, band = 240 + 200 * rough, shoreK = 4e-3 + 0.02 * rough;
       const mid = 70 + 60 * rough, tiny = 6 + 8 * rough, cove = 150 + 90 * rough;
@@ -1349,14 +1572,32 @@ interface LfLineBounds {
       for (let j = 0; j < nf; j++) for (let i = 0; i < nf; i++) {
         const x = XF(i), y = XF(j), k = j * nf + i;
         let sd = pbil(SB, x, y);
-        if (Math.abs(sd) > lim) continue;
+        if (sd > lim) continue;
         const lake = lakeN && pbil(lakeD, x, y) < (hasSea ? pbil(seaD, x, y) : 1e9);
+        if (sd < -lim) {
+          if (lake) {
+            lvl[k] = lakeLevelAt(x, y);
+            wkind[k] = 2;
+          }
+          continue;
+        }
         if (lake) {
-          const lr = lakeSize ? lakeSizeAt(x, y) : 0;
-          sd = (lr < cell * 1.2 ? pbil(SD, x, y) : sd) + coastWiggle(x, y, 0.7 * Math.max(0.06, Math.min(1, lr * 3 / 1200)));
+          const lr = lakeSizeAt(x, y);
+          const smooth = lfStep(1.5 * cell, 5 * cell, lr);
+          sd = lr < cell * 1.2 ? pbil(SD, x, y) : sd + (pbil(broad, x, y) - sd) * smooth;
+          // Limit excursions to a fraction of the lake width. Small ripples remain
+          // independent of long bends, even where the coast curves far inland.
+          const width = Math.max(3, Math.min(114, .38 * lr));
+          const bend = coastWiggle(x, y, .52 * Math.min(1, lr / 370));
+          sd += width * Math.tanh(bend / width) + smooth * (13 * nzC(x/184, y/208) + 4 * nzC(x/68, y/83));
         }
         else sd += coastWiggle(x, y, 1);
         const base = lake ? lakeLevelAt(x, y) : 0;
+        let lift = 0;
+        if (lake) for (const road of lakeRoads) {
+          lift = Math.max(lift, road.offset * (1 - lfStep(0, 2.6 * road.offset, Math.hypot(x - road.x, y - road.y))));
+        }
+        sd += lift;
         let z = dem[k] - (1 - flat2) * sink * (lake ? 0.4 : 1) * (1 - lfStep(-sinkL * 0.2, sinkL, sd));
         if (flat2 > 0) {
           const w = lfStep(0, band, Math.abs(sd)), prof = sd > 0 ? base + 0.5 + sd * shoreK : base - 0.5 + sd * shoreK * 0.5;
@@ -1365,18 +1606,21 @@ interface LfLineBounds {
           else if (sd < 0 && zf > base - 0.3) zf = base - 0.3 + sd * 1e-3;
           z = z * (1 - flat2) + zf * flat2;
         }
-        dem[k] = lake && sd <= 0 ? Math.min(z, base - 0.3 + sd * 3e-3) : z;
+        if (lift > 0 && sd > 0) z = Math.max(z, base + .3 + Math.min(sd, lift) * 0.004);
+        // Use this same continuous contour for the bed and the water. Re-testing
+        // the coarse lake mask here used to cut terraces at each source cell.
+        if (lake && sd <= 0) {
+          lvl[k] = base;
+          wkind[k] = 2;
+          z = Math.min(z, base - .3 + sd * .003);
+        }
+        dem[k] = z;
       }
     }
     lap("fine");
-    const seaNear = (x: number, y: number) => pbil(seaD, x, y) < 1200 + 600 * rough, lakeNear = (x: number, y: number) => pbil(lakeD, x, y) < cell * 1.5;
-    for (let j = 0; j < nf; j++) for (let i = 0; i < nf; i++) {
-      const k = j * nf + i, x = XF(i), y = XF(j);
-      const lakeLevel = lakeN && lakeNear(x, y) ? lakeLevelAt(x, y) : -Infinity;
-      if (dem[k] < lakeLevel) {
-        lvl[k] = lakeLevel;
-        wkind[k] = 2;
-      } else if (seaNear(x, y) && dem[k] < 0) {
+    if (hasSea) for (let j = 0; j < nf; j++) for (let i = 0; i < nf; i++) {
+      const k = j * nf + i;
+      if (!wkind[k] && dem[k] < 0 && pbil(seaD, XF(i), XF(j)) < 1200 + 600 * rough) {
         lvl[k] = 0;
         wkind[k] = 1;
       }
@@ -1502,7 +1746,7 @@ interface LfLineBounds {
       for (const s of mc.scars) scarsAll.push(s);
     }
     lap("channel");
-    const worldRoads = (input.roads || []).map((r: any) => r.pts);
+
     if (retainBasins) fillLowlandLakes({ dem, basinGround, level: lvl, kind: wkind, n: nf, cell: cfx, urbanRadius: builtR, rain, roads: worldRoads }, lfHeap);
     if (retainBasins && input.wetland?.length === N && input.wetland.some((value: number) => value >= 0.3)) {
       const pools = formWetlandPools({
@@ -1527,7 +1771,7 @@ interface LfLineBounds {
       const k = j * nf + i;
       return lvl[k] > -1e8 && dem[k] < lvl[k];
     };
-    const creekOut: any[] = [], receivingLines: any[] = [], creekTips: any[] = [];
+    const creekOut: any[] = [], receivingLines: any[] = [], creekTips: number[] = [];
     for (const c of creeks) {
       let follow = function(ax: number, ay: number, bx: number, by: number, wa: number, wb: number): boolean {
         const distance4 = Math.hypot(bx - ax, by - ay);

@@ -3,17 +3,15 @@ interface HarborBasinSite {
     waterKindAt(x: number, y: number): number;
     riverDist(x: number, y: number): number;
     wet(x: number, y: number, margin?: number): boolean;
-    [key: string]: any;
 }
 interface HarborBasinDock {
     poly: any;
     kind: string;
-    [key: string]: any;
 }
 interface HarborBasin {
     reaches: number[];
     stone?: boolean;
-    apronBuilt: boolean[];
+    apronBuilt: Uint8Array;
     alongBank(i: number): boolean;
     site: HarborBasinSite;
     line: number[];
@@ -21,18 +19,25 @@ interface HarborBasin {
     bridges: BerthBridge[];
     docks: HarborBasinDock[];
     bayDepth: number;
-    [key: string]: any;
 }
   function planBreakwater(h: HarborBasin): { mole: { poly: Float32Array; kind: string }[]; light: number[]; fairway: number[] } | null {
-    const last = h.reaches.length - 1, width = h.stone ? 10 : 7;
-    const ends = [0, last].sort((a, b) => h.reaches[b] - h.reaches[a]);
-    const isSea = (x: number, y: number) => h.site.waterKindAt(x, y) === 1 && h.site.riverDist(x, y) > 16;
-    for (const end of ends) {
-      if (!h.apronBuilt[end === 0 ? 0 : last - 1] || h.alongBank(end) || h.reaches[end] < 55) continue;
-      const other = last - end;
-      const x = h.line[2 * end], y = h.line[2 * end + 1], nx = h.nrm[2 * end], ny = h.nrm[2 * end + 1];
-      const dx = h.line[2 * other] - x, dy = h.line[2 * other + 1] - y, span = Math.hypot(dx, dy);
+    const width = h.stone ? 10 : 7;
+    // 桥孔、溪口和未接通的岸段会截断码头。只从连续成岸的两端起堤，优先保护长岸段。
+    const ends: { end: number; other: number; span: number }[] = [];
+    for (let i = 0; i < h.apronBuilt.length; i++) {
+      if (!h.apronBuilt[i]) continue;
+      const first = i;
+      while (i < h.apronBuilt.length && h.apronBuilt[i]) i++;
+      const span = Math.hypot(h.line[2 * i] - h.line[2 * first], h.line[2 * i + 1] - h.line[2 * first + 1]);
       if (span < 125) continue;
+      ends.push({ end: first, other: i, span }, { end: i, other: first, span });
+    }
+    ends.sort((a, b) => b.span - a.span || h.reaches[b.end] - h.reaches[a.end]);
+    const isSea = (x: number, y: number) => h.site.waterKindAt(x, y) === 1 && h.site.riverDist(x, y) > 16;
+    for (const { end, other, span } of ends) {
+      if (h.alongBank(end) || h.reaches[end] < 55) continue;
+      const x = h.line[2 * end], y = h.line[2 * end + 1], nx = h.nrm[2 * end], ny = h.nrm[2 * end + 1];
+      const dx = h.line[2 * other] - x, dy = h.line[2 * other + 1] - y;
       const tx = dx / span, ty = dy / span;
       const out = Math.min(h.reaches[end] * 0.95, span * 0.22, 30 + h.bayDepth * 0.9);
       const hook = Math.min(span * 0.26, Math.max(24, out * 1.1));

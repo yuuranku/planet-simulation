@@ -3,13 +3,18 @@
 (function (G: any) {
     'use strict';
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
-    const TOPICS: any[] = [
-        ['geo', '地理专题', [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['soil', '土壤分析'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖'], ['magic', '魔法之风']]],
-        ['human', '人文专题', [['pop', '人口分布'], ['species', '种族分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['poi', '兴趣点地图']]],
-        ['season', '季节与板块', [...[0, 1, 2, 3].map(s => ['sprecip:' + s, '降水 · ' + SEASONS[s]]), ...[0, 1, 2, 3].map(s => ['stemp:' + s, '气温 · ' + SEASONS[s]]), ...[0, 1, 2, 3].map(s => ['smonsoon:' + s, '季风风场 · ' + SEASONS[s]]), ['scurrent', '洋流与沿岸气温 · 全年'], ['plates', '板块构造']]]
+    type ExportOption = [string, string, { topic: string; season: number }?];
+    const seasonalTopics = (topic: string, label: string): ExportOption[] =>
+        SEASONS.map((name, season) => [topic + '-' + season, label + ' · ' + name, { topic, season }]);
+    const TOPICS: [string, string, ExportOption[]][] = [
+        ['geo', '地理专题', [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['soil', '土壤分析'], ['basin', '水文流域'], ['regime', '水文节律与地下水'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖'], ['resources', '资源分布'], ['magic', '魔法之风']]],
+        ['human', '人文专题', [['pop', '人口分布'], ['species', '物种分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['poi', '兴趣点地图'], ['trade', '贸易地图']]],
+        ['season', '季节与板块', [...seasonalTopics('sprecip', '降水'), ...seasonalTopics('stemp', '气温'),
+            ...seasonalTopics('smonsoon', '季风风场'), ['scurrent', '洋流与沿岸气温 · 全年'],
+            ...seasonalTopics('ocean', '海洋生态与航境'), ['plates', '板块构造'], ['geology', '岩性'], ['hazard', '自然灾害风险']]]
     ];
     const available = ([key]: [string, ...unknown[]]) => key !== 'magic' || !!app().data?.magic;
-    const TOPIC_NAME: Record<string, string> = Object.fromEntries(TOPICS.flatMap(g => g[2]));
+    const topicOptions = new Map(TOPICS.flatMap(([, , items]) => items.map(item => [item[0], item] as const)));
     const LAND: [number, string][] = [[0, '#a9d18a'], [150, '#bcd98f'], [450, '#dfe29c'], [900, '#efd796'], [1500, '#e6b878'], [2200, '#d09062'], [3000, '#ae7452'], [3900, '#94705e'], [4800, '#d9d2cc'], [5600, '#f7f5f2']];
     const SEA: [number, string][] = [[-7000, '#86bcdc'], [-4500, '#93c6e2'], [-2500, '#a6d2ea'], [-900, '#b9ddee'], [-180, '#cbe7f3'], [0, '#d7eef6']];
     const PREFS = 'planet-export-prefs';
@@ -52,9 +57,9 @@
         declare h: number;
         declare bpp: number;
         declare rowBytes: number;
-        declare prev: Uint8Array;
+        declare prev: Uint8Array | Uint8ClampedArray;
         declare head: Uint8Array[];
-        declare writer: any;
+        declare writer: WritableStreamDefaultWriter<BufferSource>;
         declare out: Uint8Array[];
         declare done: Promise<void>;
         constructor(w: number, h: number, { depth = 8, color = 2, text = {} }: { depth?: number; color?: number; text?: Record<string, string> } = {}) {
@@ -89,7 +94,7 @@
         // rows 行原始像素（无滤波字节）；统一用 Up 滤波
         async write(raw: Uint8Array | Uint8ClampedArray, rows: number): Promise<void> {
             const rb = this.rowBytes, buf = new Uint8Array(rows * (rb + 1));
-            let prev: any = this.prev;
+            let prev = this.prev;
             for (let r = 0; r < rows; r++) {
                 const row = raw.subarray(r * rb, (r + 1) * rb), o = r * (rb + 1);
                 buf[o] = 2;
@@ -119,8 +124,8 @@
             this.writer.abort(new DOMException('导出已停止', 'AbortError')).catch(() => { });
         }
     }
-    function zipStore(files: { name: string; size: number; crc: number; blob: Blob }[]): Blob {
-        const parts: any[] = [], central: any[] = [], now = new Date();
+    function zipStore(files: { name: string; crc: number; size: number; blob: Blob }[]): Blob {
+        const parts: BlobPart[] = [], central: (DataView<ArrayBuffer>|Uint8Array<ArrayBuffer>)[] = [], now = new Date();
         const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1), date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
         let offset = 0;
         for (const f of files) {
@@ -156,7 +161,7 @@
         end.setUint16(10, files.length, true);
         end.setUint32(12, cdSize, true);
         end.setUint32(16, offset, true);
-        return new Blob([...parts, ...central, end] as any, { type: 'application/zip' });
+        return new Blob([...parts, ...central, end], { type: 'application/zip' });
     }
     function save(blob: Blob, name: string): void {
         const a = document.createElement('a');
@@ -186,37 +191,46 @@
         return r === 0 || r === 180 || r === -180 ? Math.abs(r) + '°' : Math.abs(r) + '°' + (r > 0 ? 'E' : 'W');
     }
     const lonTag = () => S.shift ? `-中心${centerLon().replace('°', '')}` : '';
-    function sizes(W: number, H: number, speed?: any, format: string = 'png', selected: number = 0): any[] {
+    function sizes(W: number, H: number, speed?: number | null, format: string = 'png', selected: number = 0): {m:number; w:number; h:number; long?:boolean}[] {
         const limits = imageExport.limits(format);
-        const lowMem = Boolean(G.AndroidDownload) || ((navigator as any).deviceMemory ?? 4) < 4;
+        const lowMem = Boolean(G.AndroidDownload) || ((navigator as Navigator & { readonly deviceMemory?: number }).deviceMemory ?? 4) < 4;
         const pixels = lowMem && format === 'png' ? Math.min(limits.pixels, 1.5e8) : limits.pixels;
         const max = Math.min(Math.floor(limits.side / Math.max(W, H)), Math.floor(Math.sqrt(pixels / (W * H))));
-        const out: any[] = [1, 2, 4, 8].filter((m: number) => m <= max).map((m: number) => ({ m, w: W * m, h: H * m }));
+        const out: {m:number; w:number; h:number; long?:boolean}[] = [1, 2, 4, 8].filter((m: number) => m <= max).map((m: number) => ({ m, w: W * m, h: H * m }));
         if (speed && out.length) {
             const m = Math.min(max, Math.round(Math.sqrt(LONG_S * speed / (W * H))));
             if (m > out[out.length - 1].m)
                 out.push({ m, w: W * m, h: H * m, long: true });
         }
-        if (Number.isInteger(selected) && selected >= 1 && selected <= max && !out.some((o: any) => o.m === selected)) {
+        if (Number.isInteger(selected) && selected >= 1 && selected <= max && !out.some((o: { m: number }) => o.m === selected)) {
             out.push({ m: selected, w: W * selected, h: H * selected });
-            out.sort((a: any, b: any) => a.m - b.m);
+            out.sort((a: {m:number}, b: {m:number}) => a.m - b.m);
         }
         return out;
     }
     // ---------- 推演线程：条带渲染 ----------
     const BAND_PX = 1 << 22; // 每条约 400 万像素：内存稳、进度细
     const bandRows = (w: number): number => Math.max(8, Math.min(1024, Math.floor(BAND_PX / w)));
-    function renderBand(req: { w: number; h: number; [key: string]: unknown }): Promise<Uint8Array> {
+    function renderBand(req: { w: number; h: number; [key: string]: unknown }, activeJob?: { activeRenderIds?: Set<number> }): Promise<Uint8Array> {
         let buf: ArrayBuffer | ArrayBufferView | null = null;
         const p = app().render(req, (m: { buf?: ArrayBuffer | ArrayBufferView | null }) => { buf = m.buf ?? null; });
+        const rid = typeof p?.renderId === 'number' ? p.renderId : -1;
+        if (rid >= 0 && activeJob?.activeRenderIds) activeJob.activeRenderIds.add(rid);
         return p.then(() => {
             if (!buf) throw new Error('渲染条带未返回像素数据');
             const need = req.w * req.h * 4;
             if (ArrayBuffer.isView(buf)) return new Uint8Array(buf.buffer, buf.byteOffset, Math.min(need, buf.byteLength));
             return new Uint8Array(buf, 0, Math.min(need, buf.byteLength));
+        }).finally(() => {
+            if (rid >= 0 && activeJob?.activeRenderIds) activeJob.activeRenderIds.delete(rid);
         });
     }
-    async function heightBand(req: any): Promise<any> {
+    interface HeightBand {
+        height: Float32Array;
+        lake: Uint8Array;
+        belts?: GeoBeltPatch[];
+    }
+    async function heightBand(req: Record<string, unknown>): Promise<HeightBand> {
         const m = await app().call('exportHeight', { req });
         return m.data;
     }
@@ -241,19 +255,33 @@
         localStorage.setItem(PREFS, JSON.stringify({ svg: S.svg, gray: S.gray, topics: { ...S.topics, picked: [...S.topics.picked] }, layers: S.layers, tab: S.tab, rate, shift: { key: worldKey(), x: S.shift } }));
     }
     catch (e) { } };
+    // 选项键只用于 DOM 与本地偏好。制图参数从注册表取，先锁定四季及筛选条件，再开始分带。
+    function exportTopicView(key: string) {
+        const option = topicOptions.get(key);
+        if (!option) throw new Error('未登记的专题');
+        const a = app(), [, label, phase] = option;
+        const topic = phase?.topic ?? (key === 'regime' ? 'basin' : key);
+        const season: number = phase?.season ?? a.season;
+        const geoView: Omit<GeoRenderRequest, 'topic'> | null = topic === 'basin'
+            ? { basinMode: key === 'regime' ? 'regime' : 'basins' }
+            : ['geology', 'hazard', 'ocean', 'resources', 'species', 'trade'].includes(topic) ? a.geoView(topic) : null;
+        return { topic, label, season, geoView };
+    }
     function initState(initialTab?: string): void {
         const w = world();
         const touchDevice = Boolean(G.AndroidDownload) || G.matchMedia('(pointer: coarse)').matches;
-        const defaultScale = touchDevice ? 1 : sizes(w.W, w.H).filter((o: any) => o.w <= 11000).pop()?.m || 1;
-        const p = readPrefs();
+        const defaultScale = touchDevice ? 1 : sizes(w.W, w.H).filter((o: { w: number }) => o.w <= 11000).pop()?.m || 1;
+        const p = readPrefs(), a = app(), topic = a.topic();
+        const current = topic === 'basin' && a.basinMode === 'regime' ? 'regime' :
+            [...topicOptions.values()].find(([, , phase]) => phase?.topic === topic && phase?.season === a.season)?.[0] ?? topic;
         const validTabs = ['svg', 'gray', 'topics', 'layers', 'pack'];
         const chosenTab = initialTab && validTabs.includes(initialTab) ? initialTab : (validTabs.includes(p.tab) ? p.tab : 'svg');
         S = {
             tab: chosenTab,
-            svg: Object.assign({ levels: 'standard', step: 250, detail: touchDevice ? 1 : 2, sea: true, lines: true, smooth: true, lakes: true, rivers: true, coast: true, graticule: false, legend: true }, p.svg),
+            svg: Object.assign({ levels: 'standard', step: 250, detail: touchDevice ? 1 : 2, sea: true, lines: true, smooth: true, lakes: true, rivers: true, coast: true, graticule: false, legend: true, mineralBelts: topic === 'resources' && !a.geoView(topic).balanceLayer, regime: current === 'regime' }, p.svg),
             gray: Object.assign({ kind: 'relief', sea: 'navy', rivers: true, coast: true, borders: false, graticule: false, depth: 16, range: 'full', m: defaultScale }, p.gray),
             layers: Object.assign({ country: true, province: false, roads: false, cities: false }, p.layers),
-            topics: Object.assign({ m: defaultScale, rivers: true, borders: false, graticule: false, transparentSea: false, transparentLakes: false }, p.topics, { picked: new Set(Array.isArray(p.topics?.picked) ? p.topics.picked : [app().tab === 'season' && app().topic() !== 'scurrent' ? app().topic() + ':' + app().season : app().topic()]) })
+            topics: Object.assign({ m: defaultScale, rivers: true, borders: false, graticule: false, transparentSea: false, transparentLakes: false }, p.topics, { picked: new Set(Array.isArray(p.topics?.picked) ? p.topics.picked : [current]) })
         };
         S.svg.detail = [1, 2].includes(+S.svg.detail) ? +S.svg.detail : 1;
         S.svg.step = Math.max(10, Math.min(2000, Math.round(+S.svg.step || 250)));
@@ -264,13 +292,13 @@
         S.gray.format = imageExport.normalize(S.gray.format);
         S.topics.format = imageExport.normalize(S.topics.format);
         S.shift = p.shift?.key === worldKey() ? ((Math.round(+p.shift.x) % w.W) + w.W) % w.W || 0 : 0;
-        S.topics.picked = new Set([...S.topics.picked].filter((k: string) => typeof k === 'string' && Object.hasOwn(TOPIC_NAME, k) && available([k])));
+        S.topics.picked = new Set([...S.topics.picked].filter((k: string) => typeof k === 'string' && topicOptions.has(k) && available([k])));
         if (!S.topics.picked.size)
             S.topics.picked.add('terrain');
     }
-    const seg = (key: string, field: string, list: any, cur: any) => `<div class="xp-seg" role="group">${list.map(([v, label, sub]: any) => `<button type="button" data-k="${key}" data-f="${field}" data-v="${v}" aria-pressed="${String(v) === String(cur)}">${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`).join('')}</div>`;
-    const chk = (key: string, field: string, label: string, on: any, hint?: any) => `<label class="xp-chk"><input type="checkbox" data-k="${key}" data-f="${field}"${on ? ' checked' : ''}><span>${esc(label)}${hint ? `<small>${esc(hint)}</small>` : ''}</span></label>`;
-    const row = (title: string, body: string, note?: any) => `<div class="xp-row"><div class="xp-lab">${esc(title)}</div><div class="xp-ctl">${body}${note ? `<p class="xp-note">${note}</p>` : ''}</div></div>`;
+    const seg = (key: string, field: string, list: any, cur: unknown) => `<div class="xp-seg" role="group">${list.map(([v, label, sub]: any) => `<button type="button" data-k="${key}" data-f="${field}" data-v="${v}" aria-pressed="${String(v) === String(cur)}">${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`).join('')}</div>`;
+    const chk = (key: string, field: string, label: string, on: boolean, hint?: string) => `<label class="xp-chk"><input type="checkbox" data-k="${key}" data-f="${field}"${on ? ' checked' : ''}><span>${esc(label)}${hint ? `<small>${esc(hint)}</small>` : ''}</span></label>`;
+    const row = (title: string, body: string, note?: string) => `<div class="xp-row"><div class="xp-lab">${esc(title)}</div><div class="xp-ctl">${body}${note ? `<p class="xp-note">${note}</p>` : ''}</div></div>`;
     function rasterFormat(key: string): string {
         return key === 'layers' || (key === 'gray' && S.gray.kind === 'data') ? 'png' : S[key].format;
     }
@@ -285,15 +313,15 @@
         const owner = key === 'layers' ? 'topics' : key;
         if (!opts.some(o => o.m === cur))
             cur = S[owner].m = (opts.filter(o => o.m <= cur).pop() || opts[0]).m;
-        return seg(owner, 'm', opts.map((o: any) => {
+        return seg(owner, 'm', opts.map(o => {
             const detail = `${o.m}× · ${fmtMP(o.w * o.h)}`;
             const estimate = key === 'layers' ? '' : ` · 约 ${fmtTime(o.w * o.h * count / speed)}`;
             return [o.m, `${o.w.toLocaleString('zh-CN')} × ${o.h.toLocaleString('zh-CN')}`, detail + estimate + (o.long ? ' · 最高' : '')];
         }), cur);
     }
-    function svgLevels(): any {
+    function svgLevels() {
         const w = world(), o = S.svg, hi = w.maxE + 150;
-        let land: any;
+        let land: number[];
         if (o.levels === 'simple')
             land = [0, 200, 500, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000];
         else if (o.levels === 'fine')
@@ -304,7 +332,7 @@
         }
         else
             land = [0, 100, 200, 300, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 6000, 7000, 8000, 9000];
-        land = [...new Set(land as number[])].filter((v: number) => v === 0 || v < hi).sort((a: number, b: number) => a - b);
+        land = [...new Set(land)].filter((v: number) => v === 0 || v < hi).sort((a: number, b: number) => a - b);
         const sea: number[] = o.sea ? [-10000, -9000, -8000, -7000, -6000, -5000, -4000, -3000, -2000, -1000, -500, -200].filter((v: number) => v > w.minE - 50) : [];
         const all: number[] = [...sea, ...land];
         const top = (v: number): number => { const i = all.indexOf(v); return i < all.length - 1 ? all[i + 1] : v + (v - (all[i - 1] ?? 0)); };
@@ -313,21 +341,40 @@
         return { levels, base };
     }
     // 开台时按网格分辨率扫一遍实际地表（不到一秒）；放大后的山体细节会略高于网格峰值，白点上留余量，海底是平滑水深、只留一点
-    let scan: any = null, scanning: any = null, panRevision = 0;
-    function scanRange(): Promise<any> {
+    interface ScanResult {
+        d: unknown;
+        mn: number;
+        mx: number;
+        col: Float64Array;
+    }
+    let scan: ScanResult | null = null, scanning: { d: unknown; token: { cancelled: boolean; d: unknown }; promise: Promise<ScanResult> } | null = null, panRevision = 0;
+    function cancelScan(onlyForData?: unknown): void {
+        if (!scanning) return;
+        if (onlyForData !== undefined && scanning.d !== onlyForData) return;
+        scanning.token.cancelled = true;
+        scanning = null;
+    }
+    function scanRange(): Promise<ScanResult> {
         const d = app().data;
-        if (scan?.d === d) return Promise.resolve(scan);
-        if (scanning?.d === d) return scanning.promise;
-        const task: any = { d };
+        if (scan && scan.d === d) return Promise.resolve(scan);
+        if (scanning && scanning.d === d && !scanning.token.cancelled) return scanning.promise;
+        if (scanning && scanning.d !== d) scanning.token.cancelled = true;
+        const token = { cancelled: false, d };
+        const task: { d: unknown; token: { cancelled: boolean; d: unknown }; promise: Promise<ScanResult> } = {
+            d,
+            token,
+            promise: Promise.reject(CANCEL)
+        };
+        task.promise.catch(() => undefined);
         scanning = task;
-        task.promise = measureRange(d).finally(() => { if (scanning === task) scanning = null; });
+        task.promise = measureRange(d, token).finally(() => { if (scanning === task) scanning = null; });
         return task.promise;
     }
-    async function measureRange(d: any): Promise<any> {
+    async function measureRange(d: unknown, token: { cancelled: boolean; d: unknown }): Promise<ScanResult> {
         const w = world();
         let mn = Infinity, mx = -Infinity;
         const col = new Float64Array(w.W);
-        await heightField({ cancelled: false }, w, 1, (f: any, y: number, n: number) => {
+        await heightField(token, w, 1, (f: HeightBand, y: number, n: number) => {
             for (const v of f.height) {
                 if (v < mn)
                     mn = v;
@@ -344,13 +391,13 @@
                         col[x] += cw;
             }
         });
-        if (app().data !== d) throw CANCEL;
+        if (token.cancelled || app().data !== d) throw CANCEL;
         const result = { d, mn, mx, col };
-        if (dlg.open) scan = result;
+        if (dlg?.open) scan = result;
         return result;
     }
     // 自动：找陆地最少的那片大洋（环形滑窗求每条经线带的陆地量，取接近最少的最长一段），接缝放在它正中——两侧海面对半，大陆落在图中间
-    function autoShift(sc: any): number {
+    function autoShift(sc: { col: ArrayLike<number> }): number {
         const W = world().W, col = sc.col, R = Math.max(2, Math.round(W / 60)), win = new Float64Array(W);
         let acc = 0, lo = Infinity, hi = 0;
         for (let k = -R; k <= R; k++)
@@ -382,9 +429,10 @@
         }
         return bx;
     }
-    function grayRange(): any {
+    function grayRange(): { lo: number; hi: number } {
         const w = world(), sc = scan && scan.d === w.d ? scan : { mn: w.minE, mx: w.maxE };
-        const lo = S.gray.range === 'land' ? 0 : Math.floor((sc.mn - 100) / 100) * 100, hi = Math.ceil((sc.mx + 500) / 100) * 100;
+        const lo = S.gray.range === 'land' ? 0 : Math.floor((sc.mn - 100) / 100) * 100;
+        const hi = Math.max(lo + 100, Math.ceil((sc.mx + 500) / 100) * 100);
         return { lo, hi };
     }
     function paneSvg(): string {
@@ -394,7 +442,10 @@
             `本次共 <b>${levels.length}</b> 个高度档（${o.sea ? '含海底' : '仅陆地'}），每档单独成一层。`)
             + row('精度', seg('svg', 'detail', [[1, '网格原样', `${w.W} × ${w.H}`], [2, '加密细节', `${dw === w.W ? w.W * 2 : dw} × ${w.H * 2}`]], o.detail), '加密细节会把地图放大时才出现的山体细节一并描进去，曲线更细，文件更大。')
             + row('图层', '<div class="xp-chks">' + chk('svg', 'sea', '海底深度', o.sea) + chk('svg', 'lines', '等高线描边', o.lines) + chk('svg', 'smooth', '平滑曲线', o.smooth) + chk('svg', 'lakes', '湖泊', o.lakes) + chk('svg', 'rivers', '河流', o.rivers) + chk('svg', 'coast', '海岸线', o.coast) + chk('svg', 'graticule', '经纬网 30°', o.graticule) + chk('svg', 'legend', '图例条', o.legend) + '</div>',
-            '可在 Illustrator、Inkscape、Figma 里逐层显隐、改色。');
+            '可在 Illustrator、Inkscape、Figma 里逐层显隐、改色。')
+            + row('地理专题', '<div class="xp-chks">' + chk('svg', 'mineralBelts', '大矿带等值圈', o.mineralBelts)
+                + chk('svg', 'regime', '水文节律与泉眼', o.regime) + '</div>',
+                '矿带按名称分层。开启水文节律后，河流按类型分层，时令河用点划线，泉眼单列一层。');
     }
     // 晕渲底图：白色陆地只留山体明暗，海面深蓝（或深灰）沿岸泛光，湖面石板灰，岸线描黑
     const reliefAux = (o: any, ow: number) => ({ elev: true, depth: true, lakes: true, snow: false, frost: false, coast: o.coast, landform: false, style: o.sea === 'gray' ? 'reliefGray' : 'relief', borders: false, nominal: false, gray: false, hum: null, humA: 0, dpr: 1, relief: 2.4, lineK: Math.max(1, ow / 3600) });
@@ -427,9 +478,10 @@
             }
             next.cv = cv;
             if (dlg.open && !job) paintPan();
-        }, (error: any) => {
+        }, (error: unknown) => {
             if (previews.get(key) === next) previews.delete(key);
-            if (error !== CANCEL && error.name !== 'AbortError') console.warn(error);
+            const name = error && typeof error === 'object' && 'name' in error ? (error as { name?: unknown }).name : undefined;
+            if (error !== CANCEL && name !== 'AbortError') console.warn(error);
         });
         return null;
     }
@@ -488,20 +540,22 @@
       try {
         for (const [group, , entries] of TOPICS) {
           if (group === 'season') continue;
-          for (const [topic] of entries) {
+          for (const [key] of entries) {
             if (!dlg.open || S.tab !== 'topics' || job || a.data !== d) return;
-            if (!available([topic]) || a.thumbs[topic]) continue;
+            if (!available([key]) || a.thumbs[key]) continue;
+            const { topic, season, geoView } = exportTopicView(key);
             const aux = { ...a.auxObj(), ...a.auxForTopic(topic), gray: false,
               humA: topic === 'compo' ? a.aux.humA : 0 };
-            const img = await a.render({ w: 192, h: 96, x0: 0, y0: 0, s: d.W / 192, topic, season: topic === 'magic' ? a.season : 0, aux });
+            const img = await a.render({ w: 192, h: 96, x0: 0, y0: 0, s: d.W / 192, topic, ...geoView, season, aux });
             try {
               if (a.data !== d) return;
+              if (JSON.stringify(geoView) !== JSON.stringify(exportTopicView(key).geoView)) continue;
               const cv = document.createElement('canvas');
               cv.width = 192;
               cv.height = 96;
-              (cv.getContext('2d') as any).drawImage(img, 0, 0);
-              const url = a.thumbs[topic] = cv.toDataURL('image/jpeg', 0.82);
-              const tile = dlg.querySelector(`[data-topic="${topic}"] + .xp-th`);
+              cv.getContext('2d')!.drawImage(img, 0, 0);
+              const url = a.thumbs[key] = cv.toDataURL('image/jpeg', 0.82);
+              const tile = dlg.querySelector(`[data-topic="${key}"] + .xp-th`);
               if (tile) {
                 const preview = document.createElement('img');
                 preview.alt = '';
@@ -515,16 +569,23 @@
     }
     function weatherPending(): boolean {
       if (app().data?.isobars) return false;
-      return Array.from(S.topics.picked).some((key: any) => {
-        const t = key.split(':')[0];
-        if (!['sprecip', 'stemp', 'smonsoon', 'scurrent'].includes(t)) return false;
+      return [...topicOptions.keys()].some(key => {
+        if (!S.topics.picked.has(key)) return false;
+        const { topic: t } = exportTopicView(key);
+        if (!['sprecip', 'stemp', 'smonsoon', 'scurrent', 'ocean'].includes(t)) return false;
         const flags = app().weatherForTopic(t);
         return flags.pressure;
       });
     }
     function paneTopics(): string {
         const o = S.topics, thumbs = app().thumbs || {};
-        const grid = TOPICS.map(([g, title, list]: any) => `<div class="xp-tg"><div class="xp-tgh"><b>${title}</b><button type="button" class="xp-link" data-all="${g}">全选</button></div><div class="xp-tiles">${list.filter(available).map(([k, n]: any) => { const base = k.split(':')[0]; return g !== 'season' ? `<label class="xp-tile"><input type="checkbox" data-topic="${k}"${o.picked.has(k) ? ' checked' : ''}><span class="xp-th">${thumbs[base] ? `<img src="${thumbs[base]}" alt="">` : ''}</span><span class="xp-tn">${esc(n)}</span></label>` : `<label class="xp-tile bare"><input type="checkbox" data-topic="${k}"${o.picked.has(k) ? ' checked' : ''}><span class="xp-tn">${esc(n)}</span></label>`; }).join('')}</div></div>`).join('');
+        const grid = TOPICS.map(([g, title, list]) => {
+            const tiles = list.filter(available).map(([k, n]) => {
+                const thumb = g === 'season' ? '' : `<span class="xp-th">${thumbs[k] ? `<img src="${thumbs[k]}" alt="">` : ''}</span>`;
+                return `<label class="xp-tile${thumb ? '' : ' bare'}"><input type="checkbox" data-topic="${k}"${o.picked.has(k) ? ' checked' : ''}>${thumb}<span class="xp-tn">${esc(n)}</span></label>`;
+            }).join('');
+            return `<div class="xp-tg"><div class="xp-tgh"><b>${title}</b><button type="button" class="xp-link" data-all="${g}">全选</button></div><div class="xp-tiles">${tiles}</div></div>`;
+        }).join('');
         const n = o.picked.size;
         const water = o.format === 'png' ? row('水域', '<div class="xp-chks">'
             + chk('topics', 'transparentSea', '海洋透明', o.transparentSea)
@@ -604,7 +665,7 @@
   <div class="xp-pack-item"><span>标签与照片</span><b>${est.evidenceItemCount} 标签 · ${est.photoCount} 照片</b><small>${est.photoCount ? '照片体积 ' + esc(fmtBytes(est.photoBytes)) : '暂无附带照片'}</small></div>
   <div class="xp-pack-item"><span>城图与原图</span><b>${est.cityLayoutCount} 城图 · ${est.assetCount} 底图</b><small>${est.assetBytes ? '原图/底稿 ' + esc(fmtBytes(est.assetBytes)) : '纯程序或地球底图'}</small></div>
 </div>`
-            : `<p class="xp-note">${packInfo?.state === 'error' ? '统计失败：' + esc(packInfo.error) : '正在统计当前世界快照、城图布局与覆盖层体积…'}</p>`;
+            : `<p class="xp-note">${packInfo?.state === 'error' ? '统计失败：' + esc(packInfo.error) + ' <button type="button" class="btn ghost" data-xp="retryPack" style="margin-left:8px;height:26px;padding:0 10px;font-size:12px">重新统计</button>' : '正在统计当前世界快照、城图布局与覆盖层体积…'}</p>`;
         const appVer = String(G.Config?.APP_VERSION || '');
         const engVer = String(G.Config?.VERSION || '');
         return row('包含内容', itemsHtml, '完整世界数据包始终全量包含推演快照、城图布局、人物、标记、改名、嵌字、标签文档与照片，不设跳过开关；每块附带 SHA-256 校验，损坏即报错拒装。')
@@ -638,7 +699,7 @@
             go.textContent = goLabel();
             const w = world();
             const sizeAvailable = S.tab === 'svg' || S.tab === 'pack' || sizes(w.W, w.H, null, rasterFormat(S.tab)).length > 0;
-            const packBlocked = S.tab === 'pack' && Boolean(packInfo?.state === 'ready' && packInfo.info?.missingPhotoError);
+            const packBlocked = S.tab === 'pack' && (packInfo?.state === 'loading' || packInfo?.state === 'error' || Boolean(packInfo?.state === 'ready' && packInfo.info?.missingPhotoError));
             go.disabled = !!job || !sizeAvailable || packBlocked
                 || (S.tab === 'topics' && (!S.topics.picked.size || weatherPending()))
                 || (S.tab === 'layers' && (!pickedLayers().length || borderLayersPending()));
@@ -663,6 +724,12 @@
   <footer class="xp-foot"><div class="xp-prog" hidden><i></i></div><span class="xp-status" aria-live="polite"></span><span class="xp-sp"></span><button type="button" class="btn ghost" data-xp="poiDoc" title="导出本世界奇观、重大工程与自然胜景Markdown典籍总表">奇观大工志</button><button type="button" class="btn ghost" data-xp="cancel" hidden>停止</button><button type="button" class="btn primary" data-xp="go"></button></footer>
 </form>`;
         document.body.append(dlg);
+        const shellForm = dlg.querySelector('form.xp-shell');
+        shellForm?.addEventListener('submit', (e: Event) => {
+            e.preventDefault();
+            const ae = document.activeElement;
+            if (ae instanceof HTMLInputElement) ae.blur();
+        });
         G.addEventListener('planet-map-overlays', () => {
             if (dlg.open && !job && (S.tab === 'layers' || S.tab === 'topics')) draw();
         });
@@ -674,9 +741,8 @@
                 return;
             if (t.dataset.xp === 'close') {
                 if (job) {
-                    const old = job;
-                    job = null;
-                    old.cancel();
+                    // 仅请求中止，不提前清空 job，防止重开弹窗并发启动第二个导出抢占 Worker。
+                    job.cancel();
                 }
                 return dlg.close();
             }
@@ -688,6 +754,10 @@
                 return;
             if (t.dataset.xp === 'poiDoc')
                 return exportPoiGazetteer();
+            if (t.dataset.xp === 'retryPack') {
+                packInfo = null;
+                return draw();
+            }
             if (t.dataset.xp === 'reset') {
                 panRevision++;
                 S.shift = 0;
@@ -709,7 +779,9 @@
                 return draw();
             }
             if (t.dataset.all) {
-                const list = TOPICS.find((g: any) => g[0] === t.dataset.all)[2].filter(available).map((x: any) => x[0]), all = list.every((k: string) => S.topics.picked.has(k));
+                const group = TOPICS.find(g => g[0] === t.dataset.all);
+                if (!group) return;
+                const list = group[2].filter(available).map(x => x[0]), all = list.every(k => S.topics.picked.has(k));
                 list.forEach((k: string) => all ? S.topics.picked.delete(k) : S.topics.picked.add(k));
                 return draw();
             }
@@ -752,12 +824,13 @@
             panRevision++;
             for (const key of previews.keys()) dropPreview(key);
             previewWorld = null;
+            if (!job) cancelScan();
             scan = null;
         });
-        dlg.addEventListener('cancel', (e: any) => { if (job)
+        dlg.addEventListener('cancel', (e: Event) => { if (job)
             e.preventDefault(); });
     }
-    function status(text: string, p?: any): void {
+    function status(text: string, p?: number | null): void {
         const st = $('.xp-status', dlg);
         if (st) st.innerHTML = text;
         const bar = $('.xp-prog', dlg);
@@ -767,17 +840,44 @@
             bar.firstElementChild.style.width = (Math.max(0, Math.min(1, p)) * 100).toFixed(1) + '%';
     }
     let jobSeq = 0;
+    let pendingReinit = false;
+    let pendingOpenTab: string | undefined = undefined;
+    function refreshOpenedDialog(): void {
+        if (!app()?.data) return;
+        const w = world();
+        const sub = $('.xp-sub', dlg);
+        if (sub) sub.textContent = `${w.name} · 网格 ${w.W} × ${w.H} · 每格约 ${w.km.toFixed(1)} km`;
+        draw();
+        if (!job) status('');
+        if (dlg?.open && !job && S.tab !== 'layers' && S.tab !== 'pack' && (!scan || scan.d !== w.d)) {
+            scanRange().then(() => { if (dlg.open && !job) draw(); }, (error: unknown) => console.warn(error));
+        }
+    }
     function open(initialTab?: string): void {
         if (!app()?.data)
             return app()?.toast?.('先创建或打开一个世界');
         if (!dlg)
             build();
         if (job && (job.cancelled || job.d !== app()?.data)) {
-            const old = job;
-            job = null;
-            old.cancel();
+            // 不在旧任务未结束前强清空 job，避免并发启动第二个导出抢占 Worker；等待旧任务 finally 结束后自动重初始化。
+            pendingReinit = true;
+            pendingOpenTab = initialTab;
+            if (!job.cancelled) job.cancel();
+            if (!S) initState(initialTab);
+            const w = world();
+            const sub = $('.xp-sub', dlg);
+            if (sub) sub.textContent = `${w.name} · 网格 ${w.W} × ${w.H} · 每格约 ${w.km.toFixed(1)} km`;
+            draw();
+            status('正在停止上一导出任务…', null);
+            if (!dlg.open) {
+                dlg.showModal();
+                if (S.tab !== 'pack') paintPan();
+            }
+            return;
         }
         if (!job) {
+            pendingReinit = false;
+            pendingOpenTab = undefined;
             packInfo = null;
             initState(initialTab);
             const cancelBtn = $('[data-xp="cancel"]', dlg);
@@ -798,14 +898,26 @@
                 draw(); }, (error: unknown) => console.warn(error));
     }
     // ---------- 导出任务 ----------
-    function startJob(): { id: number; d: unknown; cancelled: boolean; t0: number; cancel(): void } {
+    function startJob(): { id: number; d: unknown; cancelled: boolean; t0: number; activeRenderIds: Set<number>; cancelPromise: Promise<never>; cancel(): void } {
+        const activeRenderIds = new Set<number>();
+        let rejectCancel!: (err: unknown) => void;
+        const cancelPromise = new Promise<never>((_, reject) => { rejectCancel = reject; });
+        cancelPromise.catch(() => undefined);
         const j = {
             id: ++jobSeq,
             d: app()?.data,
             cancelled: false,
             t0: performance.now(),
+            activeRenderIds,
+            cancelPromise,
             cancel() {
                 this.cancelled = true;
+                cancelScan(this.d);
+                for (const rid of [...activeRenderIds]) {
+                    activeRenderIds.delete(rid);
+                    try { app()?.cancelRender?.(rid); } catch { /* 忽略已结束渲染 */ }
+                }
+                rejectCancel(CANCEL);
                 if (job === this) status('正在停止…', null);
             }
         };
@@ -820,26 +932,45 @@
         job = null;
         const cancelBtn = $('[data-xp="cancel"]', dlg);
         if (cancelBtn) cancelBtn.hidden = true;
-        draw();
+        if (pendingReinit) {
+            const tab = pendingOpenTab;
+            pendingReinit = false;
+            pendingOpenTab = undefined;
+            if (app()?.data) {
+                packInfo = null;
+                initState(tab);
+                refreshOpenedDialog();
+                return;
+            }
+        }
+        if (app()?.data) draw();
     }
     const CANCEL = new Error('已停止');
     const check = (j: { cancelled: boolean; d?: unknown }): void => {
         if (j.cancelled || (j.d !== undefined && app()?.data !== j.d))
             throw CANCEL;
     };
-    async function exportWorldPackTask(j: { id: number; d: unknown; cancelled: boolean; t0: number }): Promise<void> {
+    async function exportWorldPackTask(j: { id: number; d: unknown; cancelled: boolean; t0: number; cancelPromise: Promise<never> }): Promise<void> {
         const a = app();
         if (typeof a?.exportWorldPack !== 'function' || typeof a?.saveWorldPackFile !== 'function') {
             throw new Error('完整世界数据包导出接口未就绪');
         }
-        const result = await a.exportWorldPack((stage: string, fraction: number) => {
-            if (job === j && !j.cancelled) {
-                status(`${esc(stage)} · ${Math.round(Math.max(0, Math.min(1, fraction)) * 100)}%`, fraction * 0.96);
-            }
-        });
+        const result = await Promise.race([
+            a.exportWorldPack((stage: string, fraction: number) => {
+                if (job === j && !j.cancelled) {
+                    status(`${esc(stage)} · ${Math.round(Math.max(0, Math.min(1, fraction)) * 100)}%`, fraction * 0.96);
+                }
+            }),
+            j.cancelPromise
+        ]);
         check(j);
         status('数据包 · 写入文件…', 0.98);
-        const saved = await a.saveWorldPackFile(result.blob, result.suggestedName);
+        const saved = await Promise.race([
+            a.saveWorldPackFile(result.blob, result.suggestedName),
+            j.cancelPromise
+        ]);
+        if (job !== j || j.cancelled)
+            return;
         if (saved.cancelled) {
             status('已取消保存。');
             return;
@@ -877,24 +1008,29 @@
             endJob(j);
         }
     }
-    function eta(j: any, done: number, _total?: number): string {
+    function eta(j: { t0: number }, done: number, _total?: number): string {
         const el = (performance.now() - j.t0) / 1000;
         return done > 0.02 && el > 1.5 ? ` · 还需约 ${fmtTime(el * (1 - done) / done)}` : '';
     }
-    async function heightField(j: any, w: any, m: number, onBand: any, x0: number = 0): Promise<void> {
+    async function heightField(j: { cancelled: boolean; d?: unknown }, w: { W: number; H: number }, m: number,
+        onBand: (f: HeightBand, y: number, n: number, width: number, height: number) => void | Promise<void>,
+        x0: number = 0, mineralBelts = false): Promise<void> {
         const ow = w.W * m, oh = w.H * m, s = 1 / m, rows = bandRows(ow);
         for (let y = 0; y < oh; y += rows) {
             check(j);
             const n = Math.min(rows, oh - y);
-            const f = await heightBand({ w: ow, h: n, pad: 1, x0, y0: y * s, s, topic: 'terrain', season: 0, aux: HEIGHT_AUX });
+            const f = await heightBand({ w: ow, h: n, pad: 1, x0, y0: y * s, s, topic: 'terrain', mineralBelts: mineralBelts && !y, aux: HEIGHT_AUX });
+            check(j);
             await onBand(f, y, n, ow, oh);
         }
     }
-    async function exportSvg(j: any, w: any): Promise<void> {
+    async function exportSvg(j: ReturnType<typeof startJob>, w: any): Promise<void> {
         const o = S.svg, m = o.detail, ow = w.W * m, oh = w.H * m;
         const field = new Float32Array(ow * oh), lake = o.lakes ? new Uint8Array(ow * oh) : null;
         let mn = Infinity, mx = -Infinity;
-        await heightField(j, w, m, (f: { height: Float32Array; lake: Uint8Array }, y: number, n: number) => {
+        let belts: GeoBeltPatch[] = [];
+        await heightField(j, w, m, (f, y, n) => {
+            if (f.belts) belts = f.belts;
             field.set(f.height, y * ow);
             if (lake)
                 lake.set(f.lake, y * ow);
@@ -907,13 +1043,14 @@
             }
             const p = (y + n) / oh;
             status(`读取地表 ${Math.round(p * 100)}%`, p * 0.45);
-        }, S.shift);
+        }, S.shift, o.mineralBelts);
         check(j);
         const { levels, base } = svgLevels(), d = w.d;
         const use = levels.filter((l: { v: number }) => l.v === 0 || (l.v < mx && l.v > mn));
         const lineW = Math.max(0.35, ow / 6000);
         const measuredStrokes: Record<string, number> = {};
-        if (o.rivers && d.rivers?.widths)
+        const rivers = (o.rivers || o.regime) && d.rivers;
+        if (rivers?.widths)
             for (const metres of new Set(d.rivers.widths) as Set<number>)
                 if (metres) measuredStrokes[metres] = G.Hydro.riverWidthPixels(metres, w.km * 1000 / m);
         const opts = {
@@ -924,12 +1061,13 @@
             desc: `${w.name}；等距圆柱投影 ${ow}×${oh}；中心经度 ${centerLon()}；每像素约 ${(w.km / m).toFixed(2)} km；海拔 ${Math.round(mn)} 至 ${Math.round(mx)} m；${use.length} 个高度档。`,
             scaleNote: `等距圆柱投影 · 每像素约 ${(w.km / m).toFixed(2)} km · 海拔 ${fmtM(mn)} 至 ${fmtM(mx)}`,
             smallLakes: o.lakes ? d.smallLakes : null,
-            rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
+            rivers: rivers ? { pts: rivers.pts, offs: rivers.offs, tiers: rivers.tiers, widths: rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
+            hydro: o.regime && d.geo?.rivers?.regime ? { regime: d.geo.rivers.regime, colors: G.GeoAtlas.rivers, labels: G.GeoAtlas.riverName, springs: d.geo.springs || { count: 0, cell: new Int32Array(0), flow: new Uint8Array(0), kind: new Uint8Array(0) } } : null,
+            belts: belts.map(b => ({ ...b, name: d.geo?.belts?.find((row: MineralBelt) => row.id === b.id)?.name ?? b.name })),
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1711perf1');
-        const blob = await new Promise<Blob>((resolve, reject) => {
-            j.cancel = function () { this.cancelled = true; reject(CANCEL); };
+        const worker = new Worker('app/export-worker.js?build=180010');
+        const workerTask = new Promise<Blob>((resolve, reject) => {
             worker.onmessage = ({ data }: MessageEvent) => {
                 if (data.type === 'progress')
                     status(`描绘 ${esc(data.label)}`, 0.45 + data.p * 0.55);
@@ -941,16 +1079,24 @@
             worker.onerror = (e: ErrorEvent) => reject(new Error(e.message || '描绘线程出错'));
             worker.onmessageerror = () => reject(new Error('无法读取高程图导出结果'));
             worker.postMessage({ w: ow, h: oh, field, lake, levels: use, opts }, [field.buffer, ...(lake ? [lake.buffer] : [])]);
-        }).finally(() => worker.terminate());
-        if (j.cancelled)
-            throw CANCEL;
+        });
+        const blob = await Promise.race([workerTask, j.cancelPromise]).finally(() => {
+            worker.onmessage = null;
+            worker.onerror = null;
+            worker.onmessageerror = null;
+            worker.terminate();
+        });
+        check(j);
         const name = `${safeName(w.name)}-高程图-${ow}x${oh}${lonTag()}.svg`;
         save(blob, name);
         status(`已导出 <b>${esc(name)}</b> · ${fmtBytes(blob.size)} · ${use.length} 个高度档 · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`, 1);
     }
-    async function exportGray(j: any, w: any): Promise<void> {
+    async function exportGray(j: ReturnType<typeof startJob>, w: any): Promise<void> {
         status('测算海拔范围…', 0);
-        await scanRange();
+        await Promise.race([scanRange(), j.cancelPromise]);
+        check(j);
+        if (!app()?.data)
+            throw CANCEL;
         const o = S.gray, m = o.m, ow = w.W * m, oh = w.H * m, { lo, hi } = grayRange(), sixteen = o.depth === 16, top = sixteen ? 65535 : 255, k = top / (hi - lo);
         const text = {
             Title: `${w.name} 灰度高程`,
@@ -961,7 +1107,7 @@
         const png = new PngStream(ow, oh, { depth: o.depth, color: 0, text });
         let mn = Infinity, mx = -Infinity, clipped = 0;
         try {
-            await heightField(j, w, m, async (f: any, y: number, n: number) => {
+            await heightField(j, w, m, async (f: HeightBand, y: number, n: number) => {
                 const H = f.height, raw = new Uint8Array(H.length * (sixteen ? 2 : 1));
                 for (let i = 0; i < H.length; i++) {
                     const e = H[i];
@@ -998,21 +1144,23 @@
         status('写入文件…', 0.98);
         const { blob } = await png.finish();
         check(j);
-        rate['height'] = ow * oh / ((performance.now() - j.t0) / 1000);
+        rate['height'] = Math.min(3e7, Math.max(2e5, ow * oh / Math.max(1e-3, (performance.now() - j.t0) / 1000)));
         const name = `${safeName(w.name)}-灰度高程-${o.depth}bit-${ow}x${oh}-黑${lo}m-白${hi}m${lonTag()}.png`;
         save(blob, name);
         status(`已导出 <b>${esc(name)}</b> · ${fmtBytes(blob.size)} · 实际海拔 ${fmtM(mn)} 至 ${fmtM(mx)}${clipped ? ` · ${clipped} 个像素超出黑白点被截平` : ''} · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`, 1);
     }
     function overlayPainter(w: any, o: any, ow: number): any {
         const map = app().map, k = ow / w.W, paths = map?.paths;
-        const rivers = o.rivers && paths && map.riverPaths ? map.riverPaths(o.weather?.srivers ? o.weather.season : null) : null;
+        const rivers = o.rivers && paths && map.riverPaths ? map.riverPaths(o.weather?.srivers ? o.weather.season : null, o.geoView?.basinMode === 'regime') : null;
         const borders = o.borders && paths?.borders ? paths.borders : null;
         const weather = o.weather, flags = weather && (weather.wind || weather.currents || weather.pressure);
-        if (!rivers && !borders && !o.graticule && !flags && !o.magic)
+        if (!rivers && !borders && !o.graticule && !flags && !o.magic && !o.geoView)
             return null;
         const zoom = Math.max(1, ow / 2048) ** 0.7;
         const sh = o.shift || 0;
-        return (ctx: any, y: number, height: number) => { for (const dx of sh ? [-sh, w.W - sh] : [0]) {
+        const wrapShifts = [-w.W - sh, -sh, w.W - sh];
+        return (ctx: CanvasRenderingContext2D, y: number, height: number) => {
+          for (const dx of wrapShifts) {
             ctx.setTransform(k, 0, 0, k, dx * k, -y);
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
@@ -1023,6 +1171,8 @@
                         ctx.lineWidth = (0.35 + i * 0.42) * zoom * (t ? 0.8 : 1) * (o.riverK || 1) / k;
                         ctx.stroke(rivers.byTier[t].cls[i]);
                     }
+                for (let t = 0; t < 3; t++)
+                    map.strokeRegimeRivers(ctx, rivers.byTier[t], 1 / k, zoom * (o.riverK || 1));
                 map.strokeMeasuredRivers(ctx, rivers, k, o.riverK || 1);
                 if (weather?.srivers) {
                   ctx.setLineDash([2 / k, 2.5 / k]);
@@ -1037,6 +1187,11 @@
                 ctx.lineWidth = 1.1 * zoom / k;
                 ctx.setLineDash([]);
                 borders.country && ctx.stroke(borders.country);
+                if (borders.vassal) {
+                    ctx.lineWidth = 0.95 * zoom / k;
+                    ctx.setLineDash([6 * zoom / k, 3.5 * zoom / k]);
+                    ctx.stroke(borders.vassal);
+                }
                 ctx.lineWidth = 0.8 * zoom / k;
                 ctx.setLineDash([4 * zoom / k, 3 * zoom / k]);
                 borders.frontier && ctx.stroke(borders.frontier);
@@ -1047,22 +1202,31 @@
               ctx.lineWidth = 0.9 / k;
               ctx.stroke(paths.isobars[weather.season]);
             }
-            if (o.graticule) {
-                ctx.strokeStyle = o.gratColor || 'rgba(255,255,255,.6)';
-                ctx.lineWidth = 0.9 * zoom / k;
-                ctx.beginPath();
-                for (let lon = 0; lon <= 360; lon += 30) {
-                    ctx.moveTo(lon / 360 * w.W, 0);
-                    ctx.lineTo(lon / 360 * w.W, w.H);
+          }
+          if (o.graticule) {
+            ctx.setTransform(k, 0, 0, k, 0, -y);
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = o.gratColor || 'rgba(255,255,255,.6)';
+            ctx.lineWidth = 0.9 * zoom / k;
+            ctx.beginPath();
+            for (let lon = 0; lon < 360; lon += 30) {
+                const gx = mod(lon / 360 * w.W - sh, w.W);
+                ctx.moveTo(gx, 0);
+                ctx.lineTo(gx, w.H);
+                if (gx === 0) {
+                    ctx.moveTo(w.W, 0);
+                    ctx.lineTo(w.W, w.H);
                 }
-                for (let lat = 30; lat < 180; lat += 30) {
-                    ctx.moveTo(0, lat / 180 * w.H);
-                    ctx.lineTo(w.W, lat / 180 * w.H);
-                }
-                ctx.stroke();
             }
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
-        }
+            for (let lat = 30; lat < 180; lat += 30) {
+                ctx.moveTo(0, lat / 180 * w.H);
+                ctx.lineTo(w.W, lat / 180 * w.H);
+            }
+            ctx.stroke();
+          }
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          if (o.geoView) map.paintGeoMarks(ctx, o.topic, o.geoView, ow, sh, y, height);
           if (o.magic) G.MagicMap.draw(ctx, w.d, {x: -sh*k, y: -y, s:k}, ow, height, ow >= 4096 ? 2 : 1, o.magic, o.season);
           if (flags) {
             const view = { W: w.W, H: w.H, vw: ow, vh: height, dpr: 1, view: { x: -sh * k, y: -y, s: k } };
@@ -1083,26 +1247,36 @@
             ctx.save();
             if (G.PoiRender && d.works && d.works.length) G.PoiRender.drawWorks(ctx, view, d.works, { detailed: true });
             if (G.MapIcons) {
+                const margin = Math.ceil(36 * scaleMul);
                 for (const cp of (sh ? [0, 1] : [-1, 0, 1])) {
                     for (const n of d.naturals || []) {
                         const px = (n.x + cp * w.W - sh) * k, py = n.y * k - y;
-                        if (px < -30 || px > ow + 30 || py < -30 || py > height + 30) continue;
+                        if (px < -margin || px > ow + margin || py < -margin || py > height + margin) continue;
                         G.MapIcons.drawNatural(ctx, px, py, n, { size: 8.5 * scaleMul });
                     }
                     for (const wn of d.wonders || []) {
                         if (wn.now === 'lost') continue;
                         const px = (wn.x + cp * w.W - sh) * k, py = wn.y * k - y;
-                        if (px < -30 || px > ow + 30 || py < -30 || py > height + 30) continue;
+                        if (px < -margin || px > ow + margin || py < -margin || py > height + margin) continue;
                         G.MapIcons.drawWonder(ctx, px, py, wn, { size: 10.5 * scaleMul });
                     }
                 }
             }
             ctx.restore();
         } : null;
-        const paint = symbols || lines || poiLayer ? (ctx: any, y: number, height: number) => {
+        const rawTrade: TradeDisplay | undefined = topic === 'trade' ? (await app().call('tradeMap', ov.geoView)).data : undefined;
+        const trade: TradeDisplay | undefined = rawTrade ? (app().syncTradeNames?.(rawTrade) ?? rawTrade) : undefined;
+        const paint = symbols || lines || poiLayer || trade ? (ctx: CanvasRenderingContext2D, y: number, height: number) => {
           symbols?.(ctx, y, height);
           lines?.(ctx, y, height);
           poiLayer?.(ctx, y, height);
+          if (trade) {
+              // 每条带使用同一幅全图的箭头位置，避免跨带重复标箭头。
+              ctx.save();
+              ctx.setTransform(1, 0, 0, 1, 0, -y);
+              TradeView.draw(ctx, trade, (x, lat) => [(x - (ov.shift || 0)) / s, lat / s], [-1,0,1], w.W, ow, oh);
+              ctx.restore();
+          }
         } : null;
         const fullCanvas = output !== 'png', preview = output === 'preview';
         const transparentWater = !fullCanvas && ov.transparentWater;
@@ -1116,11 +1290,12 @@
                 throw new Error('无法创建导出画布，请降低分辨率后重试');
         }
         const png = fullCanvas ? null : new PngStream(ow, oh, { depth: 8, color: transparentWater ? 6 : 2, text: ov.text });
+        let failed = false;
         try {
             for (let y = 0; y < oh; y += rows) {
                 check(j);
                 const n = Math.min(rows, oh - y);
-                const source = await renderBand({ w: ow, h: n, pad: 1, x0: ov.shift || 0, y0: y * s, s, topic, season, aux, transparentWater });
+                const source = await renderBand({ w: ow, h: n, pad: 1, x0: ov.shift || 0, y0: y * s, s, topic, ...ov.geoView, season, aux, transparentWater }, j);
                 check(j);
                 if (ctx)
                     ctx.putImageData(new ImageData(new Uint8ClampedArray(source.buffer as ArrayBuffer, source.byteOffset, ow * n * 4), ow, n), 0, fullCanvas ? y : 0);
@@ -1166,11 +1341,12 @@
             return { blob, crc: (crc ^ 0xffffffff) >>> 0, size: blob.size };
         }
         catch (error) {
+            failed = true;
             png?.abort();
             throw error;
         }
         finally {
-            if (cv && (!preview || j.cancelled)) {
+            if (cv && (!preview || j.cancelled || failed)) {
                 cv.width = 0;
                 cv.height = 0;
             }
@@ -1180,28 +1356,26 @@
         const o = S.gray, m = o.m, ow = w.W * m, oh = w.H * m;
         const ov = Object.assign(reliefOverlay(o), { shift: S.shift, text: { Title: `${w.name} · 晕渲底图`, Description: `Shaded relief ${ow}x${oh}, equirectangular, ~${(w.km / m).toFixed(2)} km/px, center longitude ${centerLon()}.`, Software: '星球推演 · 世界生成器' } });
         const r = await rasterImage(j, w, ow, oh, 'terrain', 0, reliefAux(o, ow), ov, (p: number) => status(`渲染并压缩 ${Math.round(p * 100)}%${eta(j, p)}`, p * 0.98), o.format);
-        rate['map'] = ow * oh / Math.max(1e-3, (performance.now() - j.t0) / 1000);
+        rate['map'] = Math.min(3e7, Math.max(2e5, ow * oh / Math.max(1e-3, (performance.now() - j.t0) / 1000)));
         const name = `${safeName(w.name)}-晕渲底图-${o.sea === 'gray' ? '灰' : '蓝'}-${ow}x${oh}${lonTag()}.${o.format}`;
         save(r.blob, name);
         status(`已导出 <b>${esc(name)}</b> · ${fmtBytes(r.blob.size)} · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`, 1);
     }
     async function exportTopics(j: any, w: any): Promise<void> {
         const o = S.topics, m = o.m, ow = w.W * m, oh = w.H * m, format = o.format;
-        const picked = TOPICS.flatMap((g: any) => g[2].map((x: any) => x[0])).filter((k: string) => o.picked.has(k)), files: any[] = [];
+        const picked = [...topicOptions.keys()].filter(k => o.picked.has(k)).map(exportTopicView), files: { name: string; blob: Blob }[] = [];
         const transparentWater = format === 'png' && (o.transparentSea || o.transparentLakes)
             ? { sea: o.transparentSea, lakes: o.transparentLakes } : null;
         const waterTag = transparentWater ? (o.transparentSea && o.transparentLakes ? '-水域透明' : o.transparentSea ? '-海洋透明' : '-湖泊透明') : '';
         const a = app(), baseAux = Object.assign(a.auxObj(), { dpr: 1, gray: false });
-        for (const [index, key] of picked.entries()) {
-            const [topic, seasonKey] = key.split(':');
-            const season = topic === 'scurrent' || topic === 'magic' ? a.season : Number(seasonKey) || 0;
-            const weather = topic === 'scurrent' ? { currents: a.weatherForTopic(topic).currents, season } :
+        for (const [index, { topic, label, season, geoView }] of picked.entries()) {
+            check(j);
+            const weather = topic === 'ocean' ? { ...a.weatherForTopic(topic), season } : topic === 'scurrent' ? { currents: a.weatherForTopic(topic).currents, season } :
               ['sprecip', 'stemp', 'smonsoon'].includes(topic) ? { ...a.weatherForTopic(topic), currents: false, season } : null;
-            const label = TOPIC_NAME[key];
             const aux = { ...baseAux, ...a.auxForTopic(topic), dpr: 1, gray: false, humA: topic === 'compo' ? a.aux.humA : 0 };
             if (transparentWater) aux.lakes = true;
-            const ov = { ...o, shift: S.shift, transparentWater, weather, magic: topic === 'magic' && a.magic, season, riverColor: topic === 'compo' ? '#4d7590' : undefined, text: rasterText(w, label) };
-            const file = await rasterImage(j, w, ow, oh, topic, +season || 0, aux, ov, (fraction: number) => {
+            const ov = { ...o, topic, geoView, shift: S.shift, transparentWater, weather, magic: topic === 'magic' && a.magic, season, riverColor: topic === 'compo' ? '#4d7590' : undefined, text: rasterText(w, label) };
+            const file = await rasterImage(j, w, ow, oh, topic, season, aux, ov, (fraction: number) => {
                 const progress = (index + fraction) / picked.length;
                 const batch = picked.length > 1 ? '第 ' + (index + 1) + '/' + picked.length + ' 张 · ' : '';
                 status(batch + esc(label) + ' ' + Math.round(fraction * 100) + '%' + eta(j, progress), progress * 0.98);
@@ -1209,10 +1383,10 @@
             const name = [safeName(w.name), safeName(label), ow + 'x' + oh + lonTag() + waterTag].join('-') + '.' + format;
             files.push({ name, ...file });
         }
-        rate['map'] = picked.length * ow * oh / ((performance.now() - j.t0) / 1000);
+        rate['map'] = Math.min(3e7, Math.max(2e5, picked.length * ow * oh / Math.max(1e-3, (performance.now() - j.t0) / 1000)));
         saveRasterSet(j, files, `${safeName(w.name)}-专题图-${files.length}张-${ow}x${oh}${lonTag()}${waterTag}.zip`);
     }
-    function rasterText(w: any, label: string): any {
+    function rasterText(w: { name: string }, label: string): Record<string, string> {
         return { Title: w.name + ' · ' + label, Projection: 'equirectangular', LongitudeShift: String(S.shift), Software: '星球推演 · 世界生成器' };
     }
     async function exportLayers(j: any, w: any): Promise<void> {
@@ -1257,7 +1431,7 @@
     function saveRasterSet(j: any, files: any[], zipName: string): void {
         check(j);
         let blob: any, name: any;
-        const total2 = files.reduce((s2: number, f: any) => s2 + f.size, 0);
+        const total2 = files.reduce((s2: number, f: { size: number }) => s2 + f.size, 0);
         if (files.length === 1) {
             blob = files[0].blob;
             name = files[0].name;
@@ -1281,17 +1455,17 @@
         if (!d) return;
         const wn = d.wonders || [], wk = d.works || [], nt = d.naturals || [], wl = d.wonderLists || [];
         const st = G.PoiUI && G.PoiUI.STATE_LABEL || {};
-        const fmtY = (y: any) => G.HistoryDate ? G.HistoryDate.label(y) : `第 ${y} 年`;
+        const fmtY = (y: number) => G.HistoryDate ? G.HistoryDate.label(y) : `第 ${y} 年`;
         const wName = (document.getElementById('worldName')?.textContent || '未命名世界').trim();
         const md = [`# ${wName} · 奇观、重大工程与自然胜景志`, '', `> 生成自 星球推演 ${G.Config.APP_VERSION} · 共收录奇观 ${wn.length} 座、重大工程 ${wk.length} 项、自然胜景 ${nt.length} 处。`, ''];
-        const row = (...cells: any[]) => md.push('| ' + cells.map(v => String(v ?? '').replace(/\|/g, '｜').replace(/[\r\n]+/g, ' ').trim() || '—').join(' | ') + ' |');
+        const row = (...cells: unknown[]) => md.push('| ' + cells.map(v => String(v ?? '').replace(/\|/g, '｜').replace(/[\r\n]+/g, ' ').trim() || '—').join(' | ') + ' |');
         const nameOf = (k: string, fb: string) => typeof a.nameOf === 'function' ? a.nameOf(k, fb) : fb;
         if (wl.length) {
             md.push('## 一、历代世界奇观榜', '');
             for (const ls of wl) {
                 md.push(`### ${ls.title || '世界奇观榜'}（${fmtY(ls.year)}）`, '');
-                (ls.items || []).forEach(({ id }: any, i: number) => {
-                    const o = wn.find((x: any) => x.id === id);
+                (ls.items || []).forEach(({ id }: { id: string | number }, i: number) => {
+                    const o = wn.find((x: { id: string | number }) => x.id === id);
                     if (o) md.push(`${i + 1}. **${nameOf('wonder:' + o.id, o.name)}**（${o.form || o.base} · ${st[o.now] || o.now} · 营造国：${o.builder?.country || '古国'}）`);
                 });
                 md.push('');
@@ -1306,7 +1480,7 @@
         for (const k of wk) {
             if (!G.PoiUI) break;
             // 工程段按地理走向排列，始修段不一定排在首位。
-            const parts = (k.segs || []).map((_seg: any, i: number) => G.PoiUI.workProfile(k, i));
+            const parts = (k.segs || []).map((_seg: unknown, i: number) => G.PoiUI.workProfile(k, i));
             if (!parts.length) {
                 row(nameOf('work:' + k.id, k.name), k.cat || '工程', st[k.now] || k.now, k.builder?.country || '历代王朝', '—', Number.isFinite(k.start) ? fmtY(k.start) : '—', '—');
                 continue;
@@ -1330,5 +1504,9 @@
         save(blob, `${safeWName}-奇观大工志.md`);
         status(`已导出《${esc(wName)} · 奇观大工志.md》`, 1);
     }
-    G.ExportStudio = { open, _png: PngStream, _zip: zipStore, _state: () => S };
+    function close(): void {
+        if (job) job.cancel();
+        if (dlg?.open) dlg.close();
+    }
+    G.ExportStudio = { open, close, _png: PngStream, _zip: zipStore, _state: () => S };
 })(window);

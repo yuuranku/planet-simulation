@@ -157,7 +157,7 @@
             return accessibility(draftLandRoutes(roads), ports);
         }
         // 自动划省早于全世界选城。两条入口共用同一套城址占用规则。
-        const sitePixel = (x: any,y: any) => Math.floor(y)*FW+((Math.floor(x)%FW)+FW)%FW;
+        const sitePixel = (x: number,y: number) => Math.floor(y)*FW+((Math.floor(x)%FW)+FW)%FW;
         const occupiedSites = new Set();
         let routeSurface: any;
         if (options.provinceDraft) {
@@ -167,7 +167,7 @@
             routeSurface = G.NavigationOverland.surface(PSoc, Hy);
             const access = draftAccessibility(draft.roads || [], draft.cities);
             const movement = administrativeCosts(access, draft.language);
-            const seats = provinceSeatScores({ hab, pot, oceanCoast, order });
+            const seats = provinceSeatScores({ hab, pot, oceanCoast, order, portScores });
             const libraries = new Map((draft.cultures || []).map((c: any) => [c.id, draftLibrary(c)]));
             const families = new Map((draft.languages || []).map((l: any) => [l.id, l.culture]));
             for (const name of draft.usedNames || [])

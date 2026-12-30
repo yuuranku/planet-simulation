@@ -5,12 +5,12 @@
             const rr = G.Noise.mulberry32(cfgHyd.seed + 4040), nL = G.Noise.simplex2(cfgHyd.seed + 4041), lf = cfgHyd.lakeFactor || 1;
             const okAt = (x: number, y: number, r: number) => { for (let k = 0; k < 8; k++) {
                 const a = k / 8 * 6.283, px = x + Math.cos(a) * r * 1.2, py = y + Math.sin(a) * r * 1.2;
-                const yy = Math.min(HHyd - 1, Math.max(0, py | 0)), xx = ((px | 0) % WHyd + WHyd) % WHyd, j = yy * WHyd + xx;
+                const yy = Math.min(HHyd - 1, Math.max(0, Math.floor(py))), xx = ((Math.floor(px) % WHyd) + WHyd) % WHyd, j = yy * WHyd + xx;
                 if (eHyd[j] <= 3 || lakeHyd[j] || locked && locked[j] || stream[j] && qHyd[j] > qthHyd * 3)
                     return false;
             } return true; };
-            const occ = new Set<any>(), cellKey = (x: number, y: number) => ((y / 1.5) | 0) * 100000 + ((x / 1.5) | 0);
-            const placed = new Map<any, any>(), gk = (gx: number, gy: number) => gy * 100000 + gx; // 已放小湖的空间网格：小湖之间必须留出间距，不互相重叠（否则像“湖中湖”）
+            const occ = new Set<number>(), cellKey = (x: number, y: number) => ((y / 1.5) | 0) * 100000 + ((x / 1.5) | 0);
+            const placed = new Map<number, [number, number, number][]>(), gk = (gx: number, gy: number) => gy * 100000 + gx; // 已放小湖的空间网格：小湖之间必须留出间距，不互相重叠（否则像“湖中湖”）
             const clear = (x: number, y: number, r: number) => { const gx = Math.floor(x / 2), gy = Math.floor(y / 2); for (let dy = -1; dy <= 1; dy++)
                 for (let dx = -1; dx <= 1; dx++) {
                     const L = placed.get(gk(((gx + dx) % (WHyd >> 1) + (WHyd >> 1)) % (WHyd >> 1), gy + dy));
@@ -23,7 +23,7 @@
                         }
                 } return true; };
             const add = (x: number, y: number, r: number, tier: number) => { const key = cellKey(x, y); if (occ.has(key) || !okAt(x, y, r) || !clear(x, y, r))
-                return; occ.add(key); const g = gk(Math.floor(x / 2) % (WHyd >> 1), Math.floor(y / 2)); (placed.get(g) || placed.set(g, []).get(g)).push([x, y, r]); small.push(x, y, r, (rr() * 1e6) | 0, tier); };
+                return; occ.add(key); const g = gk(Math.floor(x / 2) % (WHyd >> 1), Math.floor(y / 2)); let bucket = placed.get(g); if (!bucket) { bucket = []; placed.set(g, bucket); } bucket.push([x, y, r]); small.push(x, y, r, (rr() * 1e6) | 0, tier); };
             for (let i = 0; i < NHyd; i += 1) {
                 if (oceanHyd[i] || lakeHyd[i] || locked && locked[i])
                     continue;

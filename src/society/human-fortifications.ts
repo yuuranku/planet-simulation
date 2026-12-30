@@ -153,7 +153,7 @@
                         setStatus(f, year, 'inactive', -1, -1, 'frontier_lost');
                     }
                     if (f.inlandSince !== null && year - f.inlandSince >= 50) {
-                        const found = population[f.region] > 0 && relatedSettlements.get(f.id).find((o: any) => o.city.founded <= year && (o.city.ruined === null || o.city.ruined > year));
+                        const found = population[f.region] > 0 && relatedSettlements.get(f.id).find((o: { city: { founded: number; ruined?: number | null } }) => o.city.founded <= year && (o.city.ruined == null || o.city.ruined > year));
                         if (found)
                             setStatus(f, year, 'settlement', found.i, found.city.idx, 'interior_settlement');
                         else

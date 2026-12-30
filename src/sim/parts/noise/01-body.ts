@@ -276,10 +276,10 @@
             const { memory, prox_prepare, prox_buffer, prox_run } = kernel;
             if (!prox_prepare(W, H))
                 return null;
-            new Float32Array(memory.buffer, prox_buffer(0), A.length).set(A);
+            new Float32Array(memory.buffer, (prox_buffer(0) >>> 0), A.length).set(A);
             prox_run(grade ? 1 : 0);
-            const prox = new Float32Array(memory.buffer, prox_buffer(1), A.length).slice();
-            const grd = grade ? new Float32Array(memory.buffer, prox_buffer(2), A.length).slice() : null;
+            const prox = new Float32Array(memory.buffer, (prox_buffer(1) >>> 0), A.length).slice();
+            const grd = grade ? new Float32Array(memory.buffer, (prox_buffer(2) >>> 0), A.length).slice() : null;
             return { prox, grd };
         } catch (e) { poisonWasmNoi(kernel, () => { if (proxKernel === kernel) bindCoastProxFallback(); }); return null; }
     }
@@ -315,12 +315,16 @@
         return B;
     }
     // 海陆场压缩到 ±1。岸线的分形细节来自这张连续场，零线还须有邻近水陆样本支撑。
-    function coastT(A: any) { let T = CTX.tCache.get(A); if (!T) {
-        T = new Float32Array(A.length);
+    function coastT(A: ArrayLike<number>): Float32Array {
+        const cached = CTX.tCache.get(A);
+        if (cached) return cached;
+        // 湖岸场远离湖泊的绝大部分格点是同一个干地值，沿用相同的浮点运算及舍入。
+        const T = new Float32Array(A.length), dry = Math.tanh(300 / 25);
         for (let i = 0; i < A.length; i++)
-            T[i] = Math.tanh(A[i] / 25);
+            T[i] = A[i] === 300 ? dry : Math.tanh(A[i] / 25);
         CTX.tCache.set(A, T);
-    } return T; }
+        return T;
+    }
     function shoreGrade(A: any, W: number, H: number) {
         let field = CTX.shoreGradeCache.get(A);
         if (field)
@@ -348,27 +352,29 @@
         return field;
     }
     // 岸边反差用于在同一个高程场上定位零线（正值为陆，负值为水）。
-    function coastRange(A: any, W: number, H: number) {
-        let R = CTX.rgCache.get(A);
-        if (R)
-            return R;
-        const T = coastT(A);
-        R = new Float32Array(A.length);
-        for (let y = 0; y < H; y++)
-            for (let x = 0; x < W; x++) {
+    function coastRange(A: ArrayLike<number>, W: number, H: number): Float32Array {
+        const cached = CTX.rgCache.get(A);
+        if (cached) return cached;
+        const T = coastT(A), R = new Float32Array(A.length);
+        // 3×3 窗口每向东移动一格，只读新进入的那一列。两端各带一列跨经线邻居。
+        for (let y = 0; y < H; y++) {
+            const row = y * W, north = Math.max(0, y - 1) * W, south = Math.min(H - 1, y + 1) * W;
+            let westMin = 9, westMax = -9, midMin = 9, midMax = -9;
+            for (let x = -1; x <= W; x++) {
+                const i = x < 0 ? W - 1 : x === W ? 0 : x;
+                const a = T[north+i], b = T[row+i], c = T[south+i];
                 let lo = 9, hi = -9;
-                for (let dy = -1; dy <= 1; dy++) {
-                    const yy = Math.min(H - 1, Math.max(0, y + dy));
-                    for (let dx = -1; dx <= 1; dx++) {
-                        const v = T[yy * W + ((x + dx) % W + W) % W];
-                        if (v < lo)
-                            lo = v;
-                        if (v > hi)
-                            hi = v;
-                    }
-                }
-                R[y * W + x] = hi - lo;
+                if (a < lo) lo = a;
+                if (a > hi) hi = a;
+                if (b < lo) lo = b;
+                if (b > hi) hi = b;
+                if (c < lo) lo = c;
+                if (c > hi) hi = c;
+                if (x > 0) R[row+x-1] = Math.max(westMax, midMax, hi) - Math.min(westMin, midMin, lo);
+                westMin = midMin; westMax = midMax;
+                midMin = lo; midMax = hi;
             }
+        }
         CTX.rgCache.set(A, R);
         return R;
     }
@@ -542,15 +548,15 @@
             const { memory, dt_prepare, dt_buffer, dt_run } = kernel;
             if (!dt_prepare(n))
                 return null;
-            new Float32Array(memory.buffer, dt_buffer(0), n * n).set(cv);
+            new Float32Array(memory.buffer, (dt_buffer(0) >>> 0), n * n).set(cv);
             const rs = new Float64Array(n);
             for (let j = 0; j < n; j++) {
                 const y = cy0 + (j + 0.5) / DT_RES, c = Math.max(0.15, Math.cos((0.5 - y / H) * Math.PI));
                 rs[j] = c * c;
             }
-            new Float64Array(memory.buffer, dt_buffer(2), n).set(rs);
+            new Float64Array(memory.buffer, (dt_buffer(2) >>> 0), n).set(rs);
             dt_run();
-            return new Float32Array(memory.buffer, dt_buffer(1), m * m).slice();
+            return new Float32Array(memory.buffer, (dt_buffer(1) >>> 0), m * m).slice();
         } catch (e) { poisonWasmNoi(kernel, () => { if (dtKernel === kernel) bindCoastDtFallback(); }); return null; }
     }
     function coastSDRust(A: any, W: number, H: number, globalH: number, firstRow: number) {
@@ -561,9 +567,9 @@
             const { memory, sd_prepare, sd_buffer, sd_run } = kernel;
             if (!sd_prepare(W, H, globalH, firstRow))
                 return null;
-            new Float32Array(memory.buffer, sd_buffer(0), A.length).set(A);
+            new Float32Array(memory.buffer, (sd_buffer(0) >>> 0), A.length).set(A);
             sd_run();
-            return new Float32Array(memory.buffer, sd_buffer(1), A.length).slice();
+            return new Float32Array(memory.buffer, (sd_buffer(1) >>> 0), A.length).slice();
         } catch (e) { poisonWasmNoi(kernel, () => { if (sdKernel === kernel) bindCoastSDFallback(); }); return null; }
     }
     function coastSD(A: any, W: number, H: number, globalH: number = H, firstRow: number = 0) {
@@ -671,15 +677,25 @@
                 local.set(A.subarray(src, src + cw - firstIn), dst + firstIn);
         }
         CTX.dtCache.delete(A);
-        const fields: any[] = [[CTX.tCache, coastT(local)], [CTX.proxCache, coastProx(local, cw, ch)], [CTX.shoreGradeCache, shoreGrade(local, cw, ch)],
-            [CTX.rgCache, coastRange(local, cw, ch)], [CTX.sdCache, coastSD(local, cw, ch, H, y0)]];
+        const fields: [WeakMap<Float32Array, Float32Array>, Float32Array, (src: Float32Array) => Float32Array][] = [
+            [CTX.tCache, coastT(local), (src) => coastT(src)],
+            [CTX.proxCache, coastProx(local, cw, ch), (src) => coastProx(src, W, H)],
+            [CTX.shoreGradeCache, shoreGrade(local, cw, ch), (src) => shoreGrade(src, W, H)],
+            [CTX.rgCache, coastRange(local, cw, ch), (src) => coastRange(src, W, H)],
+            [CTX.sdCache, coastSD(local, cw, ch, H, y0), (src) => coastSD(src, W, H, H, 0)]
+        ];
         const x = wrap(left), first = Math.min(width, W - x);
-        for (const [cache, data] of fields) {
+        for (const [cache, data, buildBase] of fields) {
             let field = cache.get(A);
             if (!field) {
-                const seed = base && cache.get(base);
-                field = seed && seed.length === A.length ? seed.slice() : new Float32Array(A.length);
-                cache.set(A, field);
+                let seed = base ? cache.get(base) : undefined;
+                if (!seed && base && base.length === A.length) {
+                    seed = buildBase(base);
+                    cache.set(base, seed);
+                }
+                const created = seed && seed.length === A.length ? seed.slice() : new Float32Array(A.length);
+                cache.set(A, created);
+                field = created;
             }
             for (let row = 0; row < height; row++) {
                 const src = (row + top - y0) * cw + offset, dst = (row + top) * W;

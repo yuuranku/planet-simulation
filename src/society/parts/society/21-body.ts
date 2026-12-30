@@ -147,18 +147,16 @@
                 if (k >= 0 && (best[k] < 0 || dd[i] > dd[best[k]]))
                     best[k] = i;
             }
-            countries.forEach((c: any, k: number) => { if (best[k] >= 0) {
+            countries.forEach((c, k: number) => { if (best[k] >= 0) {
                 const [x, y] = toFull(best[k]);
-                c.lx = x;
-                c.ly = y;
-                c.lsize = dd[best[k]];
+                Object.assign(c, {lx: x, ly: y, lsize: dd[best[k]]});
             } });
         }
         // 宗教：国家奉行
         const religion = new Int16Array(N).fill(-1);
         for (let i = 0; i < N; i++)
             if (domain[i])
-                religion[i] = stateSoc[i] >= 0 ? countries[stateSoc[i]].religion : religionRaw[i] - 1;
+                religion[i] = stateSoc[i] >= 0 && !originRules[civ[i] - 1]?.faith ? countries[stateSoc[i]].religion : religionRaw[i] - 1;
         const culture = new Int16Array(N).fill(-1), langOut = new Int16Array(N).fill(-1);
         for (let i = 0; i < N; i++)
             if (domain[i]) {

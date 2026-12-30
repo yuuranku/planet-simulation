@@ -13,8 +13,31 @@
         return t * t * (3 - 2 * t);
     };
 
+    function shrineSite(sg, cx, cy, half) {
+        let best = null, bestCost = Infinity;
+        const rMin = M.max(240, half * 0.36), rMax = half * 0.68;
+        for (let rr = rMin; rr <= rMax; rr += 45) {
+            for (let k = 0; k < 24; k++) {
+                const a = (k / 24) * TAU;
+                const tx = M.cos(a) * rr, ty = M.sin(a) * rr;
+                const g = sampleSiteGeo(sg, cx + tx, cy + ty);
+                if (!g || g.land <= 14 || g.slope > 0.18 || (sg.creekDist && g.creekDist < 22)) continue;
+                // 四邻域也必须平缓干地，避免贴在悬崖边缘
+                let ok = true;
+                for (const [dx, dy] of [[24, 0], [-24, 0], [0, 24], [0, -24]]) {
+                    const g2 = sampleSiteGeo(sg, cx + tx + dx, cy + ty + dy);
+                    if (!g2 || g2.land <= 10 || g2.slope > 0.22) { ok = false; break; }
+                }
+                if (!ok) continue;
+                const cost = g.slope * 220 + rr * 0.04;
+                if (cost < bestCost) { bestCost = cost; best = [tx, ty]; }
+            }
+        }
+        return best;
+    }
+
     // 1. 山岳火山簇（nat-summit / nat-volcano / nat-mesa）
-    function drawPeakVolcano(c, kit, ns, cx, cy, half, hasNativeDem) {
+    function drawPeakVolcano(c, kit, ns, cx, cy, half, hasNativeDem, city3d) {
         const meta = ns.geoMeta || {};
         const proto = ns.proto || 'nat-summit';
         const isVolcano = proto === 'nat-volcano';
@@ -91,7 +114,7 @@
         }
 
         // 宗教圣山小坛：真机模式下必须经 sk.siteGeo 搜索真实山脚平缓干地（坡度 < 0.18、避水避溪），绝不挂在绝壁上也不拖断头尾巴！
-        if (meta.hasHolyShrine || ns.holyRel >= 0) {
+        if (!city3d && (meta.hasHolyShrine || ns.holyRel >= 0)) {
             if (!hasNativeDem) {
                 const sx = -14, sy = baseR * 1.04;
                 kit.road([sx + 8, sy + 64, sx + 18, sy + 36, sx + 4, sy + 16], 6.0, 'trail', true, false);
@@ -99,26 +122,7 @@
                 kit.dome(sx, sy, 7.5, { h: 10, ribs: 8 });
                 kit.stair(sx - 4.5, sy + 12, 9, 9, false);
             } else if (kit._siteGeo) {
-                const sg = kit._siteGeo;
-                let best = null, bestCost = Infinity;
-                const rMin = M.max(240, half * 0.36), rMax = half * 0.68;
-                for (let rr = rMin; rr <= rMax; rr += 45) {
-                    for (let k = 0; k < 24; k++) {
-                        const a = (k / 24) * TAU;
-                        const tx = M.cos(a) * rr, ty = M.sin(a) * rr;
-                        const g = sampleSiteGeo(sg, cx + tx, cy + ty);
-                        if (!g || g.land <= 14 || g.slope > 0.18 || (sg.creekDist && g.creekDist < 22)) continue;
-                        // 四邻域也必须平缓干地，避免贴在悬崖边缘
-                        let ok = true;
-                        for (const [dx, dy] of [[24, 0], [-24, 0], [0, 24], [0, -24]]) {
-                            const g2 = sampleSiteGeo(sg, cx + tx + dx, cy + ty + dy);
-                            if (!g2 || g2.land <= 10 || g2.slope > 0.22) { ok = false; break; }
-                        }
-                        if (!ok) continue;
-                        const cost = g.slope * 220 + rr * 0.04;
-                        if (cost < bestCost) { bestCost = cost; best = [tx, ty]; }
-                    }
-                }
+                const best = shrineSite(kit._siteGeo, cx, cy, half);
                 if (best) {
                     const [sx, sy] = best;
                     kit.terrace(sx - 16, sy - 14, 32, 28, { steps: 2, kind: 'hi', h: 5 });
@@ -560,10 +564,14 @@
             const seed=(random()*4294967296)|0;
             const sx=m.a*x+m.c*y+m.e, sy=m.b*x+m.d*y+m.f;
             if(sx < -pad || sy < -pad || sx>c.canvas.width+pad || sy>c.canvas.height+pad) continue;
-            const rnd=G.Noise.mulberry32(seed);
-            const dx=sampleSiteGeo(sg,x+10,y).elev-sampleSiteGeo(sg,x-10,y).elev;
-            const dy=sampleSiteGeo(sg,x,y+10).elev-sampleSiteGeo(sg,x,y-10).elev;
-            const strike=M.atan2(dx,-dy)+.5*(rnd()-.5);
+            const rnd=G.NoiseCore.mulberry32(seed);
+            let strike=sg.strike;
+            if (strike === undefined) {
+                const dx=sampleSiteGeo(sg,x+10,y).elev-sampleSiteGeo(sg,x-10,y).elev;
+                const dy=sampleSiteGeo(sg,x,y+10).elev-sampleSiteGeo(sg,x,y-10).elev;
+                strike=M.atan2(dx,-dy);
+            }
+            strike+=.5*(rnd()-.5);
             const extent=10+strength*strength*(21+21*rnd());
             const area=extent*(.4+.35*rnd()), blue=25*rnd()-6;
             const contact=c.createRadialGradient(x,y,0,x,y,area*1.6);
@@ -713,10 +721,11 @@
         }
         c.restore();
     }
-    function drawMagicSite(c, kit, ns, x, y, half) {
+    function drawMagicSite(c, kit, ns, x, y, half, city3d) {
         const sg=kit._siteGeo, rand=kit.rng, id=ns.proto;
         if (!sg) return;
         if (id==='magic-fall') {
+            if (city3d) return;
             drawWaterFall(c,kit,{...ns,proto:'nat-waterfall'},x,y,half,true);
             c.save();
             c.translate(x,y);
@@ -732,7 +741,7 @@
             return;
         }
         const pts=sg.outcrops;
-        if (id==='magic-crystal' && pts) crystalBeds(c,sg,rand);
+        if (!city3d && id==='magic-crystal' && pts) crystalBeds(c,sg,rand);
         if(id==='magic-hub')drawLeyRims(c,sg,rand);
         if(id==='magic-ember')drawThermalVents(c,sg,rand,kit.px);
         if(id==='magic-miasma' && pts){
@@ -793,7 +802,7 @@
                     c.moveTo(a,b-3*r);c.lineTo(a,b+3*r);c.stroke();
                 }
             }
-        } else if (id==='magic-isle') {
+        } else if (!city3d && id==='magic-isle') {
             drawSkyIsles(c,sg);
         }
         c.restore();
@@ -978,7 +987,28 @@
             c.fillStyle='rgba(241,250,249,.73)'; c.fill();
         }
     }
-    function drawWorldLayer(c, sk, cityInput, s, px, renderer) {
+    // Watercolour beneath the moving surface. These marks follow the same model
+    // coordinates as the reef, vents and tidal front, in both plan and relief.
+    function seaWash(c, proto) {
+        const pool = (x, y, rx, ry, angle, ink, rim) => {
+            c.save();
+            c.translate(x,y);
+            c.rotate(angle);
+            c.scale(rx,ry);
+            const tint = c.createRadialGradient(0,0,0,0,0,1);
+            tint.addColorStop(0, ink);
+            tint.addColorStop(.47, rim);
+            tint.addColorStop(1, rim.slice(0, 7) + '00');
+            c.fillStyle = tint;
+            c.fillRect(-1,-1,2,2);
+            c.restore();
+        };
+        if (proto === 'nat-smokers') {
+            pool(0,0,15,13,-.65,'#172c4bec','#21426091');
+            pool(0,0,10.4,9.6,-.2,'#78b3aaad','#458e9c63');
+        }
+    }
+    function drawWorldLayer(c, sk, cityInput, s, px, renderer, city3d) {
         if (!sk || !cityInput || !cityInput.naturalSite || !G.TownPrefabKit) return;
         const ns = cityInput.naturalSite;
         // 湖泊奇景只做介绍卡片，不做实景渲染（仍保留离线展厅无 hasNativeDem 时的预览能力）
@@ -1003,17 +1033,30 @@
             seed: G.TownPrefabKit.hash32(ns.id || ns.name || 'natural')
         }, occ);
         kit._siteGeo = sg;
-        if (sg?.oldGrowth?.length) ancientCanopy(c,sg.oldGrowth);
+        if (!city3d && sg?.oldGrowth?.length) ancientCanopy(c,sg.oldGrowth);
 
         if (renderer) renderer._naturalAnchor = { id: ns.id, x: cx, y: cy, radius: (sp && sp.radius) || 280 };
 
         switch (ns.siteMode) {
-            case 'magic-ground':     drawMagicSite(c, kit, ns, cx, cy, half); break;
-            case 'nat-peak-volcano': drawPeakVolcano(c, kit, ns, cx, cy, half, hasNativeDem); break;
-            case 'nat-water-fall':   drawWaterFall(c, kit, ns, cx, cy, half, hasNativeDem); break;
+            case 'landmark-ground':
+                if (!sg?.topography) break;
+                if (!city3d) G.LandmarkKits.drawOutcrops(c, sg.topography);
+                if (LandmarkPlan.sculptural.has(ns.proto) || ns.proto === 'nat-smokers') {
+                    c.save();
+                    c.translate(cx, cy);
+                    c.rotate(sp?.heading || 0);
+                    c.scale(sg.topography.unit, sg.topography.unit);
+                    seaWash(c, ns.proto);
+                    if (!city3d && LandmarkPlan.sculptural.has(ns.proto)) G.LandmarkKits.draw(c, ns.proto, 0, 0, 16 / .486, 'plan', 'whole', sg.topography.form, true);
+                    c.restore();
+                }
+                break;
+            case 'magic-ground':     drawMagicSite(c, kit, ns, cx, cy, half, city3d); break;
+            case 'nat-peak-volcano': drawPeakVolcano(c, kit, ns, cx, cy, half, hasNativeDem, city3d); break;
+            case 'nat-water-fall':   if (!city3d) drawWaterFall(c, kit, ns, cx, cy, half, hasNativeDem); break;
             case 'nat-canyon-rift':  drawCanyonRift(c, kit, ns, cx, cy, half, hasNativeDem); break;
             case 'nat-coast-wild':   drawCoastWild(c, kit, ns, cx, cy, half, hasNativeDem); break;
-            default:                 drawPeakVolcano(c, kit, ns, cx, cy, half, hasNativeDem); break;
+            default:                 drawPeakVolcano(c, kit, ns, cx, cy, half, hasNativeDem, city3d); break;
         }
         kit.flush();
     }
@@ -1064,5 +1107,49 @@
         return !clean || renderer._naturalAnchor.id === clean ? renderer._naturalAnchor : null;
     }
 
-    G.TownNaturalGrounds = { drawWorldLayer, drawScreenLayer, anchorOf };
+    // 按城图 Worker 筛出的空地着色。晶簇与结晶荒原共用晶面、折光和落影。
+    function drawCityTerrain(c, sites, scale) {
+        c.save();
+        c.lineJoin = 'round';
+        for (const {x,y,r,angle,kind} of sites.plots) {
+            if (kind === 'salt') continue;
+            if (kind === 'mana') {
+                const glow = c.createRadialGradient(x,y,0,x,y,r);
+                glow.addColorStop(0,'rgba(222,251,255,.9)');
+                glow.addColorStop(.6,'rgba(130,229,238,.55)');
+                glow.addColorStop(1,'rgba(111,222,209,0)');
+                c.fillStyle = glow;
+                c.fillRect(x-r,y-r,2*r,2*r);
+                crystalBeds(c, {outcrops:[x,y,.73,x+.38*r,y+.25*r,.38,x-.31*r,y-.28*r,.45], strike:angle+M.PI/2},
+                    G.NoiseCore.mulberry32(M.round(x*317+y*719)));
+                continue;
+            }
+            c.save();
+            c.translate(x,y);
+            c.rotate(angle);
+            if (kind === 'spring') {
+                for (const [a,b,color] of [[.96,.71,'#9fa95e'],[.74,.48,'#dec38a'],[.68,.42,'#7cc3af'],[.51,.32,'#598e94']]) {
+                    c.beginPath(); c.ellipse(0,0,a*r,b*r,0,0,TAU);
+                    c.fillStyle=color; c.fill();
+                }
+                for (let j=0;j<16;j++) {
+                    const u=j*TAU/16;
+                    fruitTree(c,.81*r*M.cos(u),.61*r*M.sin(u),scale);
+                }
+            }
+            c.restore();
+        }
+        for (let i=0;i<sites.orchard.length;i+=2) fruitTree(c,sites.orchard[i],sites.orchard[i+1],scale);
+        c.restore();
+    }
+    function fruitTree(c,x,y,scale) {
+        for (const [d,r,color] of [[2,6,'rgba(73,56,31,.35)'],[0,5.5,'#485e30'],[-1.5,4.3,'#819445']]) {
+            c.fillStyle=color; c.beginPath(); c.arc(x+d,y+d,r,0,TAU); c.fill();
+        }
+        if(scale>.4) {
+            c.fillStyle='#e9be5b';
+            for (let i=0;i<3;i++) c.fillRect(x+2*M.cos(2*i),y+2*M.sin(2*i),1.5,1.5);
+        }
+    }
+    G.TownNaturalGrounds = { drawCityTerrain, drawWorldLayer, drawScreenLayer, anchorOf, shrineSite, skyStreamX, skyStreamRadius };
 })(typeof window !== 'undefined' ? window : globalThis);

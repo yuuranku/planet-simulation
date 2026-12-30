@@ -1,28 +1,106 @@
-        // ---------- 宗藩：附庸保有自己的疆土与朝廷，向宗主称臣纳贡；同一宗藩体系内互不攻伐 ----------
-        function setLiege(v: any, l: any, y: any, kind: any, quiet?: any) {
+        // ---------- 宗藩：附庸保有自己的疆土与朝廷，向宗主称臣纳贡；普通宗藩体系内互不攻伐，低权威共主邦联内允许诸侯互打 ----------
+        function isConfederationPolity(q: { died: number | null; n: number; rebel?: boolean; liege: number; charter?: { id?: string; structure?: string } } | null | undefined): boolean {
+            if (!q || q.died !== null || q.n <= 0 || q.rebel || q.liege >= 0)
+                return false;
+            return G.Institutions.isConfederation(q.charter);
+        }
+        // 资格检查用于边境选路和交战前复核，二者之间同一轮可能已经改奉。
+        function confedRivalsPol(a: number, b: number, lord: number, y: number): boolean {
+            if (lord < 0 || a === b || PPol[a].liege !== lord || PPol[b].liege !== lord ||
+                !confedMemberPol(PPol[a]) || !confedMemberPol(PPol[b])) return false;
+            const head = PPol[lord];
+            // 同轮才改制或改奉时，战事展开在交接之前，不能用未来的共主身份发动内战。
+            return isConfederationPolity(head) && Math.round((head.impAuthority ?? .55) * 100) < 68 &&
+                PPol[a].vas.at(-2) < y && PPol[b].vas.at(-2) < y && countConfedMembersPol(lord) >= 4 &&
+                G.Institutions.isConfederation(charterAtPol(head, y - TICK));
+        }
+        // 刚改奉或解约的成员必须先走完本轮。朝贡、驻防、海外自治和外交协定另有退出条件。
+        function protectedFromMergerPol(q: { vas: number[]; liege: number; vassalKind?: string | null; protectorate?: object | null }, y: number) {
+            return q.vas.at(-2) === y || (q.liege >= 0 && !G.AdminSys.canJoinConfederation(q));
+        }
+        function canAttackOutsidePol(p: number, target: number, r: number, y: number) {
+            const q = PPol[p];
+            if (q.liege < 0) return true;
+            if (q.vassalKind === 'satellite') {
+                // 允许响应最近的攻击或宗主已经参与的战争，不能自行把宗主拖进新战场。
+                return y - Math.max(recentWar.get(warKey(p, target)) ?? -Infinity,
+                    recentWar.get(warKey(q.liege, target)) ?? -Infinity) < 40;
+            }
+            // 驻防边区和自治殖民地在本地作战，不借宗主的远洋力量再向别洲扩张。
+            if (q.vassalKind === 'colony' || q.protectorate)
+                return RPol.landComp[r] === RPol.landComp[q.cap];
+            return true;
+        }
+        function setLiege(v: number, l: number, y: number, kind: string, quiet?: boolean) {
             const V = PPol[v];
-            if (V.liege === l)
+            if (!V)
+                return;
+            if (l >= 0) {
+                const target = kind === 'election' ? l : topLiege(l);
+                if (!PPol[target] || PPol[target].died !== null || target === v)
+                    return;
+                l = target;
+            }
+            // 近代强国可以在不换宗主的情况下收走朝贡国的外交权。
+            if (V.liege === l && !(kind === 'satellite' && V.vassalKind === 'tributary'))
                 return;
             const old = V.liege;
+            if (old >= 0) subjectIdsPol.get(old)?.delete(v);
+            if (l >= 0) {
+                let ids = subjectIdsPol.get(l);
+                if (!ids) subjectIdsPol.set(l, ids = new Set());
+                ids.add(v);
+            }
+            // 王朝交接和改选共主只变更缔约方。属地性质、建置和已履约的年限随之延续。
+            const succession = kind === 'dynasty' || kind === 'election';
+            const previousKind = V.vassalKind;
+            const nextKind = kind === 'election' && confedMemberPol(V) ? 'confed'
+                : succession ? previousKind ?? 'submit' : kind;
             V.liege = l;
+            V.electorOf = -1;
+            V.vassalKind = l >= 0 ? nextKind : null;
             V.vas.push(y, l);
-            V.vasSince = y;
-            if (l >= 0 && V.crown !== undefined)
-                uncrown(v, y, 'vassal', l); // 向他国称臣：去帝号
+            if (!succession || old < 0) V.vasSince = y;
+            if (l >= 0) {
+                if (V.crown !== undefined && kind !== 'election')
+                    uncrown(v, y, 'vassal', l); // 向他国称臣：去帝号（选侯改推新帝时由 electConfederationLeader 过户）
+                if (V.protectorate) {
+                    if (nextKind === 'protectorate') V.protectorate.lord = l;
+                    else V.protectorate = null;
+                }
+                // 严格维持单层宗藩不变量：新附庸名下原有附庸一并改挂至顶层宗主
+                for (const X of currentPolities)
+                    if (X.died === null && X.liege === v && X.id !== l) {
+                        const xKind = kind === 'election' ? 'election' : 'dynasty';
+                        setLiege(X.id, l, y, xKind, true);
+                    }
+            } else {
+                V.protectorate = null;
+            }
+            const terms = V.subjectTerms ??= [];
+            terms.push(l >= 0 ? { kind: nextKind, ...(V.protectorate && { protectorate: { ...V.protectorate } }) } : null);
             if (!quiet) {
-                if (l >= 0)
-                    ev(y, 'vassal', { p: l, q: v, r: V.cap, how: kind || 'submit' });
-                else if (old >= 0)
-                    ev(y, kind === 'annexV' ? 'vassalAnnex' : 'vassalFree', { p: old, q: v, r: V.cap });
+                if (l >= 0 && kind !== 'protectorate' && kind !== 'election')
+                    ev(y, 'vassal', { p: l, q: v, r: V.cap, how: nextKind });
+                else if (l < 0 && old >= 0)
+                    ev(y, kind === 'annexV' ? 'vassalAnnex' : 'vassalFree', { p: old, q: v, r: V.cap, how: previousKind });
             }
         }
         // 世界所处的大时代（时间轴顶部的分期，按人口领先的那部分世界所处的阶段划分，随各地发展快慢而定，不是固定年份）
-        const worldEra = (y: any) => D.eraAt[Math.min(D.eraAt.length - 1, Math.max(0, Math.floor(y / D.eraStep)))] || 0;
+        const worldEra = (y: number) => D.eraAt[Math.min(D.eraAt.length - 1, Math.max(0, Math.floor(y / D.eraStep)))] || 0;
         // 封建宗藩：封建阶段的政权；世界进入封建时代后，尚在王国、帝国阶段的政权也行分封；世界进入前近代后不再新封附庸
-        const feudal = (st: any, y: any) => { const we = worldEra(y); return we < 7 && (st === 6 || (st >= 4 && st <= 5 && we === 6)); };
-        const topLiege = (p: any) => { let x = p; for (let g = 0; g < 8 && PPol[x].liege >= 0; g++)
-            x = PPol[x].liege; return x; };
-        function setOwner(r: any, p: any, y: any, keep?: any) {
+        const feudal = (st: number, y: number) => { const we = worldEra(y); return we < 7 && (st === 6 || (st >= 4 && st <= 5 && we === 6)); };
+        const topLiege = (p: number) => {
+            let x = p;
+            for (let g = 0; g < 8; g++) {
+                const L = PPol[x]?.liege ?? -1;
+                if (L < 0 || !PPol[L] || PPol[L].died !== null || L === x)
+                    break;
+                x = L;
+            }
+            return x;
+        };
+        function setOwner(r: number, p: number, y: number, keep?: boolean) {
             const old = owner[r];
             if (old === p)
                 return;
@@ -60,7 +138,7 @@
         }
         // 整批处理疆域继承：同一省被不同国家分走时，按实际去向拆分，
         // 治所所在部分延续原省，其余部分成为新省。整省易主则保留原省身份。
-        function inheritRegions(moves: any, y: any) {
+        function inheritRegions(moves: any, y: number) {
             const dest: any = new Map(moves.filter(([r, p]: any) => owner[r] !== p));
             if (!dest.size)
                 return;
@@ -126,12 +204,8 @@
             inheritRegions(regs.map((r: any) => [r, -1]), y);
             ev(y, 'tribalFree', { p, r: regs[0], n: regs.length, regions: regs });
         }
-        function inheritOwned(from: any, to: any, y: any) {
-            const moves: any[] = [];
-            for (let r = 1; r <= nR; r++)
-                if (owner[r] === from)
-                    moves.push([r, to]);
-            inheritRegions(moves, y);
+        function inheritOwned(from: number, to: number, y: number) {
+            inheritRegions(ownedRegions(from).map(r => [r, to]), y);
         }
         // 城陷、分裂或旧城消失时不能等待下一次复核。先在尚存的本土核心内找能供养朝廷的城镇。
         function coreRefuge(q: any, regions: any, y: any, finalSeats?: any) {
@@ -175,11 +249,17 @@
             if (q.peakN >= 3 && city >= 0)
                 ev(y, 'capital', { p: q.id, city, r, why, move });
         }
-        function kill(q: any, y: any, by: any, kind?: any) {
+        function kill(q: number, y: number, by: number, kind?: string) {
             const Q = PPol[q];
             if (Q.died !== null)
                 return;
+            if (Q.liege >= 0)
+                setLiege(q, -1, y, 'free', true);
             Q.died = y;
+            // 灭国时同步释放未被承继的活附庸，杜绝残留指向已亡宗主的悬空 liege
+            for (const X of currentPolities)
+                if (X.died === null && X.liege === q)
+                    setLiege(X.id, -1, y, 'free');
             if (by >= 0 && PPol[by] && !PPol[by].rebel)
                 redirectRebels(q, by, y, -1);
             Q.coreAtDeath = historicalCores(Q.heldRegions, coreLin, Q.lin);

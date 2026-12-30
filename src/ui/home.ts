@@ -22,7 +22,7 @@ interface Window {
     const ORG_LABEL = [['chief', '酋邦'], ['city', '城邦'], ['king', '王国'], ['empire', '帝国'], ['feudal', '封建时代'], ['clan', '氏族制'], ['central', '集权时代'], ['nomad', '游牧政权'], ['republic', '共和'], ['theo', '神权'], ['vassal', '附庸'], ['colony', '殖民地'], ['rebel', '起义军']];
     const XFIELDS = () => {
         const CE = window.CultureExt;
-        const fam = CE ? Object.entries(CE.FAMILIES).map(([k, f]: any) => [k, f.label]) : [];
+        const fam = CE ? (Object.entries(CE.FAMILIES) as [string, { label?: string }][]).map(([k, f]) => [k, f.label]) : [];
         return [['族系与人名', [['family', '族系（提供以下各项的默认值）', 'sel', fam], ['people.surnames', '姓氏 / 家族名', 'list'], ['people.given', '人名', 'list'], ['regnal', '君主名号', 'sel', [['number', '名字加序数（亨利三世）'], ['temple', '庙号（太祖、太宗……）'], ['plain', '直呼其名']]], ['house', '王朝名格式（{s} 为姓氏）', 'text'], ['succession', '改朝换代', 'sel', [['state', '新朝换国号（汉 → 唐）'], ['house', '国号不变，只换王朝（安茹 → 金雀花 → 都铎；拜占庭）']]]]],
             ['君主称谓', RULER_KEYS.map(([k, l]) => ['ruler.' + k, l, 'text'])],
             ['政府组织', [['gov.style', '风格（影响历史推演）', 'sel', [['bureaucratic', '官僚制：较能维系大国，少封附庸'], ['feudal', '封建制：多附庸，分裂后诸侯仍奉旧主'], ['tribal', '部族制：凝聚力易散'], ['mercantile', '商贸型：善于跨海'], ['temple', '神庙型：易成神权国']]], ['gov.minister', '首席大臣称谓', 'text']].concat(ORG_LABEL.map(([k, l]) => ['gov.org.' + k, '官制 · ' + l, 'text']))],
@@ -43,14 +43,30 @@ interface Window {
                     ['city.core', '城市核心', 'sel', [['auto', '自动'], ['yamen', '衙署与鼓楼、文庙、城隍庙'], ['palace', '宫城'], ['castle', '城堡（内城）'], ['cathedral', '教堂与集市广场'], ['mosque', '清真寺与巴扎'], ['forum', '广场与神庙'], ['temple', '神庙'], ['none', '无']]],
                     ['city.suburb', '城外街区', 'sel', [['auto', '自动'], ['ribbon', '关厢：城门外沿大道'], ['none', '不设']]]]]];
     };
-    const getP = (o: any, path: string) => path.split('.').reduce((a: any, k: string) => a == null ? a : a[k], o);
-    const setP = (o: any, path: string, v: unknown) => { const ks = path.split('.'); let a = o; for (let i = 0; i < ks.length - 1; i++)
-        a = a[ks[i]] = a[ks[i]] || {}; a[ks[ks.length - 1]] = v; };
-    const xOf = (l: any) => window.CultureExt ? window.CultureExt.ext(JSON.parse(JSON.stringify(l))) : null;
+    const getP = (o: unknown, path: string): unknown => path.split('.').reduce<unknown>((a, k) => (a != null && typeof a === 'object' ? (a as Record<string, unknown>)[k] : undefined), o);
+    const setP = (o: Record<string, unknown>, path: string, v: unknown) => { const ks = path.split('.'); let a: Record<string, unknown> = o; for (let i = 0; i < ks.length - 1; i++) {
+        const next = a[ks[i]];
+        a = (next && typeof next === 'object' ? next : (a[ks[i]] = {})) as Record<string, unknown>;
+    } a[ks[ks.length - 1]] = v; };
+    const xOf = (l: unknown) => window.CultureExt ? window.CultureExt.ext(JSON.parse(JSON.stringify(l))) : null;
     const SEL_KEY = 'planet-culture-selection-v1', CUSTOM_KEY = 'planet-culture-custom-v1', OVR_KEY = 'planet-culture-override-v1';
     // ---------- 更新说明（最新在前） ----------
     // 第一条是当前版本，展开显示；其余折叠
     const NOTES: [string, string, string[]][] = [
+      ['1.8.0', '地理基础与mod制作 · 2026-12-29', [
+        '<strong>从 1.7.11 升级</strong>　请保留原程序，先备份重要世界、资料库与模组组合。标有「旧规则」的世界若选择重新推演，城镇、国界和历史可能变化。要查看原有结果，请使用原版本。',
+        '<strong>编辑世界</strong>　可以调整岩性和矿脉、画泉眼与时令干谷，也能改政体、省名和诸侯关系。连续跳步、切换工具、撤销和返回时，已完成的修改会随本次编辑保留。修改国名会保留其他专题的配色和分布。修复高度图覆盖手绘改动、旧草稿串入和重复应用的问题。',
+        '<strong>地图与城市</strong>　切到 3D，沿河谷走进城镇。21 种建筑传统塑造街巷、院落与港湾，住宅会随人口兴衰而变化。地下城沿洞壁展开，海底聚落沿礁群分层，桥梁与栈道连接高低不同的街区。',
+        '<strong>水源、航路与灾害</strong>　在 A6 看河流通水季节与地下水，在 C5 看渔场、港址与封冻。风向、月份和船型会让往返航路不同。从 D3 进入 H11，沿时间轴查看受灾地区和堤坝减轻的损失。',
+        '<strong>物产与贸易</strong>　D2 查看岩性，A10「资源分布」查看矿带、产量和贸易前后的缺口。B12 显示商路与伙伴，H12 可回看跨国贸易。矿区易主后，已采走的矿石不会重新出现。',
+        '<strong>物种与资源库</strong>　为智慧物种和其他生物选择起源、栖息条件与社会形态。在资源库设置作物、林产和矿物的产地与用途，拖动用途图分配优先级，也可将某项用途留给短缺时应急。',
+        '<strong>制度、战争与人物</strong>　文化库可设置意识形态和制度。国家档案新增七类社会阶层。城邦的公民兵、王廷的贡赋、封臣的军役和近代工场会影响各地的制度与动员。矿产、战马与补给影响出征。地表、地下和海底人物按各自所在层的年表与路线活动。',
+        '<strong>宗主与属国</strong>　从时间线查看主属关系、出兵义务和国力分配。海外领地可获自治，卫星国跟随宗主外交。边疆属地按文化与制度称作都护府、镇守府、边疆伯爵领等。编辑现世时可以改名，早年的记载保留原称。',
+        '<strong>奇观与魔法地貌</strong>　地表新增 26 种奇观、24 种自然胜景，地下与海底各有 17 种地标。开启魔法地貌后，可从图例定位雾海山脉、吞雨沙海、长春谷地和雷鸣高原，切换气候和植被图查看影响。',
+        '<strong>模组管理</strong>　用播放集切换组合，启动前检查版本、依赖与冲突。可试用地理参数、场景风格和奇观模型示例。第三方代码能读写游戏数据，请只运行可信的包。',
+        '<strong>存档与导出</strong>　桌面端可选择存档目录，按世界分开保存。导出工作室增加完整世界数据包，版本和所需内容匹配时可直接恢复推演结果。代码模组组合需单独备份。',
+        '<strong>加载与恢复</strong>　减少启动时的存档读写和整图加载时的重复绘制。加快历史推演，符合条件的地形导入、魔法地貌和人文编辑可复用历史快照。代码模组地球副本独立缓存。修复个人地球物种校验报错、不同存档目录误连、连续导入误报占用和后台页面持续绘制的问题。'
+      ]],
       ['1.7.11', '地图缩放瓦片加载与海岸等高线清晰度优化 · 2026-12-17', [
         '四叉树瓦片跨级回退与渐进上屏：重构地图瓦片合成逻辑，视野中心高清瓦片就绪即优先上屏；平移或继续放大时缺失区域自动回退裁剪最近一代已缓存祖先瓦片，缩小时自动下采样复用更高清子瓦片，消除因等待整屏凑齐或平移露边导致的整幅底图退回模糊现象。',
         '缩放动画与持续手势防饥饿调度：桌面端地形专题在缩放过程中实时重绘锐利矢量与已缓存高清瓦片，取消整屏截图位图拉伸；连续滚轮或拖拽期间按节流推进瓦片预热并保留视口内即将完成的在途祖先瓦片，动画停稳当帧立即收口高清重绘。',
@@ -102,7 +118,7 @@ interface Window {
         '分级道路绕行山地并接入港口、城市和关塞。水城河道与外围水系相连，游牧营地外可见牧场与马群。边关、旧关、废城及多种建筑布局保留当地历史。',
         '空白世界与已有地图都可使用创作台。右侧 1.4 进入魔法地貌，手工调整选址。绘制地形与人文范围后，可在检查页核对、补全或保留空白。',
         '一个种族可有多个文明，每个文明归属一个种族。国家的主体文明、官方语言、国教和宗主国可以手动指定。支持 16 种普通政体，开启魔法后增加 9 种魔法政体。',
-        '种族库可调整适温、食量、成年年龄、衰老与寿命上限，并指定能在哪些空间定居。历史中的「人口与族群」可以查看不同居民的构成与去向。',
+        '物种库可调整适温、食量、成年年龄、衰老与寿命上限，并指定能在哪些空间定居。历史中的「人口与族群」可以查看不同居民的构成与去向。',
         '在「魔潮纪事」选择魔法思潮，可追溯风脉观测等思潮的发源、接纳和传播。点事件可跳到对应的历史时间。',
         '首都与省治可分开设置。历史中的主动迁都以长期稳定的本土核心区和交通为依据，近期扩张不会直接触发迁都。'
       ]],
@@ -247,7 +263,7 @@ interface Window {
                 '<b>分区创作</b>：在一个文明的范围里生成语言、国家、城市与道路，再换到另一处接着建设；国名、省名读取当地文明与语言。涂抹、圈地可以只填空白或跨境吞并，也可吞并整省、整国；手绘新省自动设治所；道路页可“补建城市并生成陆路”。',
                 '<b>综合地图</b>：地形、水系与植被画在一张手绘地图集风格的图上，山、林、草原、沙漠、城市、驿道与桥都是手绘符号；“人文叠图”可以把国家、省份、文明、宗教等任意一张人文图按不透明度叠上去。',
                 '<b>标签（侦探墙）</b>：把纸张、相框、图钉、夹子、胶带与小纸件钉在地图坐标上，画箭头、圈与符号，用线在图钉之间缠绕，双击纸张写字、盖章、贴照片；标签随世界保存与导出。',
-                '<b>库工作台</b>：文化库、宗教库、种族库合在一张工作台上：左栏分类，中间一行一个库、行首开关，右栏查看与编辑。',
+                '<b>库工作台</b>：文化库、宗教库、物种库、资源库合在一张工作台上：左栏分类，中间一行一个库、行首开关，右栏查看与编辑。',
                 '<b>专题图重摇回来了</b>：地图抽屉的“专题”里，每张能重摇的图行尾有一枚骰子，第 2 版起标出版本号；列表末尾的“重摇本图”说明哪些图会一起变化，也可以回到上一版。',
                 '<b>编辑过的世界也能重摇</b>：你画过、改过的图（国家疆域、省份、文明、语言、宗教、城市、道路）标一把锁，重摇时原样保留；没编辑过的专题图照常重摇。原地改过地势的世界在你改好的地势上重新推演，地形与河湖不变；“按当前编辑生成”时留白的图，重摇后由推演补上。各环节都退回第 1 版，就回到原来的世界。重摇之后再打开编辑，没编辑过的图层会换成地图上的新版本。',
                 '<b>编辑面板统一</b>：每一步的“自动生成”都固定在最上面，里面先“全世界”、再“本文明 / 本国”；省份页的省份与城市两块一起放在顶部，道路、海陆轮廓也一样。图层还空着时自动展开，展开或收起之后按步骤记住。',
@@ -278,7 +294,7 @@ interface Window {
                 '<b>右栏纸页</b>：城市、省份、国家与人物的详情像卷轴一样从顶栏下自上而下卷开，纸轴随展开的边滚下；纸纹铺满整页，长页下半截不再透出地图，关闭键留在纸面上；国家详情分为人口与族群、兵制与战史、制度与思潮、君统、都城与行省、编年六栏，可开可合，开合状态会记住。',
                 '<b>官称随制度</b>：人物的官职、军阶、使节与医官称谓随效力之国的统治文化（华夏、日本、日耳曼、阿拉伯……）与政体（酋邦、游牧、神权、共和、起义军）而定；传道人用所奉宗教的圣职名。',
                 '<b>战役命名</b>：战地无城时借附近的山川或城邑方位命名，按战法与规模分出会战、遭遇战、伏击战、夜袭、粮道之战；同名战役依次称“第二次……”，再多则冠以年份。',
-                '<b>库页面切换</b>：在文化库、宗教库、种族库之间切换时只保留当前一页，按一次返回就回到首页。',
+                '<b>库页面切换</b>：在文化库、宗教库、物种库、资源库之间切换时只保留当前一页，按一次返回就回到首页。',
                 '<b>古籍星图界面</b>：墨青顶栏与工具栏、描金细线、米黄纸卡与宋体标题；首页换上星图书房插画，图标与装饰全部为矢量线描。',
                 '<b>城市按重要性分级</b>：全图只显示大国都城与大都会，放大后按屏幕面积逐级加入城市、城镇；同一片区域保持最小间距，不再挤成一团。',
                 '<b>历史图按视角取舍</b>：国家图显示都城与主要城市；单国视角只显示本国城市与本国相关的事；军制图只留都城、驻军与关塞；省份、文明、宗教等图层只留少数大城；地理名称在历史图中让位给国名。',
@@ -324,12 +340,14 @@ interface Window {
             ]]
     ];
     // ---------- 文化库数据 ----------
-    let builtin: any = null;
-    function loadBuiltin() {
-        if (builtin)
-            return Promise.resolve(builtin);
-        const sc = (src: string) => new Promise<void>((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = () => res(); s.onerror = () => rej(new Error('加载脚本失败：' + src)); document.head.appendChild(s); });
-        return (window.CULTURE_LIBRARIES ? Promise.resolve() : sc('core/libraries.js')).then(() => window.CultureExt ? null : sc('core/culture-ext.js')).then(() => builtin = window.CULTURE_LIBRARIES);
+    let builtin: unknown = null;
+    async function loadBuiltin(): Promise<unknown[]> {
+        // 两份依赖由引擎页面按本次构建的版本加载。缺失时不能再从无版本地址引入另一份。
+        const libraries: unknown = window.CULTURE_LIBRARIES;
+        if (!Array.isArray(libraries) || !window.CultureExt)
+            throw new Error('文化库加载失败，请重新打开当前版本。');
+        builtin = libraries;
+        return libraries;
     }
     const getCustom = () => { try {
         return JSON.parse(localStorage.getItem(CUSTOM_KEY) || '[]');
@@ -337,14 +355,25 @@ interface Window {
     catch (e) {
         return [];
     } };
-    const setCustom = (v: unknown[]) => localStorage.setItem(CUSTOM_KEY, JSON.stringify(v));
+    function saveKey(key: string, value: unknown): boolean {
+        try {
+            localStorage.setItem(key, JSON.stringify(value));
+            return true;
+        }
+        catch (err) {
+            console.warn('文化库写入失败：', err);
+            alert('本地存储空间不足或受限，无法保存文化库更改。');
+            return false;
+        }
+    }
+    const setCustom = (v: unknown[]) => saveKey(CUSTOM_KEY, v);
     const getOvr = () => { try {
         return JSON.parse(localStorage.getItem(OVR_KEY) || '{}');
     }
     catch (e) {
         return {};
     } };
-    const setOvr = (v: Record<string, unknown>) => localStorage.setItem(OVR_KEY, JSON.stringify(v));
+    const setOvr = (v: Record<string, unknown>) => saveKey(OVR_KEY, v);
     const getSel = (): string[] | null => { try {
         const v: unknown = JSON.parse(localStorage.getItem(SEL_KEY) || 'null');
         return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null;
@@ -352,21 +381,79 @@ interface Window {
     catch (e) {
         return null;
     } };
-    const setSel = (v: string[]) => localStorage.setItem(SEL_KEY, JSON.stringify(v));
+    const setSel = (v: string[]) => saveKey(SEL_KEY, v);
+    const copyLabel = (raw: unknown) => {
+        const suffix = '（副本）';
+        const base = String(raw || '').replace(/（.*?）$/, '').trim();
+        return base.slice(0, 100 - suffix.length) + suffix;
+    };
+    function cultureReferrers(id: string): string[] {
+        try {
+            const speciesLib = G.SpeciesLib as { rawList?: () => PlanetSpecies[]; desk?: { list?: () => PlanetSpecies[] } } | undefined;
+            const list: PlanetSpecies[] = speciesLib?.rawList?.() || speciesLib?.desk?.list?.() || [];
+            return list
+                .filter((s) => Array.isArray(s.cultures) && s.cultures.some((c) => c.id === id))
+                .map((s) => s.label || s.id);
+        } catch {
+            return [];
+        }
+    }
+    function ensureCultureSelection() {
+        const libs = allLibs(), selected = getSel();
+        if (!selected || !libs.length || libs.some(l=>selected.includes(l.id))) return '';
+        setSel(libs.filter(l=>l.builtin).map(l=>l.id));
+        return '文化库';
+    }
     // 冻结每个所选库的完整定义，避免内置库变化改变既有世界。
     function snapshot() {
         if (!builtin)
             builtin = G.CULTURE_LIBRARIES;
         if (!builtin)
             throw new Error('文化库尚未载入');
-        const libs = allLibs(), sel = getSel() || libs.map((l: any) => l.id);
-        const custom = libs.filter((l: any) => sel.includes(l.id)).map(({ builtin, edited, ...l }: any) => JSON.parse(JSON.stringify(l)));
+        ensureCultureSelection();
+        const libs = allLibs(), validIds = new Set(libs.map((l: { id: string }) => l.id)), sel = [...new Set((getSel() || libs.map((l: {id:string}) => l.id)).filter((id: string) => validIds.has(id)))];
+        const custom = libs.filter((l: {id:string}) => sel.includes(l.id)).map(({ builtin, edited, ...l }: { id: string; builtin?: boolean; edited?: boolean }) => JSON.parse(JSON.stringify(l)));
         if (!custom.length)
             throw new Error('至少选择一个文化库');
-        custom.forEach((l: any) => G.HumanRules.validateLibrary(l, 'culture'));
+        custom.forEach((l: unknown) => G.HumanRules.validateLibrary(l, 'culture'));
         return { ids: [], custom };
     }
-    function selectedCount() { const sel = getSel(); return sel ? sel.length : (builtin ? builtin.length : 32); }
+    function selectedCount() {
+        const libs = allLibs();
+        const sel = getSel();
+        if (!sel) return libs.length || 32;
+        if (!libs.length) return new Set(sel).size;
+        const valid = new Set(libs.map((l: { id: string }) => l.id));
+        return new Set(sel.filter((id) => valid.has(id))).size;
+    }
+    interface HomeSavedWorld {
+        builtin?: boolean | undefined;
+        key?: string | undefined;
+        engineVersion?: string | undefined;
+        rulesVersion?: string | undefined;
+        name?: string | undefined;
+        thumb?: string | undefined;
+        updated?: number | undefined;
+        ms?: number | undefined;
+        summary?: string | undefined;
+        state: {
+            a: Record<string, string>;
+            custom?: Record<string, { on?: boolean; v?: Record<string, unknown> }>;
+            libs?: { ids: string[] | null; custom?: unknown[] };
+            rlibs?: { ids: string[] | null; custom?: unknown[] };
+            slibs?: { libraries: PlanetSpecies[] };
+            resourceLib?: { libraries: ResourceItem[] };
+            magic?: unknown;
+            seed: number;
+            codeMount?: { packages: { id: string; version: string }[] };
+            modSnapshot?: { id: string; version: string }[];
+        };
+    }
+    // innerHTML 会把版本键的 NUL 分隔符替换为 U+FFFD，导致卡片操作找不到对应记录。
+    const worldCardKey = (w: { builtin?: boolean | undefined; key?: string | undefined; engineVersion?: string | undefined; rulesVersion?: string | undefined }): string =>
+        w.builtin ? 'earth' : encodeURIComponent([w.key, w.engineVersion, w.rulesVersion].join('\0'));
+    const findSavedByCardKey = (list: readonly HomeSavedWorld[], cardKey: string | undefined): HomeSavedWorld | undefined =>
+        cardKey === undefined ? undefined : list.find((row) => worldCardKey(row) === cardKey);
     // ---------- 首页 ----------
     interface HomeOrphanSummary {
         contents: string[];
@@ -375,7 +462,15 @@ interface Window {
         totalCount: number;
         totalBytes: number;
     }
-    let hooks: any = null, job: any = null;
+    interface HomeJob {
+        name: string;
+        seed: number;
+        stage: string;
+        f: number;
+        done?: boolean;
+        thumb?: string;
+    }
+    let hooks: any = null, job: HomeJob | null = null;
     let orphanReport: HomeOrphanSummary | null = null;
     function formatOrphanBytes(bytes: number): string {
         if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -418,7 +513,7 @@ interface Window {
     function init(h: any) { hooks = h; bind(); }
     function show() { $('home').hidden = false; renderHome(); }
     function hide() { $('home').hidden = true; }
-    function setJob(j: any) { job = j; if (!$('home').hidden)
+    function setJob(j: HomeJob | null) { job = j; if (!$('home').hidden)
         renderJob(); }
     const safeThumb = (src: unknown, allowRelative = false) => {
         if (typeof src !== 'string' || !src)
@@ -453,28 +548,39 @@ interface Window {
         $('home').classList.toggle('is-empty', !list.length);
         $('homeLibCount').textContent = `已选 ${selectedCount()} 个文化库`;
         if ($('homeSpeciesCount') && G.SpeciesLib)
-            $('homeSpeciesCount').textContent = `已选 ${G.SpeciesLib.selectedCount()} 个种族`;
+            $('homeSpeciesCount').textContent = `已选 ${G.SpeciesLib.selectedCount()} 种`;
+        $('homeResourceCount').textContent = `已选 ${G.ResourceLib.selectedCount()} 种`;
         if ($('homeRelCount') && G.RelLib) {
             $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`;
-            G.RelLib.load().then(() => { $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`; });
+            G.RelLib.load().then(() => { $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`; }).catch(console.warn);
         }
-        $('homeSaved').innerHTML = list.length ? list.map((w: { builtin?: boolean; thumb?: string; updated?: number; engineVersion?: string; name?: string; state: { seed: number; codeMount?:{packages:{id:string;version:string}[]}; modSnapshot?: {id:string;version:string}[] }; ms?: number; summary?: string; key?: string }, i: number) => {
+        $('homeSaved').innerHTML = list.length ? list.map((w: { builtin?: boolean; thumb?: string; updated?: number; engineVersion?: string; rulesVersion?: string; name?: string; state: { seed: number; codeMount?:{packages:{id:string;version:string}[]}; modSnapshot?: {id:string;version:string}[] }; ms?: number; summary?: string; key?: string }) => {
             const isCurrent = !!(w.builtin || hooks.currentRecord(w));
             const wThumb = safeThumb(w.thumb, !!w.builtin);
+            const cid = esc(worldCardKey(w));
             return `<div class="wcard"${isCurrent ? '' : ' data-old-ver="1"'}><div class="wthumb">${wThumb ? `<img src="${wThumb}" alt="">` : '<div class="wthumb-ph"></div>'}</div><div class="wcap">地形与水系</div>
-      <div class="wbody"><span class="badge">${w.builtin ? (w.updated ? '个人地球 · 已保存' : '地球 · 待推演') : hooks.currentRecord(w) ? (w.engineVersion !== G.Config.VERSION ? '已保存 · 1.4.5 规则' : '已保存') : '旧规则 · 请用原版本打开'}</span><h4><span data-wname="${i}" title="双击改名">${esc(w.name)}</span> <code>${w.state.seed}</code></h4>
+      <div class="wbody"><span class="badge">${w.builtin ? (w.updated ? '个人地球 · 已保存' : '地球 · 待推演') : hooks.currentRecord(w) ? (w.engineVersion !== G.Config.VERSION ? '已保存 · 1.4.5 规则' : '已保存') : '旧规则 · 请用原版本打开'}</span><h4><span data-wname="${cid}" title="双击改名">${esc(w.name)}</span> <code>${w.state.seed}</code></h4>
       <p class="wmeta">${Array.isArray(w.state.codeMount?.packages) ? '代码组合 · ' + esc(w.state.codeMount.packages.map(m=>m?.id+'@'+m?.version).join(' / '))+'<br>' : ''}${Array.isArray(w.state.modSnapshot) && w.state.modSnapshot.length ? '模组 · ' + esc(w.state.modSnapshot.map((m) => m?.id + '@' + m?.version).join(' / ')) + '<br>' : ''}${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${!w.updated ? '' : new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
-      <p class="wfile" data-fileinfo="${esc(w.key)}" hidden>世界文件：<b></b></p>
-      <button class="wlink" data-open="${i}">打开世界地图 ↗</button></div>
-      <div class="wfoot">${w.state.codeMount ? `<button data-profile="${i}">备份模组组合</button>` : ''}<button data-settings="${i}">查看生成设置</button><button data-export="${i}">${w.builtin ? "导出地球存档" : "保存到文件"}</button>${w.builtin ? '' : `<button class="danger" data-delete="${i}">删除世界</button>`}</div></div>`;
+      <p class="wfile" data-fileinfo="${esc(w.key)}" data-filever="${w.builtin ? '' : cid}" hidden>世界文件：<b></b></p>
+      <button class="wlink" data-open="${cid}">打开世界地图 ↗</button></div>
+      <div class="wfoot">${w.state.codeMount ? `<button data-profile="${cid}">备份模组组合</button>` : ''}<button data-settings="${cid}">查看生成设置</button><button data-export="${cid}">${w.builtin ? "导出地球存档" : "保存到文件"}</button>${w.builtin ? '' : `<button class="danger" data-delete="${cid}">删除世界</button>`}</div></div>`;
         }).join('')
             : `<div class="home-empty-card"><span class="hec-ico">${G.UIIcons ? G.UIIcons.logo : ''}</span><h3>还没有保存的世界</h3><p>推演完成后会自动保存在这里；<br>也可以导入之前导出的世界文件。</p><button class="btn primary hec-go" data-home-create="1">＋ 创建你的第一个世界</button><button class="link hec-imp" data-home-import="1"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>导入世界文件 · ${list.length} 个世界</button></div>`;
         if (hooks.fileInfo)
-            $('homeSaved').querySelectorAll('[data-fileinfo]').forEach(async (el: HTMLElement) => { const n = await hooks.fileInfo(el.dataset['fileinfo']); el.hidden = !n; if (n)
-                el.querySelector('b')!.textContent = n; });
+            $('homeSaved').querySelectorAll('[data-fileinfo]').forEach(async (el: HTMLElement, i: number) => {
+                try {
+                    const n = await hooks.fileInfo(list[i]);
+                    el.hidden = !n;
+                    if (n)
+                        el.querySelector('b')!.textContent = n;
+                }
+                catch (err: unknown) {
+                    console.warn(err);
+                }
+            });
         renderSavedFoot();
     }
-    function settingsHtml(st: { a: Record<string, string>; custom?: Record<string, { on?: boolean; v?: Record<string, unknown> }>; libs?: { ids: string[] | null; custom?: unknown[] }; rlibs?: { ids: string[] | null; custom?: unknown[] }; slibs?: { libraries?: unknown[] }; magic?: unknown; seed: number }) {
+    function settingsHtml(st: { a: Record<string, string>; custom?: Record<string, { on?: boolean; v?: Record<string, unknown> }>; libs?: { ids: string[] | null; custom?: unknown[] }; rlibs?: { ids: string[] | null; custom?: unknown[] }; slibs?: { libraries: PlanetSpecies[] }; resourceLib?: { libraries: ResourceItem[] }; magic?: unknown; seed: number }) {
         const Q: Array<{ id: string; t: string; o: string[][]; legacy?: string[][] }> = G.Config.Q, cu = st.custom || {};
         const rows = Q.map((q, i: number) => {
             const o = G.Config.optOf(q, st.a[q.id]) || q.o[0];
@@ -482,15 +588,16 @@ interface Window {
             return `<tr><td>${i + 1}</td><td>${q.t}</td><td><b>${'ABCDE'[Math.max(0, q.o.indexOf(o), (q.legacy || []).indexOf(o))]}</b> ${o[1]}${o[2] ? ' · ' + o[2] : ''}${c}</td></tr>`;
         }).join('');
         const libs = st.libs ? (st.libs.ids === null ? '全部内置文化库' : `${(st.libs.ids || []).length + (st.libs.custom || []).length} 个库`) : '全部内置文化库';
+        const { speciesLibraries, resourceLibraries } = G.Config.worldLibraries(st);
         const magic = st.magic ? G.MagicSettings.summary(st).map((r: { n: string; t: string; b: string; s: string }) => `<tr><td>${r.n}</td><td>${esc(r.t)}</td><td>${esc(r.b)} · ${esc(r.s)}</td></tr>`).join('') : '';
-        return `<table class="settings">${rows}${magic}<tr><td>⚙</td><td>种子 / 网格</td><td>${st.seed} · ${((g: { W: number; H: number }) => g.W + '×' + g.H)(G.Config.gridOf(st))}（由星球大小决定）</td></tr><tr><td>📚</td><td>文化库</td><td>${libs}</td></tr><tr><td>✦</td><td>宗教库</td><td>${st.rlibs ? (st.rlibs.ids === null ? '全部内置宗教库' : `${(st.rlibs.ids || []).length + (st.rlibs.custom || []).length} 个库`) : '全部内置宗教库'}</td></tr><tr><td>◉</td><td>种族库</td><td>${st.slibs ? (st.slibs.libraries || []).length + ' 个种族' : '默认种族'}</td></tr></table>`;
+        return `<table class="settings">${rows}${magic}<tr><td>⚙</td><td>种子 / 网格</td><td>${st.seed} · ${((g: { W: number; H: number }) => g.W + '×' + g.H)(G.Config.gridOf(st))}（由星球大小决定）</td></tr><tr><td>📚</td><td>文化库</td><td>${libs}</td></tr><tr><td>✦</td><td>宗教库</td><td>${st.rlibs ? (st.rlibs.ids === null ? '全部内置宗教库' : `${(st.rlibs.ids || []).length + (st.rlibs.custom || []).length} 个库`) : '全部内置宗教库'}</td></tr><tr><td>◉</td><td>物种库</td><td>${speciesLibraries ? speciesLibraries.length + ' 种' : '默认物种'}</td></tr><tr><td>◇</td><td>资源库</td><td>${resourceLibraries?.length ?? 0} 种</td></tr></table>`;
     }
     function modal(title: string, body: string, foot = '') { $('libModalBody').innerHTML = `<header class="lm-head"><h3>${title}</h3><button class="x" data-lm-close><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header><div class="lm-body">${body}</div>${foot ? `<footer class="lm-foot">${foot}</footer>` : ''}`; $('libModal').hidden = false; }
     function closeModal() { $('libModal').hidden = true; }
     // ---------- 文化库页面 ----------
     let libCat = 'all';
-    // 三个库页面互为切换：同一时间只开一页，返回一次就回到打开它的地方（首页或向导）
-    const LIB_PAGES = { libPage: 'homeLib', relPage: 'homeRel', speciesPage: 'homeSpecies' };
+    // 库页面互为切换：同一时间只开一页，返回一次就回到打开它的地方（首页或向导）
+    const LIB_PAGES = { libPage: 'homeLib', relPage: 'homeRel' };
     function libNav(active: string | null) { for (const [pg, btn] of Object.entries(LIB_PAGES)) {
         if (pg !== active && $(pg))
             $(pg).hidden = true;
@@ -505,9 +612,14 @@ interface Window {
         await loadBuiltin();
         renderLibrary();
     }
-    function allLibs(): any[] { const ovr = getOvr(); return builtin.map((l: any) => ovr[l.id] ? { ...ovr[l.id], builtin: true, edited: true } : { ...l, builtin: true }).concat(getCustom().map((l: any) => ({ ...l, builtin: false }))); }
+    function allLibs(): any[] {
+        const ovr = getOvr();
+        const base = Array.isArray(builtin) ? builtin : (Array.isArray(G.CULTURE_LIBRARIES) ? G.CULTURE_LIBRARIES : []);
+        return base.map((l: any) => ovr[l.id] ? { ...ovr[l.id], builtin: true, edited: true } : { ...l, builtin: true }).concat(getCustom().map((l: any) => ({ ...l, builtin: false })));
+    }
     function renderLibrary() {
-        const libs = allLibs(), sel = getSel() || libs.map((l: any) => l.id);
+        ensureCultureSelection();
+        const libs = allLibs(), validIds = new Set(libs.map((l: { id: string }) => l.id)), sel = [...new Set((getSel() || libs.map((l: {id:string}) => l.id)).filter((id: string) => validIds.has(id)))];
         $('libTabs').innerHTML = [['all', '全部']].concat(CATS.map(c => [c[0], c[1]])).map(([k, n]) => `<button class="${libCat === k ? 'on' : ''}" data-cat="${k}">${n} <small>${k === 'all' ? libs.length : libs.filter(l => l.cat === k).length}</small></button>`).join('');
         $('libSummary').textContent = `已选 ${sel.length} / ${libs.length} 个文化库 · 生成时按文明的生计大类（农耕、游牧、海洋、山地、部族、新大陆）匹配所选库，至少选择一个库。`;
         const shown = libs.filter((l: any) => libCat === 'all' || l.cat === libCat);
@@ -524,7 +636,10 @@ interface Window {
     function viewLib(l: { label: string }) { modal(esc(l.label), viewHtml(l)); }
     function viewHtml(l: any) {
         const n = l.n || {}, t = l.t || {};
+        const politics=l.x?.gov?.politics;
         return (`<p class="lm-note">${CAT_LABEL[l.cat] || ''} · ${l.builtin ? MODE_LABEL[l.mode] || '' : '自定义'}库。名称用尽后按本库的组合词根生成新名称；没填组合词根时，拆分本库已有的名称重新组合，不借用其他文化的字词。</p>`
+            + (politics ? `<h5>国家制度与意识形态</h5><p class="names">初始思潮 · ${G.Institutions.cost(politics.ethics)?esc(G.Institutions.leanings(politics.ethics)):'自然形成'}
+                ${politics.proposals.map((p:ConstitutionSetting)=>`<br>${esc(p.name)} · ${p.priority?'偏好 '+p.priority:'已停用'} · ${esc(p.clauses[3])}`).join('')}</p>` : '')
             + G.TraitEditor.view('culture', l.traits)
             + KEYS.map(([k, lab]) => `<h5>${lab} <small>${(n[k] || []).length}</small></h5><p class="names">${esc((n[k] || []).join('、')) || '—'}</p>`).join('')
             + `<h5>国家后缀</h5><p class="names">${TITLE_KEYS.map(([k, lab]) => `${lab}：${esc(((t[k] && t[k].length ? t[k] : LOOSE_KEYS.has(k) && window.CultureExt ? window.CultureExt.looseTitles(l, k) : t[k]) || []).join('、'))}`).join('<br>')}</p>`
@@ -535,19 +650,177 @@ interface Window {
             } return `${lab}：${esc(Array.isArray(v) ? v.join('、') : v || '—')}`; }).join('<br>')}</p>`).join(''); })()
             + (l.c ? `<h5>组合词根</h5><p class="names">前缀：${esc((l.c.prefixes || []).join(' '))}<br>词根：${esc((l.c.roots || []).join(' '))}<br>后缀：${esc((l.c.suffixes || []).join(' '))}</p>` : ''));
     }
+    type ConstitutionTerms = { royal?: string; major?: string; mid?: string; minor?: string; march?: string; holderRole?: string; holderFmt?: string; directRole?: string };
+    type ConstitutionSetting = {base:string;name:string;size:number;suffix:string;priority:number;clauses:string[];eras:number[];terms?:ConstitutionTerms};
+    function institutionEditor(politics?:{ethics:Record<string,number>;proposals:ConstitutionSetting[]}) {
+        const system=G.Institutions, editor=$('le-politics') as HTMLElement;
+        const profiles:Record<string,{name:string;clauses:string[];requires:string}>=system.profiles;
+        const candidates=Object.keys(profiles).filter(k=>k!=='rebel');
+        const compass: [string,string,string][]=system.compass;
+        let ethics:Record<string,number>={...politics?.ethics};
+        const signs=[
+            'M3 6l5 5 4-8 4 8 5-5-2 11H5Z M6 20h12 M12 11v3',
+            'M4 21V4h3v4h3V4h4v4h3V4h3v17H4 M9 21v-6a3 3 0 0 1 6 0v6 M4 11h16',
+            'M4 3l4 1 12 15-1 1L4 7Z M20 3l-4 1-4 5m-2 3-6 7 1 1 7-6m2-2 6-5Z M3 15l6 6m6 0 6-6',
+            'M12 3l9 5v9l-9 5-9-5V8Z M3 8l9 5 9-5m-9 5v9M8 5l9 5',
+            'M12 3v17M6 21h12M3 6h18M6 6l-4 9h8L6 6m12 0-4 9h8l-4-9M2 15q4 5 8 0m4 0q4 5 8 0',
+            'M2 12l5-6 5 2 5-2 5 6-7 7-3-1-3 1Z M12 8l-4 4q1 3 5-1l5 5 M12 18l-2-2m5 3-3-4',
+            'M4 21L18 7M8 17C2 15 2 12 3 8c4 2 6 4 5 9Zm4-4C8 10 8 7 10 4c3 2 4 5 2 9Zm2-2C15 5 18 3 22 3c-1 5-3 7-8 8Zm-5 6c4-3 8-3 12-2-3 5-7 6-12 2Z',
+            'M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5ZM5 5l1 1m13-1-1 1M5 19l1-1m13 1-1-1'
+        ];
+        const wheel=compass.map(([id,label,hint],i)=>{
+            const a=i*Math.PI/4, x=160+104*Math.sin(a), y=160-104*Math.cos(a);
+            return `<g role="button" tabindex="0" class="pol-sector" data-ethic="${id}">
+                <title>${label} · ${hint}</title>
+                <path class="pol-sector-bg" transform="rotate(${i*45} 160 160)" d="M104 20 A151 151 0 0 1 216 20 L182 103 A61 61 0 0 0 138 103 Z"/>
+                <g transform="translate(${x} ${y})">
+                    <path class="pol-symbol" d="${signs[i]}" transform="translate(-12 -21)"/>
+                    <text y="19">${label}</text>
+                    <path class="pol-mark" d="M-4 27l4-4 4 4-4 4Z"/>
+                </g>
+            </g>`;
+        }).join('');
+        editor.innerHTML=`<summary>国家制度与意识形态</summary>
+          <div class="pol-heading"><strong id="pol-selection" aria-live="polite"></strong><button type="button" class="btn ghost" id="pol-reset">清空</button></div>
+          <svg class="pol-wheel" viewBox="0 0 320 320" role="group" aria-label="选择初始思潮">
+            <circle class="pol-outline" cx="160" cy="160" r="156"/>
+            ${wheel}
+            <circle class="pol-outline" cx="160" cy="160" r="54"/>
+            <text x="160" y="156" class="pol-count"></text><text x="160" y="179">剩余点数</text>
+          </svg>
+          <p class="lm-note" id="pol-help"></p>
+          <p class="lm-note">单击选普通（1 点），再点升为狂热（2 点）。点数用完或已选狂热时，再点取消。对面的思潮互斥。留空时各国自然形成，推演中可改变。</p>
+          <div class="pol-heading"><strong>自定义制度</strong><button type="button" class="btn ghost" id="pol-add">＋ 添加制度</button></div>
+          <p class="lm-note">从原型起草。勾选的时代内，具备相应条件才会采用。留空时由世界自行推演。</p>
+          <div id="pol-list"></div>`;
+        const list=$('pol-list') as HTMLElement;
+        const sectors=[...editor.querySelectorAll<SVGGElement>('[data-ethic]')];
+        const help=$('pol-help');
+        const show=(i:number)=>{help.textContent=i<0?'选择一个思潮，查看它对政治和外交的影响。':compass[i][1]+' · '+compass[i][2];};
+        const refresh=()=>{
+            const used=system.cost(ethics);
+            $('pol-selection').textContent=used?system.leanings(ethics):'初始思潮 · 自然形成';
+            editor.querySelector('.pol-count')!.textContent=String(system.points-used)+' / '+system.points;
+            for(const [i,g] of sectors.entries()){
+                const [key,label]=compass[i], lv=ethics[key]??0;
+                g.setAttribute('aria-pressed',String(lv>0));
+                g.setAttribute('aria-label',label+(lv===2?' · 狂热':lv?' · 普通':''));
+                g.setAttribute('data-level',String(lv));
+                g.classList.toggle('pol-opposite',!!ethics[compass[(i+4)%8][0]]);
+                g.querySelector('text')!.textContent=(lv===2?'狂热':'')+label;
+            }
+        };
+        for(const [i,g] of sectors.entries()){
+            const choose=()=>{
+                const next=system.cycle(ethics,i);
+                if(!next){help.textContent='点数已用完，请先取消一项，或点击相反思潮替换。';return;}
+                ethics=next;
+                refresh();show(i);
+            };
+            g.onclick=choose;g.onpointerenter=()=>show(i);g.onfocus=()=>show(i);
+            g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose();}};
+        }
+        $('pol-reset').onclick=()=>{ethics={};refresh();show(-1);};
+        refresh();show(-1);
+        const defaultRule=(base:string)=>{
+            const model=profiles[base], [,suffix,size]=system.districts[model.clauses[3]];
+            const names=new Set([...list.querySelectorAll<HTMLInputElement>('[data-name]')].map(el=>el.value.trim()));
+            const stem='自定·'+model.name;
+            let name=stem;
+            for(let k=2;names.has(name);k++)name=stem+k;
+            return {base,name,clauses:model.clauses,size,suffix,priority:60,eras:system.eras.map((_:string,i:number)=>i)};
+        };
+        const append=(p:ConstitutionSetting)=>{
+            const row=document.createElement('details');
+            row.className='pol-proposal';
+            row.open=true;
+            row.innerHTML=`<summary></summary>
+                <div class="pol-grid">
+                <label>制度原型<select data-base>${candidates.map(k=>`<option value="${k}" ${p.base===k?'selected':''}>${profiles[k].name}</option>`).join('')}</select></label>
+                <label>制度名称<input data-name maxlength="24" value="${esc(p.name)}" required></label>
+                </div>
+                <p class="lm-note" data-requires></p>
+                <div class="pol-grid" data-clauses></div>
+                <div class="pol-grid pol-extra">
+                <label>辖区规模 %<input type="number" min="40" max="200" required data-size value="${p.size}"></label>
+                <label>普通辖区后缀<input data-suffix maxlength="8" value="${esc(p.suffix)}" placeholder="随制度"></label>
+                <label>偏好权重<input type="number" data-priority required min="0" max="100" value="${p.priority}"></label></div>
+                <p class="lm-note">规模越大，同等疆域下辖区越少。权重 0 停用，25 与原型持平，越高越受青睐。</p>
+                <details class="pol-terms"><summary>细化国内区划称谓（可选 · 留空随文化族系）</summary>
+                <div class="pol-grid pol-extra">
+                <label>王畿/首府<input data-term="royal" maxlength="10" value="${esc(p.terms?.royal || '')}" placeholder="例：御料/王畿"></label>
+                <label>大封区/大省<input data-term="major" maxlength="10" value="${esc(p.terms?.major || '')}" placeholder="例：封国/公国"></label>
+                <label>小领/次级<input data-term="minor" maxlength="10" value="${esc(p.terms?.minor || '')}" placeholder="例：采邑/男爵领"></label>
+                <label>边疆/军镇<input data-term="march" maxlength="10" value="${esc(p.terms?.march || '')}" placeholder="例：都护府/边区"></label>
+                <label>封君/长官称谓<input data-term="holderRole" maxlength="10" value="${esc(p.terms?.holderRole || '')}" placeholder="例：大名/封君"></label>
+                <label>氏族显示格式<input data-term="holderFmt" maxlength="12" value="${esc(p.terms?.holderFmt || '')}" placeholder="{name}氏"></label>
+                </div></details>
+                <div class="pol-eras">${system.eras.map((name:string,i:number)=>`<label class="inl"><input type="checkbox" data-era value="${i}" ${p.eras.includes(i)?'checked':''}>${name}</label>`).join('')}</div>
+                <div class="pol-heading"><small>切换原型会重置条款与辖区。</small><button type="button" class="btn ghost" data-remove>移除</button></div>`;
+            const field=(name:string)=>row.querySelector<HTMLInputElement>('[data-'+name+']')!;
+            function fill(rule:ConstitutionSetting){
+                const model=profiles[rule.base];
+                row.querySelector('summary')!.textContent=rule.name;
+                field('requires').textContent='适用条件 · '+model.requires;
+                field('clauses').innerHTML=system.titles.map((title:string,i:number)=>
+                    `<label>${title}<select data-clause>${system.optionsFor(rule.base,i).map((v:string)=>
+                        `<option ${rule.clauses[i]===v?'selected':''}>${v}</option>`).join('')}</select></label>`).join('');
+                field('size').value=String(rule.size);
+                field('suffix').value=rule.suffix;
+            }
+            fill(p);
+            field('name').oninput=()=>row.querySelector('summary')!.textContent=field('name').value||'未命名制度';
+            field('base').onchange=()=>{
+                const base=field('base').value;
+                const rule=defaultRule(base);
+                if(field('name').value===p.name && p.name.startsWith('自定·'+profiles[p.base].name))field('name').value=rule.name;
+                p={...rule,name:field('name').value};
+                fill(p);
+            };
+            field('remove').onclick=()=>row.remove();
+            list.append(row);
+            return row;
+        };
+        for(const proposal of politics?.proposals??[])append(proposal).open=false;
+        $('pol-add').onclick=()=>{
+            if(list.children.length>=16)return alert('每个文化最多设置 16 种制度。');
+            const row=append(defaultRule('king'));
+            row.scrollIntoView({block:'nearest'});
+        };
+        return ()=>{
+            const proposals=[...list.querySelectorAll<HTMLDetailsElement>(':scope > details.pol-proposal')].map(row=>{
+                const value=(k:string)=>row.querySelector<HTMLInputElement>('[data-'+k+']')!.value.trim();
+                const eras=[...row.querySelectorAll<HTMLInputElement>('[data-era]:checked')].map(e=>+e.value);
+                if(!eras.length)throw Error('请至少选择一个适用时代。');
+                const invalid=row.querySelector<HTMLInputElement>('input:invalid');
+                if(invalid){row.open=true;invalid.reportValidity();throw Error('请检查制度名称和数值范围。');}
+                const termObj: ConstitutionTerms = {};
+                let hasTerm = false;
+                for (const el of row.querySelectorAll<HTMLInputElement>('[data-term]')) {
+                    const tv = el.value.trim(), tk = el.dataset['term'] as keyof ConstitutionTerms;
+                    if (tv) { termObj[tk] = tv; hasTerm = true; }
+                }
+                return {base:value('base'),name:value('name'),clauses:[...row.querySelectorAll<HTMLSelectElement>('[data-clause]')].map(el=>el.value),
+                    size:+value('size'),suffix:value('suffix'),priority:+value('priority'),eras,...(hasTerm ? { terms: termObj } : {})};
+            });
+            return proposals.length||system.cost(ethics)?{ethics,proposals}:null;
+        };
+    }
     function editLib(l: any, isNew: boolean) {
         const n = l.n || {}, t = l.t || {}, c = l.c || { roots: [], prefixes: [], suffixes: [] };
         modal(isNew ? '新建自定义文化库' : (l.builtin ? '编辑内置库：' : '编辑：') + esc(l.label), `<div class="lform">
       <label>名称<input id="le-label" value="${esc(l.label || '我的文化库')}"></label>
       <label>生计大类<select id="le-cat">${CATS.map(cc => `<option value="${cc[0]}" ${l.cat === cc[0] ? 'selected' : ''}>${cc[1]}</option>`).join('')}</select></label>
+      <details id="le-politics" class="lx"></details>
       ${G.TraitEditor.editor('culture', l.traits)}
       ${KEYS.map(([k, lab]) => `<label>${lab}（用顿号、逗号或换行分隔）<textarea data-k="${k}" rows="2">${esc((n[k] || []).join('、'))}</textarea></label>`).join('')}
       ${TITLE_KEYS.map(([k, lab]) => `<label>${lab}${/各部$/.test(lab) ? '称谓' : '后缀'}<input data-t="${k}" value="${esc((t[k] || []).join('、'))}"${TITLE_PH[k] ? ` placeholder="${esc(TITLE_PH[k])}"` : ''}></label>`).join('')}
       ${(() => { const x = xOf(l); if (!x)
-            return ''; return `<details class="lx"><summary>更多设定：人名与世系、君主称谓、政府组织、起义名号、地名后缀、附加称号、城市规划</summary><div class="lx-body">` + XFIELDS().map(([g, fs]: any) => `<h5>${g}</h5>` + fs.map(([path, lab, ty, opts]: any) => { const v = getP(x, path); return ty === 'sel' ? `<label>${lab}<select data-x="${path}">${opts.map((o: any) => `<option value="${o[0]}" ${o[0] === v ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>` : ty === 'list' ? `<label>${lab}<textarea data-x="${path}" data-xl="1" rows="2">${esc((v || []).join('、'))}</textarea></label>` : `<label>${lab}<input data-x="${path}" value="${esc(v || '')}"></label>`; }).join('')).join('') + '</div></details>'; })()}
+            return ''; return `<details class="lx"><summary>更多设定：人名与世系、君主称谓、政府组织、起义名号、地名后缀、附加称号、城市规划</summary><div class="lx-body">` + XFIELDS().map(([g, fs]: any) => `<h5>${g}</h5>` + fs.map(([path, lab, ty, opts]: any) => { const v = getP(x, path); return ty === 'sel' ? `<label>${lab}<select data-x="${path}">${opts.map((o: any) => `<option value="${o[0]}" ${o[0] === v ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>` : ty === 'list' ? `<label>${lab}<textarea data-x="${path}" data-xl="1" rows="2">${esc((Array.isArray(v) ? v : []).join('、'))}</textarea></label>` : `<label>${lab}<input data-x="${path}" value="${esc(v || '')}"></label>`; }).join('')).join('') + '</div></details>'; })()}
       <p class="lm-note" style="grid-column:1/-1;margin:6px 0 0">组合词根用于库里的名称用完之后拼新名；三项都可留空——留空时只把本库已有的名称拆开重组，不会借用其他文化的字词。</p>
       <label>组合前缀<input data-c="prefixes" value="${esc(c.prefixes.join('、'))}" placeholder="留空：不加前缀"></label><label>组合词根<input data-c="roots" value="${esc(c.roots.join('、'))}" placeholder="留空：拆本库名称的前半"></label><label>组合后缀<input data-c="suffixes" value="${esc(c.suffixes.join('、'))}" placeholder="留空：拆本库名称的后半"></label></div>`, `<button class="btn ghost" data-lm-close>取消</button><button class="btn primary" id="le-save">保存</button>`);
         G.TraitEditor.fitForm($('libModalBody'));
+        const readPolitics=institutionEditor(l.x?.gov?.politics);
         $('le-save').onclick = () => {
             const split = (v: string) => v.split(/[、,，\n\s]+/).map((x: string) => x.trim()).filter(Boolean);
             const lib: any = { id: l.id && !isNew ? l.id : 'custom-' + Date.now().toString(36), label: $('le-label').value.trim() || '我的文化库', cat: $('le-cat').value, mode: l.builtin && !isNew ? l.mode : 'custom', style: l.style, religion: l.religion, n: {}, t: {}, c: {} };
@@ -565,39 +838,56 @@ interface Window {
                         const v = path === 'city.wallFrom' && /^\d+$/.test(value) ? Number(value) : value;
                         setP(lib.x, path, el.dataset.xl ? split(value) : v);
                     });
+                } else if (l.x && typeof l.x === 'object') {
+                    lib.x = JSON.parse(JSON.stringify(l.x));
+                }
+                const politics=readPolitics();
+                if(politics){
+                    lib.x ||= {};
+                    setP(lib.x,'gov.politics',politics);
+                } else if (lib.x?.gov && 'politics' in lib.x.gov) {
+                    delete lib.x.gov.politics;
                 }
                 G.HumanRules.validateLibrary(lib, 'culture');
             }
-            catch (err: any) {
-                alert('文化库设置无效：' + err.message);
+            catch (err: unknown) {
+                alert('文化库设置无效：' + (err instanceof Error ? err.message : String(err)));
                 return;
             }
             if (l.builtin && !isNew) {
                 const o = getOvr();
                 o[lib.id] = lib;
-                setOvr(o);
+                if (!setOvr(o)) return;
                 closeModal();
                 renderLibrary();
                 return;
             }
-            const custom = getCustom().filter((x: any) => x.id !== lib.id);
+            const prevCustom = getCustom();
+            const custom = prevCustom.filter((x: {id: string}) => x.id !== lib.id);
             custom.push(lib);
-            setCustom(custom);
-            const sel = getSel() || allLibs().map((x: any) => x.id);
+            if (!setCustom(custom)) return;
+            const sel = getSel() || allLibs().map((x: {id:string}) => x.id);
             if (!sel.includes(lib.id))
                 sel.push(lib.id);
-            setSel(sel);
+            if (!setSel(sel)) {
+                setCustom(prevCustom);
+                return;
+            }
             closeModal();
             renderLibrary();
         };
     }
     // ---------- 事件 ----------
     function bind() {
+        window.addEventListener('planet-worlds-changed', () => {
+            if (!$('home').hidden) renderHome();
+        });
         $('homeCreate').onclick = () => hooks.createWorld();
         $('homeDrafts').onclick = () => G.Studio.startDialog(true);
         $('homeLib').onclick = () => showLibrary();
         if ($('homeSpecies'))
             $('homeSpecies').onclick = () => G.SpeciesLib && G.SpeciesLib.show();
+        $('homeResources').onclick = () => G.ResourceLib.show();
         if ($('homeRel'))
             $('homeRel').onclick = () => G.RelLib && G.RelLib.show();
         if ($('homeNotes'))
@@ -607,35 +897,45 @@ interface Window {
                 modal('更新说明', note(NOTES[0]) + (NOTES.length > 1 ? `<details class="notes-old"><summary>${NOTES[1][0]} 及更早版本（${NOTES.slice(1).reduce((n, x) => n + x[2].length, 0)} 条）</summary>${NOTES.slice(1).map(note).join('')}</details>` : ''), `<button class="btn primary" data-lm-close>知道了</button>`);
             };
         $('homeImport').onclick = () => hooks.pickImport ? hooks.pickImport() : $('importFile').click();
-        $('homeSaved').addEventListener('click', async (e: any) => {
-            const b = e.target.closest('button');
+        $('homeSaved').addEventListener('click', async (e: MouseEvent) => {
+            const b = e.target instanceof Element && e.target.closest('button');
             if (!b)
                 return;
-            if (b.dataset.homeCreate) {
+            if (b.dataset['homeCreate']) {
                 hooks.createWorld();
                 return;
             }
-            if (b.dataset.homeImport) {
+            if (b.dataset['homeImport']) {
                 hooks.pickImport();
                 return;
             }
-            const list = hooks.loadSaved();
-            const i = +(b.dataset.open ?? b.dataset.settings ?? b.dataset.export ?? b.dataset.profile ?? b.dataset.delete), w = list[i];
+            const list: HomeSavedWorld[] = hooks.loadSaved();
+            const cardKey = b.dataset['open'] ?? b.dataset['settings'] ?? b.dataset['export'] ?? b.dataset['profile'] ?? b.dataset['delete'];
+            const w = findSavedByCardKey(list, cardKey);
             if (!w)
                 return;
-            if (b.dataset.profile !== undefined) {
+            if (b.dataset['profile'] !== undefined) {
                 try { await G.NativeMods.exportWorldProfile(w.state); } catch (error) { alert(String(error)); }
                 return;
             }
-            if (b.dataset.open !== undefined && hooks.openWorld(w))
+            if (b.dataset['open'] !== undefined && hooks.openWorld(w))
                 hide();
-            if (b.dataset.settings !== undefined && hooks.checkWorld(w)) {
+            if (b.dataset['settings'] !== undefined && hooks.checkWorld(w)) {
                 if (w.builtin) {
                     const state = JSON.parse(JSON.stringify(w.state));
                     const notice = G.NativeMods?.binding?.() ? '将用当前组合和已选预设推演地球副本，保留个人地球。相同副本已存在时可打开或换种子。' : '修改以下设置可重新推演个人地球。';
                     modal('地球生成设置', '<p>板块、地形地貌、河流和湖泊沿用实测底图。' + notice + '</p><div id="earthQuestions" class="wiz"></div>',
                         '<button class="btn ghost" data-lm-close>关闭</button><button class="btn ghost" id="earthReseed">换种子推演</button><button class="btn primary" id="earthApplySettings">应用设置并推演</button>');
                     G.Wizard.editEarth($('earthQuestions'), state);
+                    const questions = $('earthQuestions');
+                    void G.WorldStore.previousEarth().then((prior: WorldStoreRecord | null) => {
+                        if (!prior || !questions.isConnected) return;
+                        const backup = document.createElement('button');
+                        backup.className = 'btn ghost';
+                        backup.textContent = '导出重演前的地球存档';
+                        backup.onclick = () => hooks.exportWorld(prior, 'saveAs');
+                        questions.before(backup);
+                    }).catch((error: unknown) => console.warn('无法读取地球原档', error));
                     const apply = (changeSeed: boolean) => {
                         if (changeSeed) state.seed = G.BuiltinEarth.newSeed();
                         closeModal(); hide(); hooks.rebuildEarth(w, state);
@@ -643,23 +943,46 @@ interface Window {
                     $('earthReseed').onclick = () => apply(true);
                     $('earthApplySettings').onclick = () => apply(false);
                 } else {
-                modal('生成设置 · ' + esc(w.name), settingsHtml(w.state), `<button class="btn ghost" data-lm-close>关闭</button><button class="btn primary" data-recreate="${i}">${w.builtin ? '保留地球底图，换种子推演' : '用此设置换种子再推演'}</button>`);
+                modal('生成设置 · ' + esc(w.name), settingsHtml(w.state), `<button class="btn ghost" data-lm-close>关闭</button><button class="btn primary" data-recreate-key="${esc(worldCardKey(w))}">${w.builtin ? '保留地球底图，换种子推演' : '用此设置换种子再推演'}</button>`);
                 }
             }
-            if (b.dataset.export !== undefined)
+            if (b.dataset['export'] !== undefined)
                 hooks.exportWorld(w);
-            if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？该世界关联的原图、草稿、照片和城市布局也会一并清理，共享资源会保留。`)) {
-                await hooks.deleteWorld(w);
-                renderHome();
+            if (!w.builtin && b.dataset['delete'] !== undefined) {
+                if (b.disabled) return;
+                if (!confirm(`删除「${w.name}」？该世界关联的原图、草稿、照片和城市布局也会一并清理，共享资源会保留。`)) return;
+                b.disabled = true;
+                try {
+                    await hooks.deleteWorld(w);
+                    renderHome();
+                }
+                catch (err: unknown) {
+                    b.disabled = false;
+                    alert('删除世界失败：' + (err instanceof Error ? err.message : String(err)));
+                }
             }
         });
-        $('homeSaved').addEventListener('dblclick', async (e: any) => { const el = e.target.closest('[data-wname]'); if (!el)
-            return; const list = hooks.loadSaved(), w = list[+el.dataset.wname]; const n = prompt('世界名称', w.name); if (n?.trim()) {
-            await hooks.renameWorld(w, n.trim());
-            renderHome();
-        } });
-        $('homeJobs').addEventListener('click', (e: any) => { if (e.target.closest('[data-home=current]'))
-            hide(); });
+        $('homeSaved').addEventListener('dblclick', async (e: Event) => {
+            const el = (e.target as Element | null)?.closest<HTMLElement>('[data-wname]');
+            if (!el)
+                return;
+            const list: HomeSavedWorld[] = hooks.loadSaved(), w = findSavedByCardKey(list, el.dataset['wname']);
+            if (!w)
+                return;
+            const n = prompt('世界名称', w.name);
+            if (n?.trim()) {
+                try {
+                    await hooks.renameWorld(w, n.trim());
+                    renderHome();
+                }
+                catch (err: unknown) {
+                    alert('改名失败：' + (err instanceof Error ? err.message : String(err)));
+                }
+            }
+        });
+        $('homeJobs').addEventListener('click', (e: MouseEvent) => {
+            if (e.target instanceof Element && e.target.closest('[data-home=current]')) hide();
+        });
         $('libBack').onclick = () => { libNav(null); if (!$('home').hidden)
             renderHome(); };
         $('libTabs').addEventListener('click', (e: any) => { const b = e.target.closest('[data-cat]'); if (b) {
@@ -667,7 +990,7 @@ interface Window {
             renderLibrary();
         } });
         $('libGrid').addEventListener('change', (e: any) => { const c = e.target.closest('[data-sel]'); if (!c)
-            return; const libs = allLibs(); let sel = getSel() || libs.map((l: any) => l.id); if (c.checked) {
+            return; const libs = allLibs(); let sel = getSel() || libs.map((l: {id:string}) => l.id); if (c.checked) {
             if (!sel.includes(c.dataset.sel))
                 sel.push(c.dataset.sel);
         }
@@ -677,7 +1000,7 @@ interface Window {
                 alert('至少选择一个文化库才能生成世界');
                 return;
             }
-            sel = sel.filter((x: any) => x !== c.dataset.sel);
+            sel = sel.filter(x => x !== c.dataset.sel);
         } setSel(sel); renderLibrary(); });
         $('libGrid').addEventListener('click', (e: any) => {
             const b = e.target.closest('button');
@@ -689,21 +1012,32 @@ interface Window {
                 viewLib(find(b.dataset.view));
             if (b.dataset.copy) {
                 const src = find(b.dataset.copy);
-                editLib({ ...JSON.parse(JSON.stringify(src)), id: null, label: src.label.replace(/（.*?）$/, '') + '（副本）' }, true);
+                if (!src) return;
+                editLib({ ...JSON.parse(JSON.stringify(src)), id: null, label: copyLabel(src.label) }, true);
             }
             if (b.dataset.edit)
                 editLib(find(b.dataset.edit), false);
             if (b.dataset.reset && confirm('恢复这个内置文化库的默认名单？你的修改会被删除；已推演的世界不受影响。')) {
                 const o = getOvr();
                 delete o[b.dataset.reset];
-                setOvr(o);
-                renderLibrary();
+                if (setOvr(o)) renderLibrary();
             }
-            if (b.dataset.del && confirm('删除这个自定义文化库？已推演的世界不受影响（保存时已冻结文化快照）。')) {
-                setCustom(getCustom().filter((l: any) => l.id !== b.dataset.del));
-                const sel = (getSel() || []).filter((x: any) => x !== b.dataset.del);
-                setSel(sel.length ? sel : libs.filter((l: any) => l.builtin).map((l: any) => l.id));
-                renderLibrary();
+            if (b.dataset.del) {
+                const refs = cultureReferrers(b.dataset.del);
+                if (refs.length) {
+                    alert(`无法删除：以下物种引用了该文化库（${refs.join('、')}）。请先在物种库中移除对应引用。`);
+                    return;
+                }
+                if (confirm('删除这个自定义文化库？已推演的世界不受影响（保存时已冻结文化快照）。')) {
+                    const prevCustom = getCustom();
+                    if (!setCustom(prevCustom.filter((l: any) => l.id !== b.dataset.del))) return;
+                    const sel = (getSel() || []).filter(x => x !== b.dataset.del);
+                    if (!setSel(sel.length ? sel : libs.filter((l: any) => l.builtin).map((l: any) => l.id))) {
+                        setCustom(prevCustom);
+                        return;
+                    }
+                    renderLibrary();
+                }
             }
         });
         $('libAll').onclick = () => { setSel(allLibs().map((l: any) => l.id)); renderLibrary(); };
@@ -726,61 +1060,88 @@ interface Window {
                     seen.add(l.id);
                     G.HumanRules.validateLibrary(l, 'culture');
                 }
-                const custom = getCustom(), sel = getSel() || allLibs().map((l: any) => l.id);
+                const prevCustom = getCustom();
+                const custom = prevCustom.slice(), sel = getSel() || allLibs().map((l: any) => l.id);
                 for (const { builtin, edited, ...l } of arr) {
                     custom.push(l);
                     sel.push(l.id);
                 }
-                setCustom(custom);
-                setSel(sel);
+                if (!setCustom(custom)) return;
+                if (!setSel(sel)) {
+                    setCustom(prevCustom);
+                    return;
+                }
                 renderLibrary();
             }
             catch (err) {
                 alert('导入失败：' + (err instanceof Error ? err.message : String(err)));
             }
         };
-        $('libModal').addEventListener('click', (e: any) => { if (e.target.closest('[data-lm-close]') || e.target === $('libModal'))
-            closeModal(); const r = e.target.closest('[data-recreate]'); if (r) {
-            const w = hooks.loadSaved()[+r.dataset.recreate];
-            if (hooks.recreate(w)) {
-                closeModal();
-                hide();
+        $('libModal').addEventListener('click', (e: MouseEvent) => {
+            if (!(e.target instanceof Element)) return;
+            if (e.target.closest('[data-lm-close]') || e.target === $('libModal')) closeModal();
+            const recreateKey = e.target.closest<HTMLElement>('[data-recreate-key]')?.dataset['recreateKey'];
+            if (recreateKey !== undefined) {
+                const target = findSavedByCardKey(hooks.loadSaved(), recreateKey);
+                if (target && hooks.recreate(target)) {
+                    closeModal();
+                    hide();
+                }
             }
-        } });
+        });
     }
     // 库工作台读写接口：列表、启用、详情与各项操作（界面在 library-desk.js）
     const deskApi = {
         kind: 'culture', title: '文化库', unit: '个文化库',
-        note: '推演时按文明的生计大类（农耕、游牧、海洋、山地、部族、新大陆）匹配已启用的库；至少启用一个。',
+        note: '按文明的生计类型匹配文化。若离开时没有启用任何文化，会自动启用内置文化。',
         load: () => loadBuiltin(),
         list: () => allLibs(),
-        enabled: () => getSel() || allLibs().map((l: { id: string }) => l.id),
-        setEnabled(id: string, on: boolean) { const libs = allLibs(); let sel = getSel() || libs.map((l: { id: string }) => l.id); if (on) {
-            if (!sel.includes(id))
-                sel.push(id);
-        }
-        else {
-            if (sel.length <= 1 && sel.includes(id))
-                return '至少启用一个文化库才能生成世界。';
-            sel = sel.filter((x: string) => x !== id);
-        } setSel(sel); return ''; },
-        enableAll() { setSel(allLibs().map((l: { id: string }) => l.id)); },
+        enabled: () => getSel() || [...(Array.isArray(builtin) ? builtin : Array.isArray(G.CULTURE_LIBRARIES) ? G.CULTURE_LIBRARIES : []), ...getCustom()].map((l: { id: string }) => l.id),
+        ensureEnabled: ensureCultureSelection,
+        setEnabled(id: string, on: boolean) { return this.setMany([id],on); },
+        setMany(ids: string[], on: boolean) {
+            const sel = new Set<string>(this.enabled());
+            for (const id of ids) {
+                if (on) sel.add(id);
+                else sel.delete(id);
+            }
+            setSel([...sel]);
+            return '';
+        },
         filters: () => CATS.map(c => [c[0], c[1]]),
         filterOf: (l: { cat?: string }) => l.cat,
         row(l: any) { const n = l.n || {}; return { tag: CAT_LABEL[l.cat] || l.cat || '—', origin: l.builtin ? (MODE_LABEL[l.mode] || '内置') + (l.edited ? ' · 已改' : '') : '自定义', size: KEYS.reduce((s, [k]) => s + (n[k] || []).length, 0) + ' 名', sample: (n.states || []).slice(0, 3).concat((n.cities || []).slice(0, 3)).join('、') }; },
         meta: (l: any) => `${CAT_LABEL[l.cat] || ''} · ${l.builtin ? (MODE_LABEL[l.mode] || '内置') + (l.edited ? ' · 已修改' : '') : '自定义'}`,
         detail: (l: any) => viewHtml(l),
         edit: (l: any) => editLib(l, false),
-        copy: (l: any) => editLib({ ...JSON.parse(JSON.stringify(l)), id: null, label: l.label.replace(/（.*?）$/, '') + '（副本）' }, true),
+        copy: (l: any) => editLib({ ...JSON.parse(JSON.stringify(l)), id: null, label: copyLabel(l.label) }, true),
         create: () => $('libNew').onclick(null),
         canReset: (l: any) => l.builtin && l.edited,
         reset(l: any) { if (!confirm('恢复这个内置文化库的默认名单？你的修改会被删除；已推演的世界不受影响。'))
-            return false; const o = getOvr(); delete o[l.id]; setOvr(o); return true; },
+            return false; const o = getOvr(); delete o[l.id]; return setOvr(o); },
         canDelete: (l: any) => !l.builtin,
-        remove(l: any) { if (!confirm('删除这个自定义文化库？已推演的世界不受影响（保存时已冻结文化快照）。'))
-            return false; const libs = allLibs(); setCustom(getCustom().filter((x: any) => x.id !== l.id)); const sel = (getSel() || []).filter((x: any) => x !== l.id); setSel(sel.length ? sel : libs.filter((x: any) => x.builtin).map((x: any) => x.id)); return true; },
+        remove(l: any) {
+            const refs = cultureReferrers(l.id);
+            if (refs.length) {
+                alert(`无法删除：以下物种引用了该文化库（${refs.join('、')}）。请先在物种库中移除对应引用。`);
+                return false;
+            }
+            if (!confirm('删除这个自定义文化库？已推演的世界不受影响（保存时已冻结文化快照）。'))
+                return false;
+            const libs = allLibs();
+            if (!setCustom(getCustom().filter((x: any) => x.id !== l.id))) return false;
+            const sel = (getSel() || []).filter(x => x !== l.id);
+            setSel(sel.length ? sel : libs.filter((x: any) => x.builtin).map((x: any) => x.id));
+            return true;
+        },
         importFile: () => $('libFile').click(),
         exportEnabled: () => $('libExport').onclick(null),
     };
-    G.Home = { init, show, hide, setJob, setOrphanSummary, renderHome, showLibrary, snapshot, selectedCount, loadBuiltin, settingsHtml, desk: deskApi };
+    G.Home = {
+        init, show, hide, setJob, setOrphanSummary, renderHome, showLibrary, snapshot, selectedCount, loadBuiltin,
+        settingsHtml, desk: deskApi,
+        get activeJob() {
+            return job && !job.done ? { name: job.name, seed: job.seed } : null;
+        },
+    };
 })(window);

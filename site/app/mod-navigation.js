@@ -2,9 +2,11 @@
 (() => {
     'use strict';
     const match = /\/__mods\/([a-f0-9]{64})\//.exec(location.pathname);
+    // 两个入口都加载同一脚本。沿用页面的构建戳，让原版升级后首次挂载直接安装对应版本。
+    const script = new URL(document.currentScript.src);
     const base = match
         ? new URL(location.pathname.slice(0, match.index + 1), location.origin)
-        : new URL('./', location.href);
+        : new URL('../', script);
     const paths = {
         shell: 'index.html',
         engine: 'engine/index.html',
@@ -20,7 +22,9 @@
             if (!worker) throw Error('模组会话已失效，请返回原版');
             return worker;
         }
-        const reg = await navigator.serviceWorker.register(new URL('__mods/sw.js', base), { updateViaCache: 'none' });
+        const url = new URL('__mods/sw.js', base);
+        url.search = script.search;
+        const reg = await navigator.serviceWorker.register(url, { updateViaCache: 'none' });
         // 更新时旧 worker 仍可用。先等新版本自动激活，避免误用旧协议。
         const sw = reg.installing || reg.waiting || reg.active;
         if (!sw) throw Error(unavailable);
@@ -118,15 +122,19 @@
         });
     }
     window.__modNavigate = async (id, context, frame, hash = '') => {
-        if (!/^[a-f0-9]{64}$/.test(id) || !Object.hasOwn(paths, context) || (hash && !hash.startsWith('#w=')))
+        if (!/^[a-f0-9]{64}$/.test(id) || !Object.hasOwn(paths, context) || (hash && (typeof hash !== 'string' || !/^#[^#\r\n]+$/.test(hash))))
             throw Error('无效的组合入口');
         const target = new URL('__mods/' + id + '/' + paths[context], base);
         if (context === 'citygen') target.search = '?embed=1';
         target.hash = hash;
         if (native && frame) {
+            const wrapped = Boolean(
+                window.__modWrappedPaths?.has(paths[context]) ||
+                window.parent?.__modWrappedPaths?.has(paths[context])
+            );
             return waitForTarget(target, frame, id, context, () => {
                 frame.src = target.href;
-            });
+            }, wrapped);
         }
         const { ticket, path, wrapped } = await request('mod-ticket', id, context);
         if (!ticket || path !== paths[context]) throw Error('模组入口目录不一致，请更新游戏');
@@ -146,7 +154,7 @@
         form.append(input);
         document.body.append(form);
         try {
-            return waitForTarget(target, frame, id, context, () => {
+            return await waitForTarget(target, frame, id, context, () => {
                 form.action = target.href;
                 form.submit();
             }, wrapped);
@@ -174,6 +182,7 @@
         const close = document.createElement('button');
         close.textContent = '先备份';
         close.onclick = () => notice.remove();
+        notice.addEventListener('close', () => notice.remove());
         const exit = document.createElement('button');
         exit.textContent = '返回原版';
         exit.onclick = window.__modVanilla;

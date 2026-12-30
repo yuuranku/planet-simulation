@@ -2,17 +2,14 @@
 interface HarborFleetSite {
     half: number;
     wet(x: number, y: number, margin?: number): boolean;
-    [key: string]: any;
 }
 interface HarborFleetStrip {
     line: number[];
     reaches: number[];
-    [key: string]: any;
 }
 interface HarborFleetDock {
-    poly: any;
+    poly: Float32Array | number[];
     kind?: string;
-    [key: string]: any;
 }
 interface HarborFleetPier {
     i: number;
@@ -21,7 +18,6 @@ interface HarborFleetPier {
     wp: number;
     x: number;
     y: number;
-    [key: string]: any;
 }
 interface HarborFleet {
     site: HarborFleetSite;
@@ -30,7 +26,7 @@ interface HarborFleet {
     line: number[];
     nrm: number[];
     reaches: number[];
-    apronBuilt: boolean[];
+    apronBuilt: Uint8Array;
     apron(i: number): number;
     alongBank(i: number): boolean;
     berthLocations: HarborFleetPier[];
@@ -38,7 +34,8 @@ interface HarborFleet {
     waterKind: number;
     population: number;
     seed: number;
-    [key: string]: any;
+    fishery: number;
+    deep: boolean;
 }
 interface HarborFleetVessel {
     x: number;
@@ -52,7 +49,6 @@ interface HarborFleetMoorContext {
     site: HarborFleetSite;
     bridges: BerthBridge[];
     docks: HarborFleetDock[];
-    [key: string]: any;
 }
   var BOAT_STRIDE = 6;
   var SKIFF = 0;
@@ -71,7 +67,8 @@ interface HarborFleetMoorContext {
     landing: [SKIFF, FERRY, FERRY, SKIFF, FISHING],
     fishing: [FISHING, FISHING, FISHING, SKIFF, FERRY],
     inland: [LIGHTER, FERRY, LIGHTER, FISHING, SKIFF],
-    seaport: [COASTER, LIGHTER, FISHING, COASTER, SKIFF, FERRY]
+    seaport: [COASTER, LIGHTER, FISHING, COASTER, SKIFF, FERRY],
+    cargo: [COASTER, COASTER, LIGHTER, COASTER, LIGHTER, FISHING, SKIFF]
   };
   function withinBerthStrip(h: HarborFleetStrip, i: number, x: number, y: number): boolean {
     const n = h.reaches.length;
@@ -110,9 +107,17 @@ interface HarborFleetMoorContext {
     const random = rng(hash32(h.seed, "moored-vessels"));
     const boats: number[] = [], moorings: number[][] = [];
     const n = h.reaches.length;
-    const limit = Math.min(32, Math.max(1, Math.ceil(Math.sqrt(h.population) / 12)));
-    const profile = h.form === "landing" ? fleets.landing : h.waterKind === 1 && h.population >= 8e3 ? fleets.seaport : h.form === "loading" || h.waterKind !== 1 && h.population >= 4600 ? fleets.inland : fleets.fishing;
+    // Prefer seagoing vessels at the long freight piers, leaving shallower
+    // slips for fishing and ferry boats. All candidates still pass moor().
+    const sea = h.waterKind === 1;
+    const busy = h.deep && h.population >= 8000;
+    const limit = Math.min(38, Math.max(1, Math.ceil(Math.sqrt(h.population) / (busy ? 9 : 12))));
     function tryMoor(i: number, pier: HarborFleetPier | undefined, side: number = 1) {
+      const cargo = pier && pier.wp >= 6 && pier.len - pier.start >= 23;
+      const profile = h.form === "landing" ? fleets.landing :
+        !sea ? h.population >= 4600 ? fleets.inland : fleets.landing :
+        cargo && (busy || h.population >= 11000) ? fleets.cargo :
+        h.fishery >= 5 || h.population < 8000 ? fleets.fishing : fleets.seaport;
       const nx = h.nrm[i * 2], ny = h.nrm[i * 2 + 1];
       const tx = pier ? nx : -ny, ty = pier ? ny : nx;
       const berthGap = 0.7 + random() * 0.45;
@@ -162,6 +167,7 @@ interface HarborFleetMoorContext {
       const j = random.int(k + 1);
       [berths[k], berths[j]] = [berths[j], berths[k]];
     }
+    berths.sort((a, b) => Number(!!b.pier) - Number(!!a.pier));
     for (const b of berths) {
       if (boats.length / BOAT_STRIDE >= limit) break;
       tryMoor(b.i, b.pier, b.side);

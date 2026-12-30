@@ -32,11 +32,14 @@
     });
     const SYSTEM_ORDER = ['warband', 'levy', 'horde', 'conscript', 'feudal', 'fubing', 'merc', 'standing', 'nation'];
     // 一国在某时的军制：由都城接纳的军事思潮与政体决定。ideas(id) 判断是否已接纳。
-    function systemFor({ ideas, stage, pastoral, style }: { ideas: (id: string) => boolean; stage: number; pastoral: any; style: string }) {
+    function systemFor({ ideas, stage, pastoral, style, obligation }: { ideas: (id: string) => boolean; stage: number; pastoral: boolean; style: string; obligation?: string }) {
         if (pastoral && !ideas('mercenary') && !ideas('gunpowder'))
             return stage >= 3 ? 'horde' : 'warband';
         if (stage < 3)
             return 'warband';
+        if (obligation==='诸侯出兵' && ideas('feudal'))return 'feudal';
+        if (obligation==='雇佣军' && ideas('mercenary'))return 'merc';
+        if (obligation==='编户征兵' && ideas('conscript')&&!ideas('nation'))return 'conscript';
         if (ideas('nation'))
             return 'nation';
         if (ideas('gunpowder'))
@@ -71,7 +74,7 @@
             i++;
         const node = nodes[i], next = nodes[i + 1], fraction = next ? clamp((time - node.at) / Math.max(1e-9, next.at - node.at), 0, 1) : 0;
         const state = (side: string) => { const a = node[side], b = next?.[side]; return { ...a, deaths: { ...a.deaths }, supply: { ...a.supply }, progress: b ? a.progress + (b.progress - a.progress) * fraction : a.progress }; };
-        return { time, phase: node.phase, attacker: state('attacker'), defender: state('defender'), events: c.events.filter((e: any) => e.at <= time + 1e-8), finished: time >= c.resultTime - 1e-8, started: true };
+        return { time, phase: node.phase, attacker: state('attacker'), defender: state('defender'), events: c.events.filter((e: { at: number }) => e.at <= time + 1e-8), finished: time >= c.resultTime - 1e-8, started: true };
     }
     function validateRules(input: any = {}) {
         if (!input || typeof input !== 'object' || Array.isArray(input))
@@ -85,11 +88,63 @@
                 throw Error(`军事${label}必须在 ${lo}–${hi} 之间`);
         return rules;
     }
-    function create({ R, terrain, fullTerrain, human, species, effectsAt, cultureAt, rules: input, yearDays = 365, random, onDeaths = (_count: unknown, _group: any, _cause: any) => { } }: any) {
+    interface PopulationGroup {
+        population: number;
+        species: number;
+        culture: number;
+        religion: number;
+    }
+    interface MilitaryOptions {
+        R: GeoRegions & {
+            Heap: new (size: number) => { n: number; top: number; push(cell: number, cost: number): void; pop(): number };
+            cx: ArrayLike<number>; cy: ArrayLike<number>; Pr?: ArrayLike<number>;
+            nbr: ArrayLike<number>; off: ArrayLike<number>; eid: ArrayLike<number>;
+        };
+        terrain?: {
+            W: number; cellKm: number; NB: ArrayLike<number>; eN: ArrayLike<number>; slopeN: ArrayLike<number>;
+            gdist(a: number, b: number): number;
+        };
+        fullTerrain?: Pick<GeoInput, 'P' | 'Cl' | 'K'>;
+        geo?: GeoWorldData | null;
+        frontier?: FrontierClimate | null;
+        human: {
+            total(r: number): number;
+            view(r: number): Iterable<PopulationGroup>;
+            adjust(r: number, species: number, culture: number, religion: number, delta: number): number;
+        };
+        species: readonly { foodNeed: number }[];
+        effectsAt(r: number, group: PopulationGroup): Partial<Record<'foodNeed' | 'dryFoodNeed' | 'combat' | 'attack' | 'defense' | 'deathRate', number>>;
+        cultureAt(r: number, culture: number): unknown;
+        rules?: Partial<Record<keyof typeof DEFAULTS, number>>;
+        yearDays?: number;
+        random(): number;
+        onDeaths?(n: number, g: { source: number }, cause: string): void;
+    }
+    function create({ R, terrain, fullTerrain, geo, frontier, human, species, effectsAt, cultureAt, rules: input, yearDays = 365, random, onDeaths = () => {} }: MilitaryOptions) {
         const rules = validateRules(input);
         if (!(Number.isFinite(yearDays) && yearDays > 0))
             throw Error('军事推演缺少有效世界年长');
-        const campaigns: any[] = [], effects: any[] = [], effectByCampaign = new Map(), used = new Map<string, number>(), garrisons = new Map(), routes = new Map();
+        const campaigns: (CampaignDates & { id: string; attacker: number; calculatedThroughYear: number })[] = [];
+        const effects: { campaignId: string; startYear: number; endYear: number }[] = [];
+        const effectByCampaign = new Map(), garrisons = new Map(), routes = new Map();
+        const atlas = geo && geo.geoV >= 2 ? geo : null;
+        const regions = atlas?.regionSummary, climate = atlas ? frontier : null;
+        let equipment: Float64Array | undefined;
+        const seaWindows = new Map<number, number>();
+        const waterGaps = new Map<number, number>();
+        const transport = atlas?.transport;
+        if (transport) for (let i = 0; i < transport.arcCount; i++) {
+            const key = transport.fromRegion[i] * (R.nR + 1) + transport.toRegion[i];
+            if (transport.mode[i] <= 1)
+                waterGaps.set(key, Math.min(waterGaps.get(key) ?? Infinity, transport.maxWaterGapKm[i]));
+            if (transport.mode[i] >= 4)
+                seaWindows.set(key, (seaWindows.get(key) ?? 0) | transport.openMonthMask[i]);
+        }
+        function openMonths(a: number, b: number): number {
+            if (!regions) return 4095;
+            const routes = seaWindows.get(a * (R.nR + 1) + b);
+            return (routes ?? 4095) & ~(regions.iceMonthMask[a] | regions.iceMonthMask[b]);
+        }
         const overland = fullTerrain ? G.NavigationOverland.create(fullTerrain) : null;
         const summary: any = { campaigns: 0, mobilized: 0, deaths: 0, combat: 0, disease: 0, starvation: 0, extraFood: 0, lostProduction: 0, garrisonFood: 0 };
         let tick: any = null;
@@ -97,7 +152,7 @@
         // whether its coast and lake crossings are actually walkable. Only rejected
         // corridors need a finer search, limited to the same two adjacent regions.
         function refineRoute(route: any) {
-            if (!overland)
+            if (!overland || !fullTerrain || !terrain)
                 return route;
             const point = (p: any) => ({ x: p[0], y: p[1] }), clear = (a: any, b: any) => overland.dryLine(point(a), point(b)) && (a === b || overland.dryLine(point(b), point(a)));
             if (route.points.every((p: any, k: any) => clear(p, k ? route.points[k - 1] : p)))
@@ -173,13 +228,16 @@
                 km += distance(points[k - 1], points[k]) * terrain.cellKm / 2;
             return { ...route, points, km: Math.max(.001, km) };
         }
-        function routeFor(edge: any, source: any) {
-            const key = Math.min(edge.a, edge.b) + ',' + Math.max(edge.a, edge.b);
+        function routeFor(edge: { a:number; b:number; km:number; points?:number[][] }, source: number) {
+            const a = Math.min(edge.a, edge.b), b = Math.max(edge.a, edge.b), key = a * (R.nR + 1) + b;
             let route = routes.get(key);
-            if (!routes.has(key)) {
-                const a = Math.min(edge.a, edge.b), b = Math.max(edge.a, edge.b), points = [];
+            if (route === undefined) {
+                const points = [];
                 let km = edge.km;
-                if (terrain) {
+                if (edge.points) {
+                    // 洞道和海床道路已沿可通行格寻路，保留原有折点和实际里程。
+                    points.push(...(edge.a===a ? edge.points : edge.points.slice().reverse()));
+                } else if (terrain) {
                     const start = R.center[a], target = R.center[b], dist = new Map([[start, 0]]), prev = new Map(), heap = new R.Heap(128), W = terrain.W;
                     const inside = (i: any) => i >= 0 && (R.regionOf[i] === a || R.regionOf[i] === b);
                     heap.push(start, 0);
@@ -240,37 +298,58 @@
             return source === route.regions[0] ? route : { ...route, regions: [...route.regions].reverse(), points: [...route.points].reverse() };
         }
         // 渡海航线：从出发地经海峡到对岸登陆地（海上部分按区块间的海路距离计）
-        function seaRouteFor(edge: any, source: any) {
+        function seaRouteFor(edge: {a: number; b: number; km: number}, source: number) {
             const a = source, b = edge.a === source ? edge.b : edge.a, FW = terrain ? terrain.W * 2 : 0;
-            const pt = (r: any) => R.cx && R.cy ? [R.cx[r], R.cy[r]] : (() => { const i = R.center[r], W = terrain.W, y = Math.floor(i / W); return [(i - y * W + .5) * 2, (y + .5) * 2]; })();
+            const pt = (r: number) => {
+                if (R.cx && R.cy) return [R.cx[r], R.cy[r]];
+                if (!terrain) throw Error('渡海航线缺少区块中心');
+                const i = R.center[r], W = terrain.W, y = Math.floor(i / W);
+                return [(i - y * W + .5) * 2, (y + .5) * 2];
+            };
             const p0 = pt(a), p1 = pt(b);
             if (FW && Math.abs(p1[0] - p0[0]) > FW / 2)
                 p1[0] += p1[0] < p0[0] ? FW : -FW;
             return { regions: [a, b], points: [p0, [(p0[0] * .5 + p1[0] * .5), (p0[1] * .5 + p1[1] * .5)], p1], km: Math.max(.001, edge.km), kind: 'sea-crossing' };
         }
-        const key = (r: number, g: any) => `${r},${g.species},${g.culture},${g.religion}`;
+        // 兵源按区块分账。同一轮人口组可能被删后重建，仍按种族、文明、信仰核对已征人数。
+        type Identity = Pick<PopulationGroup, 'species' | 'culture' | 'religion'>;
+        interface Muster extends Identity {
+            count: number;
+            next: Muster | undefined;
+        }
+        const used = new Array<Muster | undefined>(R.nR + 1);
+        function findMuster(r: number, g: Identity): Muster | undefined {
+            for (let row = used[r]; row; row = row.next)
+                if (row.species === g.species && row.culture === g.culture && row.religion === g.religion)
+                    return row;
+            return undefined;
+        }
+        function muster(r: number, g: Identity): Muster {
+            const row = findMuster(r, g);
+            if (row) return row;
+            return used[r] = { species: g.species, culture: g.culture, religion: g.religion, count: 0, next: used[r] };
+        }
         const remaining = (r: number) => Math.max(0, tick.food.foodAvailable[r] - tick.food.foodDemand[r]);
         const kmBetween = (a: number, b: number) => terrain && R.center ? terrain.gdist(R.center[a], R.center[b]) * terrain.cellKm : 0;
         const pressure = new Float64Array(R.nR + 1), armies = new Map();
-        // 只记录首次写入前的值。同一地区可被多支部队征用，按原值恢复避免浮点误差。
-        interface MobilizationJournal {
+        // 只记录一次征召实际改动的条目。多兵种、盟军和续征可能重复扣同一账，保留首次扣减前的原值。
+        interface RecruitmentLog {
             food: Map<number, [number, number, number, number]>;
-            levies: Map<string, number | undefined>;
+            used: Map<Muster, number>;
             stations: Map<{ free: number }, number>;
             extraFood: number;
             lostProduction: number;
         }
-        let journal: MobilizationJournal | null = null;
-        function bookLevy(k: string, value: number): void {
-            if (journal && !journal.levies.has(k)) journal.levies.set(k, used.get(k));
-            used.set(k, value);
+        function occupy(log: RecruitmentLog, row: Muster, n: number) {
+            if (!log.used.has(row)) log.used.set(row, row.count);
+            row.count += n;
         }
-        function spend(r: number, extraFood: number, lostProduction: number) {
+        function spend(r: number, extraFood: number, lostProduction: number, log?: RecruitmentLog) {
             if (extraFood < 0 || lostProduction < 0 || extraFood + lostProduction > remaining(r) + 1e-7)
                 throw Error('军事供给超出当期剩余预算');
-            if (journal && !journal.food.has(r)) {
+            if (log && !log.food.has(r)) {
                 const f = tick.food;
-                journal.food.set(r, [f.foodAvailable[r], f.foodProduction[r], f.militaryExtra[r], f.militaryLaborLoss[r]]);
+                log.food.set(r, [f.foodAvailable[r], f.foodProduction[r], f.militaryExtra[r], f.militaryLaborLoss[r]]);
             }
             tick.food.foodAvailable[r] -= extraFood + lostProduction;
             tick.food.foodProduction[r] -= lostProduction;
@@ -287,8 +366,9 @@
             const u = UNITS[unit] || UNITS.levy, s = stage || 1;
             return { t: Math.min(clamp(s / 8 + .25, .2, 1), u.t * (.55 + .45 * tf)), e: Math.min(clamp(s / 8 + .12, .1, 1), u.e * (.55 + .45 * ef)) };
         }
-        function group(r: number, g: any, n: number, role: string, unit: string = 'levy', stage: number = 4) {
+        function group(r: number, g: PopulationGroup, n: number, role: string, unit: string = 'levy', stage: number = 4) {
             const e = effectsAt(r, g), dry = R.Pr && R.Pr[r] < 400, q = quality(unit, stage);
+            if (regions) q.e = Math.min(1, q.e * (1 + (equipment?.[r] ?? 0)));
             const mobilized: any = { source: r, species: g.species, culture: g.culture, religion: g.religion, mobilized: n, remaining: n, role, unit, t: q.t, e: q.e,
                 deaths: { combat: 0, disease: 0, starvation: 0 }, foodNeed: species[g.species].foodNeed * G.HumanRules.multiplier((e.foodNeed || 0) + (dry ? e.dryFoodNeed || 0 : 0)),
                 attack: G.HumanRules.multiplier((e.combat || 0) + (e.attack || 0)), defense: G.HumanRules.multiplier((e.combat || 0) + (e.defense || 0)),
@@ -296,9 +376,10 @@
             return mobilized;
         }
         const sysOf = (p: number) => tick?.sys?.get(p) || null;
-        function beginTick({ year, food, owner, forts = [], account = true }: any) {
-            used.clear();
+        function beginTick({ year, food, owner, forts = [], account = true, supply }: { year: number; food: { foodProduction: ArrayLike<number>; militaryExtra?: Float64Array; militaryLaborLoss?: Float64Array }; owner: ArrayLike<number>; forts?: Array<{region:number; log:number[][]}>; account?:boolean; supply?: Float64Array }) {
+            used.fill(undefined);
             garrisons.clear();
+            equipment = supply;
             tick = { year, food, owner, account, sys: new Map(), cities: new Map() };
             food.militaryExtra = new Float64Array(R.nR + 1);
             food.militaryLaborLoss = new Float64Array(R.nR + 1);
@@ -319,7 +400,7 @@
                         continue;
                     unit.mobilized = unit.remaining = n;
                     groups.push(unit);
-                    used.set(key(r, g), n);
+                    muster(r, g).count = n;
                     const foodCost = n * .25 * unit.foodNeed, workCost = n * productionPerPerson;
                     spend(r, foodCost, workCost);
                     guards += n;
@@ -340,8 +421,17 @@
         }
         // 常备兵：按军制从全国人口中募集、领饷在营（每轮结算口粮与误工），驻守都城与受威胁的边地；
         // 驻地随边境压力（近年进攻与被攻的地点）调拨，调防记入部署日志。
-        function deploy(list: any) {
-            const regions = new Map();
+        type RankedRegion = [region: number, score: number];
+        // 区块按编号递增，分数相同时排在已入选者之后，保持原先的调兵次序。
+        function rankRegion(top: RankedRegion[], limit: number, r: number, score: number) {
+            let at = 0;
+            while (at < top.length && top[at][1] >= score) at++;
+            if (at === limit) return;
+            top.splice(at, 0, [r, score]);
+            if (top.length > limit) top.pop();
+        }
+        function deploy(list: readonly { p: number; sys: string; stage: number; horse?: boolean; siege?: boolean; cap: number; localMuster?: ArrayLike<number> }[]) {
+            const regions = new Map<number, number[]>();
             for (let r = 1; r <= R.nR; r++) {
                 const p = tick.owner[r];
                 if (p < 0)
@@ -353,7 +443,7 @@
             }
             for (const x of list) {
                 const sys = SYSTEMS[x.sys] || SYSTEMS.levy;
-                tick.sys.set(x.p, { key: x.sys, stage: x.stage, horse: !!x.horse, siege: !!x.siege, cap: x.cap });
+                tick.sys.set(x.p, { key: x.sys, stage: x.stage, horse: !!x.horse, siege: !!x.siege, cap: x.cap, localMuster:x.localMuster });
                 const own = regions.get(x.p) || [];
                 let army = armies.get(x.p);
                 if (!army)
@@ -363,29 +453,24 @@
                     record(army, x, []);
                     continue;
                 }
+                // 兵源按人口取前四。只有派驻边地的军制需要按战事压力、关堡和人口选择边防驻点。
+                const sources: RankedRegion[] = [], edges: RankedRegion[] = [];
+                const deployBorder = sys.standing.some((part: [string, number, string]) => part[2] !== 'cap');
+                const nEdge = Math.min(3, 1 + Math.floor(own.length / 12));
                 let pop = 0;
-                for (const r of own)
-                    pop += human.total(r);
-                const sources = own.slice().sort((a: any, b: any) => human.total(b) - human.total(a) || a - b).slice(0, 4), srcPop = sources.reduce((s: any, r: any) => s + human.total(r), 0);
-                // 边地驻点：与他国或有人居住的无主部族接壤，按近年战事压力与关堡排序
-                const edgeScore = [];
                 for (const r of own) {
-                    let border = false;
+                    const population = human.total(r);
+                    pop += population;
+                    rankRegion(sources, 4, r, population);
+                    if (!deployBorder) continue;
                     for (let k = R.off[r]; k < R.off[r + 1]; k++) {
-                        const b = R.nbr[k];
-                        if (R.edges[R.eid[k]].sea)
-                            continue;
-                        const o = tick.owner[b];
-                        if (o !== x.p && (o >= 0 || human.total(b) > 0)) {
-                            border = true;
-                            break;
-                        }
+                        const b = R.nbr[k], o = tick.owner[b];
+                        if (R.edges[R.eid[k]].sea || o === x.p || !(o >= 0 || human.total(b) > 0)) continue;
+                        rankRegion(edges, nEdge, r, 1 + pressure[r] + (garrisons.has(r) ? 50 : 0) + population * 1e-4);
+                        break;
                     }
-                    if (border)
-                        edgeScore.push([r, 1 + pressure[r] + (garrisons.has(r) ? 50 : 0) + human.total(r) * 1e-4]);
                 }
-                edgeScore.sort((a: any, b: any) => b[1] - a[1] || a[0] - b[0]);
-                const nEdge = Math.min(3, 1 + Math.floor(own.length / 12)), edges = edgeScore.slice(0, nEdge), edgeSum = edges.reduce((s: any, e: any) => s + e[1], 0);
+                const srcPop = sources.reduce((s, e) => s + e[1], 0), edgeSum = edges.reduce((s, e) => s + e[1], 0);
                 const scale = Math.sqrt(rules.mobilizationRate / DEFAULTS.mobilizationRate);
                 const stations: any[] = [];
                 for (const [unitKey, frac, where] of sys.standing) {
@@ -393,13 +478,12 @@
                     if (target < 1)
                         continue;
                     const unit: any = { unit: unitKey, groups: [], n: 0, stations: [] };
-                    for (const src of sources) {
-                        const pp = human.total(src);
+                    for (const [src, pp] of sources) {
                         if (!pp)
                             continue;
                         const productionPerPerson = tick.food.foodProduction[src] / Math.max(1, pp);
                         for (const g of human.view(src)) {
-                            const occupied = used.get(key(src, g)) || 0, wanted = Math.min(Math.floor(target * pp / srcPop * g.population / pp), Math.floor(g.population * .08) - occupied);
+                            const row = muster(src, g), wanted = Math.min(Math.floor(target * pp / srcPop * g.population / pp), Math.floor(g.population * .08) - row.count);
                             if (wanted < 1)
                                 continue;
                             const u = group(src, g, 0, 'standing', unitKey, x.stage), each = .25 * u.foodNeed + productionPerPerson;
@@ -409,7 +493,7 @@
                             u.mobilized = u.remaining = n;
                             unit.groups.push(u);
                             unit.n += n;
-                            used.set(key(src, g), occupied + n);
+                            row.count += n;
                             spend(src, n * .25 * u.foodNeed, n * productionPerPerson);
                         }
                     }
@@ -462,19 +546,50 @@
                     army.log.push(entry);
             }
         }
+        // 省份易主时在当期部署记录上撤销旧驻地，不能把先前采样的驻军留到下个结算年。
+        function withdraw(p: number, r: number, year: number) {
+            const army = armies.get(p);
+            const last = army?.log.at(-1);
+            if (!last) return;
+            const rows: [number, number, string][] = last[3];
+            const stations = rows.filter(([site]) => site !== r);
+            if (stations.length === last[3].length) return;
+            if (last[0] === year) army.log.pop();
+            army.log.push([year, last[1], stations.reduce((total, [, n]) => total + n, 0), stations]);
+            army.moves = army.moves.filter(([when, , to]: number[]) => when !== year || to !== r);
+        }
         // 只估计各地可以就近集结的兵员，不预扣兵粮。实际征调、路程和伤亡仍由 recruit 结算。
-        function frontierStrength(r: number) {
+        // 短期袭掠以越冬存活的畜群运粮，缩短在外服役期，不凭空补充居民余粮。
+        function raidMobility(r: number, p: number): number {
+            if (!regions || !climate || !sysOf(p)?.horse || climate.collapse[r]) return 0;
+            return climate.pressure[r] * clamp(.65 * regions.pasturePotential[r] + .35 * regions.winterForage[r], 0, 1);
+        }
+        function frontierStrength(r: number, raidEdge?: number) {
             const p = tick.owner[r], sys = SYSTEMS[sysOf(p)?.key] || SYSTEMS.warband;
-            const rate = rules.mobilizationRate * sys.reserve.reduce((s: any, c: any) => s + c[1], 0);
-            const local = (a: number) => {
-                let levies = 0;
-                for (const g of human.view(a))
-                    levies += Math.max(0, Math.floor(g.population * rate) - (used.get(key(a, g)) || 0));
-                let n = Math.min(levies, remaining(a) * yearDays / rules.campaignDays);
-                for (const unit of armies.get(p)?.units || [])
-                    for (const station of unit.stations)
-                        if (station.r === a)
-                            n += station.free;
+            const rate = rules.mobilizationRate * sys.reserve.reduce((s: number, c: [string, number]) => s + c[1], 0);
+            const units = armies.get(p)?.units;
+            const raid = regions && raidEdge !== undefined ? R.edges[raidEdge] : null;
+            const local = (a: number, link?: GeoRegions['edges'][number]) => {
+                let levies = 0, mounted = 0;
+                const potential = raid && !raid.sea ? raidMobility(a, p) : 0;
+                for (const g of human.view(a)) {
+                    const levy = Math.max(0, Math.floor(g.population * rate) - (findMuster(a, g)?.count || 0));
+                    levies += levy;
+                    if (potential && levy) {
+                        const kind = species[g.species], culture = cultureAt(a, g.culture);
+                        const travel = G.HumanAnchors.travelDays(raid, kind, culture) +
+                            (link ? G.HumanAnchors.travelDays(link, kind, culture) : 0);
+                        if (travel <= 30 && travel * 2 < Math.min(rules.campaignDays, yearDays)) mounted += levy;
+                    }
+                }
+                const mobility = levies ? potential * mounted / levies : 0;
+                let n = Math.min(levies, remaining(a) * yearDays / (rules.campaignDays * (1 - .35 * mobility)));
+                if (units) {
+                    for (const unit of units)
+                        for (const station of unit.stations)
+                            if (station.r === a)
+                                n += station.free;
+                }
                 return n;
             };
             let n = local(r);
@@ -482,61 +597,75 @@
                 for (let k = R.off[r]; k < R.off[r + 1]; k++) {
                     const b = R.nbr[k], e = R.edges[R.eid[k]];
                     if (!e.sea && tick.owner[b] === p)
-                        n += local(b) / (1 + e.km / 720);
+                        n += local(b, e) / (1 + e.km / 720);
                 }
             return n;
         }
         // 某国驻在 r 及其邻区的常备兵（可抽调出征 / 守御）
-        function standingNear(p: number, r: number, share: number, { adjacent = true, capitalReach = 0 }: { adjacent?: boolean; capitalReach?: number } = {}) {
+        function standingNear(log: RecruitmentLog, p: number, r: number, share: number, capitalReach = 0) {
             const army = armies.get(p);
             if (!army || !tick.sys.has(p))
                 return [];
-            const near = new Set([r]);
-            if (adjacent)
+            function near(station: number) {
+                if (station === r) return true;
                 for (let k = R.off[r]; k < R.off[r + 1]; k++)
-                    if (!R.edges[R.eid[k]].sea)
-                        near.add(R.nbr[k]);
+                    if (R.nbr[k] === station && !R.edges[R.eid[k]].sea) return true;
+                return false;
+            }
             const out: any[] = [];
             for (const unit of army.units)
                 for (const st of unit.stations) {
                     if (tick.owner[st.r] !== p)
                         continue;
-                    const far = !near.has(st.r);
+                    const far = !near(st.r);
                     if (far && !(capitalReach > 0 && st.r === tick.sys.get(p).cap && kmBetween(st.r, r) / 22 < capitalReach))
                         continue;
                     const n = Math.floor(st.free * (far ? share * .6 : share));
                     if (n < 1)
                         continue;
-                    if (journal && !journal.stations.has(st)) journal.stations.set(st, st.free);
+                    if (!log.stations.has(st)) log.stations.set(st, st.free);
                     st.free -= n;
                     out.push({ unit, station: st, n, far, km: far ? kmBetween(st.r, r) : 0 });
                 }
             return out;
         }
-        function joinStanding(force: any, joined: any, role: string = 'standing') {
-            for (const j of joined) {
-                const ratio = j.n / Math.max(1, j.unit.n);
-                for (const g of j.unit.groups) {
-                    const n = Math.floor(g.mobilized * ratio);
-                    if (n < 1)
-                        continue;
-                    const u = { ...g, mobilized: n, remaining: n, role, station: j.station.r, far: j.far, deaths: { combat: 0, disease: 0, starvation: 0 } };
-                    force.groups.push(u);
-                    force.mobilized += n;
-                    force.requested += n;
-                    force.standing += n;
-                }
+        function joinStanding(force: { groups: unknown[]; mobilized: number; requested: number; standing: number; travelDays: number },
+            j: { n: number; far: boolean; station: { r: number }; unit: { n: number; groups: { mobilized: number }[] } }, travel: number) {
+            const ratio = j.n / Math.max(1, j.unit.n);
+            for (const g of j.unit.groups) {
+                const n = Math.floor(g.mobilized * ratio);
+                if (n < 1) continue;
+                force.groups.push({ ...g, mobilized: n, remaining: n, role: 'standing', station: j.station.r, far: j.far,
+                    deaths: { combat: 0, disease: 0, starvation: 0 }, march: travel });
+                force.mobilized += n;
+                force.requested += n;
+                force.standing += n;
+                force.travelDays += travel * n;
             }
         }
-        function recruit(r: number, side: string, x: any, edge: any, ring?: any) {
+        type Edge = GeoRegions['edges'][number];
+        type Origin = [number, Edge | Edge[] | null];
+        interface RecruitOrder {
+            attacker: number;
+            defender: number;
+            stage: number;
+            defenderStage: number;
+            cohesion: number;
+            defenderCohesion: number;
+            edge: number | Edge;
+            objective?: string;
+            religion?: number;
+            city?: { walls: boolean; pop: number; capital: boolean };
+        }
+        function recruit(log: RecruitmentLog, r: number, side: 'attacker' | 'defender', x: RecruitOrder, edge: Edge, ring?: Origin[]) {
             const attacking = side === 'attacker', stage = attacking ? x.stage : x.defenderStage, cohesion = attacking ? x.cohesion : x.defenderCohesion, p = x[side];
             const info = p >= 0 ? sysOf(p) : null, sysKey = info?.key || (stage >= 3 ? 'levy' : 'warband'), sys = SYSTEMS[sysKey];
-            const days = Math.min(rules.campaignDays, yearDays), fraction = days / yearDays, reserveSum = sys.reserve.reduce((s: any, c: any) => s + c[1], 0);
+            const days = Math.min(rules.campaignDays, yearDays), fraction = days / yearDays, reserveSum = sys.reserve.reduce((s: number, c: [string, number]) => s + c[1], 0);
             const force: any = { groups: [], mobilized: 0, eligible: 0, requested: 0, standing: 0, sys: sysKey, horse: !!info?.horse, mission: attacking ? x.objective : 'defend-home', training: 0, equipment: 0, morale: clamp(.45 + .35 * (cohesion || 0), .2, 1),
                 supply: { extraFood: 0, lostProduction: 0, garrisonExtraFood: 0, garrisonLaborLoss: 0, requested: 0, ratio: 0 }, traits: { attack: 1, defense: 1 }, travelDays: 0, deaths: { combat: 0, disease: 0, starvation: 0 } };
             // Local mobilization and immediately connected friendly districts; no teleportation from the capital.
             // ring：本地兵力不足以成战时，从境内二、三程以内的州县续征（只征应召兵，不重复调常备军与城防）
-            const origins = ring || [[r, null]];
+            const origins: Origin[] = ring || [[r, null]];
             if (!ring && p >= 0)
                 for (let k = R.off[r]; k < R.off[r + 1]; k++) {
                     const s = R.nbr[k], link = R.edges[R.eid[k]];
@@ -545,13 +674,16 @@
                 }
             for (const [origin, march] of origins) {
                 const productionPerPerson = tick.food.foodProduction[origin] / Math.max(1, human.total(origin));
+                const legs = Array.isArray(march) ? march : march ? [march] : [];
                 for (const g of human.view(origin)) {
                     if (attacking && x.objective === 'holy-war' && g.religion !== x.religion)
                         continue;
-                    const occupied = used.get(key(origin, g)) || 0;
-                    const wanted = Math.max(0, Math.floor(g.population * rules.mobilizationRate * reserveSum * (attacking ? 1 : 1.25)) - occupied);
+                    const row = muster(origin, g), occupied = row.count;
+                    // 本地守备不依赖向中央解送的份额。应征仍从同一人口组扣除已动员者。
+                    const obligation=info?.localMuster && (attacking||origin!==r) ? .55+.6*info.localMuster[origin] : 1;
+                    const wanted = Math.max(0, Math.floor(g.population * rules.mobilizationRate * reserveSum * obligation * (attacking ? 1 : 1.25)) - occupied);
                     force.eligible += wanted;
-                    const legs = Array.isArray(march) ? march : march ? [march] : [];
+                    if (wanted === 0) continue;
                     let travel = attacking ? G.HumanAnchors.travelDays(edge, species[g.species], cultureAt(origin, g.culture)) : 0;
                     for (const leg of legs)
                         travel += G.HumanAnchors.travelDays(leg, species[g.species], cultureAt(origin, g.culture));
@@ -564,7 +696,9 @@
                             continue;
                         const unit = group(origin, g, 0, origin === r || !attacking ? (origin === r && !attacking ? 'local' : 'field') : 'field', unitKey, stage);
                         unit.march = travel;
-                        const extraEach = unit.foodNeed * fraction * (.25 + travel / 120), laborEach = productionPerPerson * fraction * (1 + unit.t * .35 + unit.e * .4);
+                        const mobile = attacking && x.objective === 'raid' && travel <= 30 ? raidMobility(origin, p) : 0;
+                        const service = fraction * (1 - .35 * mobile);
+                        const extraEach = unit.foodNeed * service * (.25 + travel / 120), laborEach = productionPerPerson * service * (1 + unit.t * .35 + unit.e * .4);
                         force.requested += share;
                         force.supply.requested += share * (extraEach + laborEach);
                         const n = Math.min(share, Math.floor(remaining(origin) / Math.max(.0001, extraEach + laborEach)));
@@ -572,9 +706,9 @@
                             continue;
                         unit.mobilized = unit.remaining = n;
                         force.groups.push(unit);
-                        bookLevy(key(origin, g), (used.get(key(origin, g)) || 0) + n);
+                        occupy(log, row, n);
                         const extra = n * extraEach, labor = n * laborEach;
-                        spend(origin, extra, labor);
+                        spend(origin, extra, labor, log);
                         force.supply.extraFood += extra;
                         force.supply.lostProduction += labor;
                         force.travelDays += travel * n;
@@ -584,28 +718,19 @@
             }
             // 常备兵：驻在出发地 / 目标地及邻区的部队；守方还可从都城调主力来援
             if (p >= 0 && !ring) {
-                const rawJoined = attacking ? standingNear(p, r, .7) : standingNear(p, r, .85, { capitalReach: days * .55 });
-                const joined: any[] = [];
-                for (const j of rawJoined) {
+                const joined = attacking ? standingNear(log, p, r, .7) : standingNear(log, p, r, .85, days * .55);
+                for (const j of joined) {
                     const travel = j.far ? j.km / 22 : attacking ? G.HumanAnchors.travelDays(edge, null, null) : 0;
                     if (!Number.isFinite(travel) || travel * 2 >= days) {
                         j.station.free += j.n;
                         continue;
                     }
-                    j.travel = travel;
                     const extra = Math.min(remaining(j.station.r), j.n * .6 * fraction * (.25 + travel / 120));
                     if (extra > 0)
-                        spend(j.station.r, extra, 0);
+                        spend(j.station.r, extra, 0, log);
                     force.supply.extraFood += extra;
                     force.supply.requested += extra;
-                    joined.push(j);
-                }
-                const before = force.groups.length;
-                joinStanding(force, joined);
-                for (let i = before; i < force.groups.length; i++) {
-                    const g = force.groups[i], j = joined.find((q: any) => q.station.r === g.station && q.unit.unit === g.unit);
-                    g.march = j?.travel || 0;
-                    force.travelDays += g.march * g.mobilized;
+                    joinStanding(force, j, travel);
                 }
             }
             const guard = ring ? null : garrisons.get(r);
@@ -624,7 +749,7 @@
             if (!ring && !attacking && x.city && x.city.walls) {
                 const want = cityGarrison(x.city.pop, sysKey, x.city.capital), pop = human.total(r), productionPerPerson = tick.food.foodProduction[r] / Math.max(1, pop);
                 for (const g of human.view(r)) {
-                    const occupied = used.get(key(r, g)) || 0, share = Math.min(Math.floor(want * g.population / Math.max(1, pop)), Math.floor(g.population * .06) - occupied);
+                    const row = muster(r, g), share = Math.min(Math.floor(want * g.population / Math.max(1, pop)), Math.floor(g.population * .06) - row.count);
                     if (share < 1)
                         continue;
                     const unit = group(r, g, 0, 'garrison', 'watch', stage), each = .25 * unit.foodNeed + productionPerPerson * .5, n = Math.min(share, Math.floor(remaining(r) / Math.max(1e-4, each)));
@@ -635,19 +760,26 @@
                     force.groups.push(unit);
                     force.mobilized += n;
                     force.requested += n;
-                    bookLevy(key(r, g), occupied + n);
+                    occupy(log, row, n);
                     const watchExtra = n * .25 * unit.foodNeed, watchLabor = n * productionPerPerson * .5;
-                    spend(r, watchExtra, watchLabor);
+                    spend(r, watchExtra, watchLabor, log);
                     force.supply.extraFood += watchExtra;
                     force.supply.lostProduction += watchLabor;
                 }
             }
             if (force.mobilized) {
                 force.travelDays /= force.mobilized;
-                for (const stat of ['attack', 'defense'])
-                    force.traits[stat] = force.groups.reduce((sum: any, g: any) => sum + g.mobilized * g[stat], 0) / force.mobilized;
-                force.training = force.groups.reduce((s: any, g: any) => s + g.mobilized * g.t, 0) / force.mobilized;
-                force.equipment = force.groups.reduce((s: any, g: any) => s + g.mobilized * g.e, 0) / force.mobilized;
+                let attack = 0, defense = 0, training = 0, equipment = 0;
+                for (const g of force.groups) {
+                    attack += g.mobilized * g.attack;
+                    defense += g.mobilized * g.defense;
+                    training += g.mobilized * g.t;
+                    equipment += g.mobilized * g.e;
+                }
+                force.traits.attack = attack / force.mobilized;
+                force.traits.defense = defense / force.mobilized;
+                force.training = training / force.mobilized;
+                force.equipment = equipment / force.mobilized;
             }
             else {
                 const q = quality(sys.reserve[0]?.[0] || 'levy', stage);
@@ -656,29 +788,41 @@
             }
             force.supply.ratio = force.requested ? Math.min(1, force.mobilized / force.requested) : 0;
             force.morale *= .7 + .3 * force.supply.ratio;
-            return Object.assign(force, { comp: compOf(force.groups) });
+            return force;
         }
-        function compOf(groups: any) { const m = new Map(); for (const g of groups) {
-            const k = g.unit + '|' + (g.role === 'standing' ? 's' : g.role === 'garrison' || g.role === 'local' ? 'g' : 'f');
-            m.set(k, (m.get(k) || 0) + g.mobilized);
-        } return [...m].map(([k, n]: any) => { const [u, r] = k.split('|'); return [u, n, r]; }).sort((a: any, b: any) => b[1] - a[1]); }
+        function compOf(groups: readonly { unit: string; role: string; mobilized: number }[]) {
+            const rows: [string, number, string][] = [];
+            for (const g of groups) {
+                const role = g.role === 'standing' ? 's' : g.role === 'garrison' || g.role === 'local' ? 'g' : 'f';
+                const row = rows.find(entry => entry[0] === g.unit && entry[2] === role);
+                if (row) row[1] += g.mobilized;
+                else rows.push([g.unit, g.mobilized, role]);
+            }
+            return rows.sort((a, b) => b[1] - a[1]);
+        }
         function casualties(force: any, combatRate: number, shortage: number, pick: any = null, combatOther: number = 0) {
             for (const g of force.groups) {
                 const chosen = !pick || pick(g);
                 const rates: any = { combat: chosen ? combatRate : combatOther, disease: .006 * g.diseaseRisk * (Math.min(rules.campaignDays, yearDays) / yearDays), starvation: .02 * shortage * (chosen ? 1 : .3) };
+                if (force.exposure && chosen) {
+                    rates.disease += force.exposure.cold + force.exposure.flood;
+                    rates.starvation += force.exposure.thirst;
+                }
                 for (const cause of ['combat', 'disease', 'starvation']) {
                     const requested = Math.min(g.remaining, Math.floor(g.mobilized * clamp(rates[cause], 0, .95)));
                     const actual = -human.adjust(g.source, g.species, g.culture, g.religion, -requested);
-                    g.deaths[cause] += actual;
-                    force.deaths[cause] += actual;
-                    g.remaining -= actual;
-                    if (g._guard)
-                        g._guard.remaining -= actual;
-                    summary[cause] += actual;
-                    summary.deaths += actual;
+                    if (actual !== 0) {
+                        g.deaths[cause] += actual;
+                        force.deaths[cause] += actual;
+                        g.remaining -= actual;
+                        if (g._guard)
+                            g._guard.remaining -= actual;
+                        summary[cause] += actual;
+                        summary.deaths += actual;
+                    }
                     onDeaths(actual, g, cause);
                 }
-                delete g._guard;
+                if (g._guard) delete g._guard;
             }
         }
         const strengthOf = (groups: any, stat: string, morale: number) => groups.reduce((s: any, g: any) => s + g.remaining * (.55 + .45 * g.t) * (.55 + .45 * g.e) * g[stat], 0) * morale;
@@ -715,22 +859,58 @@
             }
             return { tactics, modifiers };
         }
-        function dateRecord(record: any, resultTime: number) {
+        interface CampaignMoment { at: number; dayOffset: number; year?: number; month?: number; day?: number }
+        function dateMoment(moment: CampaignMoment, at: number) {
+            moment.at = at;
+            const { year, month, day } = calendar(at, yearDays);
+            moment.year = year;
+            moment.month = month;
+            moment.day = day;
+        }
+        interface CampaignDates {
+            source: number; target: number; status: string; naval?: { stagingDays?: number };
+            preResultDays: number; durationDays: number; plan: { muster: number; contact: number };
+            resultTime: number; startTime: number; endTime: number;
+            year: number; month: number; startYear: number; endYear: number;
+            timeline: CampaignMoment[];
+            events: (CampaignMoment & { type: string })[];
+        }
+        function dateRecord(record: CampaignDates, resultTime: number, refined = false, minStart = -Infinity) {
+            let staging = 0;
+            if (refined && regions && record.naval && record.preResultDays > 0) {
+                // 初算保留十年步的原年，以便属地、盟友、王朝共用同一个定月键。
+                // 定月时败军可整役提前，胜军若遇封冻则提前渡海，登陆整备后按既定月份交接。
+                const mask = openMonths(record.source, record.target);
+                const offset = (record.plan.muster - record.preResultDays) / yearDays;
+                const baseStart = resultTime - record.preResultDays / yearDays;
+                for (let i = 0; i < 12; i++) {
+                    const time = resultTime - i / 12;
+                    if (baseStart - i / 12 < minStart - 1e-8) break;
+                    if (mask & (1 << (calendar(time + offset, yearDays).month - 1))) {
+                        if (record.status === 'won') staging = i / 12;
+                        else resultTime = time;
+                        break;
+                    }
+                }
+                record.naval.stagingDays = staging * yearDays;
+            }
             record.resultTime = resultTime;
-            record.startTime = resultTime - record.preResultDays / yearDays;
-            record.endTime = record.startTime + record.durationDays / yearDays;
+            // dayOffset 与 durationDays 仍只计算现役天数，岸上整备单列，不延长航程或重复征粮。
+            const start = resultTime - record.preResultDays / yearDays;
+            record.startTime = start - staging;
+            record.endTime = start + record.durationDays / yearDays;
             record.year = Math.floor(resultTime + 1e-9);
             record.month = calendar(resultTime, yearDays).month;
             record.startYear = Math.floor(record.startTime + 1e-9);
             record.endYear = Math.floor(record.endTime + 1e-9);
             for (const node of record.timeline) {
-                node.at = record.startTime + node.dayOffset / yearDays;
-                Object.assign(node, calendar(node.at, yearDays));
+                dateMoment(node, (staging && node.dayOffset < record.plan.contact ? record.startTime : start) + node.dayOffset / yearDays);
             }
             for (const event of record.events) {
-                event.at = record.startTime + event.dayOffset / yearDays;
-                Object.assign(event, calendar(event.at, yearDays));
+                const early = staging && event.type !== 'relief' && (event.dayOffset < record.plan.contact || event.type === 'landing');
+                dateMoment(event, (early ? record.startTime : start) + event.dayOffset / yearDays);
             }
+            if (staging) record.events.sort((a: { at: number }, b: { at: number }) => a.at - b.at);
         }
         const POSTURE: any = { hold: '坚守不出', surrender: '开城投降', sally: '出城逆袭', open: '无兵可守' };
         function chronicle(record: any, engaged: boolean) {
@@ -885,12 +1065,11 @@
             for (const k of ['extraFood', 'lostProduction', 'requested'])
                 force.supply[k] += add.supply[k];
             force.supply.ratio = force.requested ? Math.min(1, force.mobilized / force.requested) : 0;
-            force.comp = compOf(force.groups);
             return n1;
         }
         // 境内二至三程的州县：[区块, 从该区块走向集结地的各段通道]
-        function ringOf(src: any, p: number, maxD: number) {
-            const out: any[] = [], seen: any = new Map([[src, []]]);
+        function ringOf(src: number, p: number, maxD: number) {
+            const out: Origin[] = [], seen = new Map<number, Edge[]>([[src, []]]);
             let frontier = [src];
             for (let d = 1; d <= maxD && frontier.length; d++) {
                 const next = [];
@@ -899,7 +1078,7 @@
                         const b = R.nbr[k], e = R.edges[R.eid[k]];
                         if (e.sea || seen.has(b) || tick.owner[b] !== p)
                             continue;
-                        const path = [e, ...seen.get(a)];
+                        const path = [e, ...seen.get(a)!];
                         seen.set(b, path);
                         next.push(b);
                         if (d >= 2)
@@ -908,6 +1087,53 @@
                 frontier = next;
             }
             return out;
+        }
+        function rollbackRecruitment(rollback: RecruitmentLog) {
+            // 未成战事或攻势取消时不预扣供给：退回征兵已扣的粮、已占用的人口与常备军名额
+            for (const [r, [available, production, extra, labor]] of rollback.food) {
+                tick.food.foodAvailable[r] = available;
+                tick.food.foodProduction[r] = production;
+                tick.food.militaryExtra[r] = extra;
+                tick.food.militaryLaborLoss[r] = labor;
+            }
+            summary.extraFood = rollback.extraFood;
+            summary.lostProduction = rollback.lostProduction;
+            for (const [row, before] of rollback.used) row.count = before;
+            for (const [station, free] of rollback.stations) station.free = free;
+        }
+        interface ReportGroup extends Identity {
+            source: number;
+            role: string;
+            unit: string;
+            ally?: number;
+            mobilized: number;
+            deaths: { combat: number; disease: number; starvation: number };
+        }
+        function reportGroups(groups: readonly ReportGroup[]): ReportGroup[] {
+            const rows: ReportGroup[] = [];
+            const sources = new Map<Muster, ReportGroup[]>();
+            for (const g of groups) {
+                const key = muster(g.source, g);
+                const source = sources.get(key);
+                const row = source?.find(q => q.unit === g.unit && q.role === g.role && q.ally === g.ally);
+                if (row) {
+                    row.mobilized += g.mobilized;
+                    row.deaths.combat += g.deaths.combat;
+                    row.deaths.disease += g.deaths.disease;
+                    row.deaths.starvation += g.deaths.starvation;
+                } else {
+                    const item: ReportGroup = {
+                        source: g.source, species: g.species, culture: g.culture, religion: g.religion,
+                        mobilized: g.mobilized, role: g.role, unit: g.unit,
+                        deaths: { combat: g.deaths.combat, disease: g.deaths.disease, starvation: g.deaths.starvation }
+                    };
+                    if (g.ally !== undefined) item.ally = g.ally;
+                    if (source) source.push(item);
+                    else sources.set(key, [item]);
+                    rows.push(item);
+                }
+            }
+            return rows;
         }
         function resolve(x: any) {
             if (!tick || tick.year !== x.year)
@@ -921,7 +1147,7 @@
             campaigns.push(record);
             summary.campaigns++;
             const naval = !!(edge && edge.sea && x.naval);
-            if (!edge || (edge.sea && !naval) || !((edge.a === x.source && edge.b === x.target) || (edge.b === x.source && edge.a === x.target))) {
+            if (!edge || (naval && !openMonths(x.source, x.target)) || (edge.sea && !naval) || !((edge.a === x.source && edge.b === x.target) || (edge.b === x.source && edge.a === x.target))) {
                 chronicle(record, false);
                 return record;
             }
@@ -936,15 +1162,12 @@
                 return record;
             }
             edge = { ...edge, km: record.route.km };
-            // 不成战事的回滚快照：征兵会预扣供给（spend）、占用人口（used）并抽调常备军名额（station.free）。
-            // 两军合计不足门槛只算边境摩擦、不动员，此时须全数退回——否则账上无人动员、粮仓却已扣粮。
-            const rollback: MobilizationJournal = {
-                food: new Map(), levies: new Map(), stations: new Map(),
+            const rollback: RecruitmentLog = {
+                food: new Map(), used: new Map(), stations: new Map(),
                 extraFood: summary.extraFood, lostProduction: summary.lostProduction
             };
-            journal = rollback;
-            const attacker = recruit(x.source, 'attacker', x, edge);
-            const defender = recruit(x.target, 'defender', x, edge);
+            const attacker = recruit(rollback, x.source, 'attacker', x, edge);
+            const defender = recruit(rollback, x.target, 'defender', x, edge);
             record.forces = { attacker, defender };
             // 盟军：盟国从自己与目标接壤的地区出兵，沿各自的通道赶到战场，与主力合为一军
             if (x.allies) {
@@ -957,7 +1180,7 @@
                         const rt = routeFor(e2, al.source);
                         if (!rt)
                             continue;
-                        const f = recruit(al.source, 'attacker', { ...x, attacker: al.p, stage: al.stage, cohesion: al.cohesion, objective: 'border', religion: undefined }, { ...e2, km: rt.km });
+                        const f = recruit(rollback, al.source, 'attacker', { ...x, attacker: al.p, stage: al.stage, cohesion: al.cohesion, objective: 'border', religion: undefined }, { ...e2, km: rt.km });
                         const n = mergeForce(side === 'attacker' ? attacker : defender, f, al.p);
                         if (n > 0)
                             record.allies[side].push({ p: al.p, source: al.source, mobilized: n, route: rt });
@@ -968,7 +1191,7 @@
             // 战争门槛：两军合计不足千人不成战事。先从境内更远的州县续征；仍不足千人，只算边境摩擦或部族归附，不记入战史
             const total = () => attacker.mobilized + defender.mobilized;
             if (total() < MIN_WAR && attacker.requested) {
-                for (const [side, force, src] of [['attacker', attacker, x.source], ['defender', defender, x.target]]) {
+                for (const [side, force, src] of [['attacker', attacker, x.source], ['defender', defender, x.target]] as const) {
                     if (total() >= MIN_WAR)
                         break;
                     const p = x[side];
@@ -976,10 +1199,9 @@
                         continue;
                     const ring = ringOf(src, p, 3);
                     if (ring.length)
-                        mergeForce(force, recruit(src, side, x, edge, ring));
+                        mergeForce(force, recruit(rollback, src, side, x, edge, ring));
                 }
             }
-            journal = null;
             if (total() < MIN_WAR) {
                 campaigns.pop();
                 summary.campaigns--;
@@ -994,19 +1216,31 @@
                     minor.reason = 'cede';
                     minor.control.to = x.attacker;
                 } // 弱邻不敢一战，割地求和
-                // 边境摩擦不预扣供给：退回征兵已扣的粮、已占用的人口与常备军名额
-                const f = tick.food;
-                for (const [r, v] of rollback.food) {
-                    [f.foodAvailable[r], f.foodProduction[r], f.militaryExtra[r], f.militaryLaborLoss[r]] = v;
-                }
-                summary.extraFood = rollback.extraFood;
-                summary.lostProduction = rollback.lostProduction;
-                for (const [k, v] of rollback.levies) {
-                    if (v === undefined) used.delete(k);
-                    else used.set(k, v);
-                }
-                for (const [station, free] of rollback.stations) station.free = free;
+                rollbackRecruitment(rollback);
                 return minor;
+            }
+            // 援军与续征全部到齐后只汇总一次。未成战的试探不保留军报。
+            attacker.comp = compOf(attacker.groups);
+            defender.comp = compOf(defender.groups);
+            if (regions && !naval) {
+                // 死亡先于战役定月入账。按受威胁月份的占比算期望暴露，避免定月后重扣人口。
+                // 白灾频度已含寒潮期风速，水源间距则优先取本次方向的连续绝水路程。
+                const r = x.target, i = Math.min(Math.floor(x.year / 10), (atlas?.pulse.dT.length ?? 1) - 1);
+                const cold = clamp((-regions.coldestMonthT[r] - 4 - (atlas?.pulse.dT[i] ?? 0)) / 25, 0, 1);
+                const frost = 1 - regions.frostFreeMonths[r] / 12;
+                const distance = waterGaps.get(x.source * (R.nR + 1) + r) ?? regions.waterSpacingKm[r];
+                const extra = climate?.dryDistance(x.source, r, Math.max(0, edge.km - distance)) ?? 0;
+                const gap = clamp((distance + extra - 35) / 160, 0, 1);
+                const march = clamp((attacker.travelDays + 3) / 30, 0, 1);
+                let floodMonths = 0;
+                if (edge.river > 0 && regions.riverRegime[r] === 3)
+                    for (let mask = regions.wetSeasonMask[r] & regions.growingSeasonMask[r]; mask; mask &= mask - 1)
+                        floodMonths++;
+                attacker.exposure = {
+                    cold: .035 * march * frost * cold * regions.hazardFreq.blizzard[r],
+                    thirst: .04 * march * gap * (1 - regions.irrigationRel[r] * (1 - (climate?.waterStress[r] ?? 0))),
+                    flood: .024 * (floodMonths / 12) * regions.sedimentRisk[r] * regions.hazardExposure.flood[r]
+                };
             }
             // 海战：渡海之前，守方的舰队出港拦截；攻方要有足够的船只载兵。舰队败退则登陆落空，取胜才能登陆作战
             const canSail = attacker.requested && attacker.supply.ratio >= .25 && attacker.mobilized >= Math.max(300, .06 * defender.mobilized);
@@ -1169,26 +1403,29 @@
                 pressure[x.source] += attacker.mobilized;
                 pressure[x.target] += attacker.mobilized + defender.mobilized;
             }
+            if (!engaged) rollbackRecruitment(rollback);
             chronicle(record, engaged);
-            summary.mobilized += attacker.mobilized + defender.mobilized;
-            const count = (f: any) => (Object.values(f.deaths) as number[]).reduce((a: any, b: any) => a + b, 0), deaths = count(attacker) + count(defender);
-            const exposure = new Map();
-            for (const region of [x.source, x.target])
-                exposure.set(region, { region, combat: engaged && region === x.target, mobilized: 0, deaths: 0 });
-            for (const force of [attacker, defender])
-                for (const g of force.groups) {
-                    let local = exposure.get(g.source);
-                    if (!local)
-                        exposure.set(g.source, local = { region: g.source, combat: false, mobilized: 0, deaths: 0 });
-                    local.mobilized += g.mobilized;
-                    local.deaths += g.deaths.combat + g.deaths.disease + g.deaths.starvation;
+            if (engaged) {
+                summary.mobilized += attacker.mobilized + defender.mobilized;
+                const deaths = totalLosses(attacker.deaths) + totalLosses(defender.deaths);
+                const exposure = new Map();
+                for (const region of [x.source, x.target])
+                    exposure.set(region, { region, combat: region === x.target, mobilized: 0, deaths: 0 });
+                for (const force of [attacker, defender])
+                    for (const g of force.groups) {
+                        let local = exposure.get(g.source);
+                        if (!local)
+                            exposure.set(g.source, local = { region: g.source, combat: false, mobilized: 0, deaths: 0 });
+                        local.mobilized += g.mobilized;
+                        local.deaths += g.deaths.combat + g.deaths.disease + g.deaths.starvation;
+                    }
+                if (attacker.mobilized + defender.mobilized) {
+                    const effect = { id: `effect-${record.id}`, campaignId: record.id, kind: 'war', startYear: record.startTime, endYear: record.endTime,
+                        regions: [...exposure.keys()], participants: [x.attacker, x.defender, ...(record.allies ? [...record.allies.attacker, ...record.allies.defender].map((a: { p: number }) => a.p) : [])].filter((p: number) => p >= 0),
+                        exposure: [...exposure.values()], severity: clamp(deaths / Math.max(1, attacker.mobilized + defender.mobilized) * 4, 0, 1), consequences: { mobilized: attacker.mobilized + defender.mobilized, deaths, controlChanged: won, reason: record.reason } };
+                    effects.push(effect);
+                    effectByCampaign.set(record.id, effect);
                 }
-            if (attacker.mobilized + defender.mobilized) {
-                const effect = { id: `effect-${record.id}`, campaignId: record.id, kind: 'war', startYear: record.startTime, endYear: record.endTime,
-                    regions: [...new Set([x.source, x.target, ...attacker.groups.map((g: any) => g.source), ...defender.groups.map((g: any) => g.source)])], participants: [x.attacker, x.defender, ...(record.allies ? [...record.allies.attacker, ...record.allies.defender].map((a: any) => a.p) : [])].filter((p: any) => p >= 0),
-                    exposure: [...exposure.values()], severity: clamp(deaths / Math.max(1, attacker.mobilized + defender.mobilized) * 4, 0, 1), consequences: { mobilized: attacker.mobilized + defender.mobilized, deaths, controlChanged: won, reason: record.reason } };
-                effects.push(effect);
-                effectByCampaign.set(record.id, effect);
             }
             if (record.allies)
                 for (const side of ['attacker', 'defender'])
@@ -1200,27 +1437,8 @@
                         al.deaths = d;
                     }
             // 战报保留人口来源、兵种与分项阵亡数；同来源同兵种的几支合并为一条并累加 mobilized 与 deaths
-            for (const force of [attacker, defender]) {
-                const m = new Map();
-                for (const g of force.groups) {
-                    const k = `${g.source},${g.species},${g.culture},${g.religion},${g.unit},${g.role},${g.ally ?? ''}`, o = m.get(k);
-                    const gd = g.deaths || { combat: 0, disease: 0, starvation: 0 };
-                    if (o) {
-                        o.mobilized += g.mobilized;
-                        o.deaths.combat += gd.combat || 0;
-                        o.deaths.disease += gd.disease || 0;
-                        o.deaths.starvation += gd.starvation || 0;
-                    }
-                    else
-                        m.set(k, {
-                            source: g.source, species: g.species, culture: g.culture, religion: g.religion,
-                            mobilized: g.mobilized, role: g.role, unit: g.unit,
-                            deaths: { combat: gd.combat || 0, disease: gd.disease || 0, starvation: gd.starvation || 0 },
-                            ...(g.ally !== undefined ? { ally: g.ally } : {})
-                        });
-                }
-                force.groups = [...m.values()];
-            }
+            attacker.groups = reportGroups(attacker.groups);
+            defender.groups = reportGroups(defender.groups);
             const guard = garrisons.get(x.target);
             if (guard) {
                 const last = guard.fort.log[guard.fort.log.length - 1];
@@ -1248,12 +1466,13 @@
             if (effect)
                 effect.consequences.controlChanged = owner !== record.control.from;
         }
-        function endTick() { used.clear(); garrisons.clear(); tick = null; }
+        function endTick() { used.fill(undefined); garrisons.clear(); tick = null; }
         function refineYears(refine: any, { earliest }: any = {}) {
             for (const c of campaigns) {
                 const time = refine(c.attacker, c.calculatedThroughYear, c);
-                dateRecord(c, time);
-                if (earliest && c.startTime < earliest(c) - 1e-8)
+                const minStart = earliest ? earliest(c) : -Infinity;
+                dateRecord(c, time, true, minStart);
+                if (earliest && c.startTime < minStart - 1e-8)
                     throw Error('战役开始时间早于参战政权成立：' + c.id);
             }
             for (const e of effects) {
@@ -1271,10 +1490,10 @@
                     m[0] = refine(a.p, m[0]);
             }
         }
-        const campaignById = (id: string) => campaigns.find((c: any) => c.id === id);
+        const campaignById = (id: string) => campaigns.find(c => c.id === id);
         const output = () => ({ version: 3, rules, yearDays, campaigns, effects, summary, armies: [...armies.values()].filter((a: any) => a.log.some((r: any) => r[2] > 0)).map((a: any) => ({ p: a.p, log: a.log, moves: a.moves })),
             model: '军制由一国都城接纳的军事思潮决定：常备兵领饷在营、驻守都城与边地并随战事调防，应召兵只在战时集结。有城墙的城市与关堡由守军据守，援军赶到之前守军坚守、投降或出城逆袭；城破、粮尽、解围或撤围各按兵力、城防与时限结算。年度供给先供居民，军需只计算额外消耗、运输与劳动力机会成本。' });
-        return { beginTick, deploy, frontierStrength, resolve, setControl, endTick, refineYears, output, remaining, campaignById, yearDays };
+        return { beginTick, deploy, withdraw, frontierStrength, openMonths, resolve, setControl, endTick, refineYears, output, remaining, campaignById, yearDays };
     }
     G.Military = { MIN_WAR, DEFAULTS, UNITS, SYSTEMS, SYSTEM_ORDER, systemFor, cityGarrison, validateRules, create, atTime };
 })(typeof self !== 'undefined' ? self : globalThis);

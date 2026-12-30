@@ -245,13 +245,13 @@ func TestStorageLocationMigrateKeepBackupAndCleanup(t *testing.T) {
 	if !setRes.CleanedOld || setRes.KeptBackup {
 		t.Fatalf("cleanupOld 生效状态不符: %+v", setRes)
 	}
-	if _, err := os.Stat(filepath.Join(dirB, "contents", blobA)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(v2SharedBlobsDir(dirB), blobA)); !os.IsNotExist(err) {
 		t.Fatalf("cleanupOld 后旧受管 blob 应已移除")
 	}
 	if data, err := os.ReadFile(userNoteB); err != nil || string(data) != "do-not-delete" {
 		t.Fatalf("cleanupOld 不得删除用户无关文件: err=%v data=%q", err, string(data))
 	}
-	if _, err := os.Stat(filepath.Join(dirC, "contents", blobA)); err != nil {
+	if _, err := os.Stat(filepath.Join(v2SharedBlobsDir(dirC), blobA)); err != nil {
 		t.Fatalf("新目录 C 应包含完整迁移后的 blob: %v", err)
 	}
 }
@@ -372,4 +372,51 @@ func TestDirectoryClaimsAcrossSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened.Close()
+}
+
+func TestStorageLocationRejectEmptyPathAndRollbackFailedMigrate(t *testing.T) {
+	root := t.TempDir()
+	defDir := filepath.Join(root, "world-data")
+	customDir := filepath.Join(root, "custom-A")
+	cfgPath := filepath.Join(root, "state", storageConfigFileName)
+	h := &handler{
+		dataDir:        customDir,
+		defaultDataDir: defDir,
+		configPath:     cfgPath,
+		handler:        http.NotFoundHandler(),
+	}
+	srv := httptest.NewServer(h)
+	defer h.releaseSaveDirectory()
+	defer srv.Close()
+
+	blobA := putTestBlob(t, srv.URL, []byte("rollback-blob-a"))
+	putTestKV(t, srv.URL, "world-store", "worlds", `[{"key":"w1","name":"测试星"}]`)
+
+	// R2-04: 未设置 reset=true 且 path 为空，必须返回 400 而不能静默回迁默认目录。
+	code, _ := postJSON(t, srv.URL+"/__planet_data__/location/set", storageSetRequest{Mode: "migrate"}, srv.URL)
+	if code != http.StatusBadRequest {
+		t.Fatalf("empty path without reset should 400, got %d", code)
+	}
+	if !sameDirPath(h.currentDataDir(), customDir) {
+		t.Fatalf("dataDir should remain customDir, got %s", h.currentDataDir())
+	}
+
+	// R2-02: 构造一个损坏的 blob 让第二次复制触发校验失败，验证第一次成功复制的文件已被回滚清理。
+	badSum := sha256.Sum256([]byte("other"))
+	badName := hex.EncodeToString(badSum[:])
+	if err := os.WriteFile(filepath.Join(customDir, "contents", badName), []byte("corrupted-content"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	targetDir := filepath.Join(root, "failed-target")
+	code, _ = postJSON(t, srv.URL+"/__planet_data__/location/set", storageSetRequest{Path: targetDir, Mode: "migrate"}, srv.URL)
+	if code != http.StatusInternalServerError {
+		t.Fatalf("migrate with corrupted blob should fail 500, got %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(targetDir, "contents", blobA)); !os.IsNotExist(err) {
+		t.Fatalf("failed migrate must roll back already copied blob %s", blobA)
+	}
+	files, _, err := listManagedFiles(targetDir)
+	if err != nil || len(files) != 0 {
+		t.Fatalf("failed migrate targetDir must have 0 managed files, got %d err=%v", len(files), err)
+	}
 }

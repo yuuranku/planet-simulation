@@ -3,9 +3,12 @@
   function bankStations(st: any): any {
     let cached = stationsBySite.get(st.site);
     if (cached) return cached;
-    const lines = [...st.site.rivers || [], ...st.skeleton?.creeks || []];
-    const stations: any[] = [], grid = new Grid(48);
-    for (const [channel, line] of lines.entries()) {
+    const stations: { x: number; y: number; dx: number; dy: number; width: number; channel: number }[] = [], grid = new Grid(48);
+    for (const {x,y,ux,uy,channel} of shoreFrontages(st.site)) {
+      grid.insertBox(stations.length, x - 31, y - 31, x + 31, y + 31);
+      stations.push({ x, y, dx: ux, dy: uy, width: 0, channel: -1-channel });
+    }
+    for (const [channel, line] of (st.skeleton?.creeks || []).entries()) {
       let next = 7;
       for (let i = 3; i < line.length; i += 3) {
         const ax = line[i - 3], ay = line[i - 2], dx = line[i] - ax, dy = line[i + 1] - ay, span = Math.hypot(dx, dy);
@@ -61,19 +64,19 @@
   }
   function bankHousing(ctx: any, reservedLots: any[], fits2: any): any {
     const { st, b, o, p } = ctx;
-    if (b.village || b.area < 220 || !st.skeleton?.creeks && !st.site.rivers?.length) return [];
-    const index = bankStations(st), near: any[] = [];
+    if ((b.village && !b.suburb) || b.area < 220 || !st.skeleton?.creeks?.length && !b.openRiverbank) return [];
+    const index = bankStations(st), near: number[] = [];
     index.grid.query(...b.bbox, near, index.stamp, ++index.mark);
     if (!near.length) return [];
     const occupied: any[] = [];
     for (let i = 0; i < o.parts.length; i += 8) occupied.push(o.parts.slice(i, i + 8));
-    const built: any[] = [], lanes: any[] = [], bankRoutes: Map<any, any> = /* @__PURE__ */ new Map(), placed: Set<any> = /* @__PURE__ */ new Set();
+    const built: any[] = [], lanes: any[] = [], bankRoutes: Map<any, any> = /* @__PURE__ */ new Map(), placed: Set<number> = /* @__PURE__ */ new Set();
     for (let i = 0; i < o.lanes.length; i += 5) lanes.push(o.lanes.slice(i, i + 5));
     near.sort((a, b2) => a - b2);
     for (const n of [...near, ...near.slice().reverse()]) {
       const { x, y, dx, dy, width, channel } = index.stations[n], seed = hash32(p.seed, "bank frontage", n);
       const frontage = 8.5 + (seed & 7) * 0.53, depth = 6.8 + (seed >>> 5 & 7) * 0.44;
-      for (const side of [-1, 1]) {
+      for (const side of channel < 0 ? [1] : [-1, 1]) {
         const key = channel * 2 + (side === 1 ? 1 : 0), station = n * 2 + (side === 1 ? 1 : 0);
         if (placed.has(station)) continue;
         const anchors = bankRoutes.get(key) || [];

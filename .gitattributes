@@ -11,6 +11,7 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 *.md text eol=lf
+windows/server.py text eol=crlf
 # Preserve the packaged site byte for byte, including its existing line endings.
 site/** -text
 *.ttf binary

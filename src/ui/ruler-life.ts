@@ -15,10 +15,10 @@
         return CN[Math.floor(n / 10)] + '十' + (n % 10 ? CN[n % 10] : ''); return String(n); };
     function rng(seed: number): () => number { let a = seed | 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
     const pick = <T,>(r: () => number, a: readonly T[]): T => a[Math.floor(r() * a.length) % a.length];
-    const HD = G.HistoryDate, mon = (y: any) => HD.time(y), D = (y: any) => HD.label(y); // 生平按月记，同一年里的先后一目了然
+    const HD = G.HistoryDate, mon = (y: number) => HD.time(y), D = (y: number) => HD.label(y); // 生平按月记，同一年里的先后一目了然
     // 生月：独立的随机流，不扰动原有的文字抽签；保证即位时的岁数正好是记载的即位年龄
     const calendarRate=(H: any,r: any)=>r[11]===undefined ? 1 : (H.calendar?.yearDays ?? 365.25)*(H.calendar?.dayHours ?? 24)/(365.25*24);
-    const bornOf = (p: any, k: any, r: any, H: any) => mon(r[0] - ((r[7] || 30) + rng((p + 1) * 15485863 + k * 32452843 + (H.W || 0) + 1)() * .9)/calendarRate(H,r));
+    const bornOf = (p: any, k: any, r: any, H: any) => mon(r[0] - ((r[7] ?? 30) + rng((p + 1) * 15485863 + k * 32452843 + (H.W || 0) + 1)() * .9)/calendarRate(H,r));
     // 世系先抽取上位方式，实际年龄可能来自另一份任期表。新旧存档共用校验，不改写历史。
     function accession(H: any,p: any,i: any) {
         const R=H.polities[p].rulers, r=R[i], prev=R[i-1];
@@ -41,7 +41,7 @@
             return null;
         const rand = rng((p + 1) * 7919 + i * 104729 + (H.W || 0));
         const nx = R[i + 1] || null, pv = i ? R[i - 1] : null, end = q.died === null || q.died === undefined ? H.E : q.died;
-        const acc = accession(H,p,i), nextAcc = nx && accession(H,p,i+1), accAge = r[7] || 30, fate = r[8] || (nx ? 'ill' : q.died === null || q.died === undefined ? 'reigning' : 'ill'), after = r[9] || 0;
+        const acc = accession(H,p,i), nextAcc = nx && accession(H,p,i+1), accAge = r[7] ?? 30, fate = r[8] || (nx ? 'ill' : q.died === null || q.died === undefined ? 'reigning' : 'ill'), after = r[9] || 0;
         const start = r[0], stop = nx ? nx[0] : end, reign = Math.max(0, stop - start);
         const currentUnknown = !!q.creationCurrent?.rulerUnresolved && i === R.length - 1 && fate === 'reigning';
         const tenure = HD.duration(start, fate === 'reigning' && !currentUnknown ? H.E + 11 / 12 : stop);
@@ -123,9 +123,10 @@
                 ev(t, 'idea', `${ageAt(t)} 岁，朝廷接纳${H.ideas[k].name}思潮${ideas.length > 2 && k === ideas[1][0] ? `；在位期间共接纳${cnNum(ideas.length)}种新思潮` : ''}。`);
         }
         // 奇观与重大工程营建记述（1.6.6）
-        const appData = G.app && G.app.data;
-        const allWonders = (H.wonders || (appData && appData.wonders) || []);
-        const allWorks = (H.works || (appData && appData.works) || []);
+        const isSurface = H === G.app?.history;
+        const appData = isSurface ? G.app?.data : null;
+        const allWonders = H.wonders || appData?.wonders || [];
+        const allWorks = H.works || appData?.works || [];
         const reignEnd = nx ? stop : end + 1;
         const builtWonders = allWonders.filter((w: any) => w.builder && w.builder.p === p && w.start >= start && w.start < reignEnd);
         const builtWorks: any[] = [];

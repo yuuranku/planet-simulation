@@ -1,8 +1,8 @@
-    const HER_COL: any = { religious: '#6b3fa0', war: '#a8322a', culture: '#8a6a2e' };
+    const HER_COL: Record<string, string> = { religious: '#6b3fa0', war: '#a8322a', culture: '#8a6a2e' };
     // 遗迹图标与城市符号：与历史时间线共用 app/icons.js
     const HER_ICON = G.MapIcons.GLYPH;
-    const herKey = (o: any) => o.cat === 'war' && o.kind === 'ruin' ? 'burned' : o.kind;
-    const herSvg = (k: any, col: any, size: any = 20) => G.MapIcons.svgBadge(k, col, size);
+    const herKey = (o: {cat:string; kind:string}) => o.cat === 'war' && o.kind === 'ruin' ? 'burned' : o.kind;
+    const herSvg = (k: string, col: string, size = 20) => G.MapIcons.svgBadge(k, col, size);
     MapView.HER_COL = HER_COL;
     MapView.HER_ICON = HER_ICON;
     MapView.herKey = herKey;
@@ -54,7 +54,12 @@
         }
         return { iconBox, textSpec: picked };
     };
-    MP._drawPoiText = function (this: any, label: any, spec: any, style: any) {
+    MP._drawPoiText = function (
+        this: any,
+        label: string,
+        spec: { tx: number; ty: number; align: CanvasTextAlign; size: number } | null,
+        style: { weight?: number | string; halo?: number; haloColor?: string; color: string }
+    ) {
         if (!spec) return;
         const c = this.ctx;
         c.save();
@@ -64,27 +69,56 @@
         c.lineJoin = 'round';
         c.lineWidth = style.halo || 3.1;
         c.strokeStyle = style.haloColor || 'rgba(255,253,247,0.95)';
-        c.strokeText(label, spec.tx, spec.ty);
         c.fillStyle = style.color;
-        c.fillText(label, spec.tx, spec.ty);
+        drawLabelMap(this.terrain3d, c, label, spec.tx, spec.ty);
         c.restore();
     };
-    MP.drawWonder = function (this: any, w: any, sx: any, sy: any, overlaps: any, reserve: any, lv: any, id: any, label: any, PH: any, LS: any, LP: any) {
-        const c = this.ctx, R = wonderRadius(w, lv);
+    MP.drawWonder = function (this: any, w: { proto:string; now:string; culture:string; x:number; y:number; city:number; prestige:number; legendary?:boolean; vague:number },
+        sx:number, sy:number, overlaps:(x0:number,y0:number,x1:number,y1:number)=>boolean, reserve:(box:number[])=>void,
+        lv:number, id:string, label:string, PH:boolean, LS:number, LP:number) {
+        const c = this.ctx, terrain = this.terrain3d?.active ? this.terrain3d : null;
+        let model: TerrainPlacement|null = terrain?.wonder(w) ?? null;
+        if (model?.hidden) return;
+        const originX = sx, originY = sy;
+        let R = wonderRadius(w, lv);
+        if (model) {
+            sx = model.x;
+            sy = model.y + (model.bottom - model.top) / 2;
+            R = Math.max(model.radius, (model.top + model.bottom) / 2);
+        }
+        const baseLabel = label;
         if (w.legendary) label += ' · 传说方位';
-        const wantText = w.prestige >= 82 || lv >= 1;
+        const hostCityLabel = w.city >= 0 ? this._drawnCityLabels?.get(w.city) : undefined;
+        // 同址宿主城已绘出完全相同的城名（例如奇观城）时，仅绘上移奇观徽标，不重复写第二遍地名。
+        const dupHostName = !w.legendary && hostCityLabel !== undefined && hostCityLabel === baseLabel;
+        const wantText = (w.prestige >= 82 || lv >= 1) && !dupHostName;
         const col = w.now === 'ruin' || w.now === 'lost' ? '#6f6150' : '#7a5210';
-        const tStyle: any = { size: w.prestige >= 88 ? 11.5 : 10.8, weight: 700, color: col, halo: 3.1, haloColor: 'rgba(255,253,247,0.95)' };
-        const place=(x: any,y: any)=>this._placePoiAtomic(x,y,R,wantText?label:null,tStyle,overlaps,reserve,lv,id,PH,LS,LP);
-        let res: any=place(sx,sy);
+        const tStyle = { size: w.prestige >= 88 ? 11.5 : 10.8, weight: 700, color: col, halo: 3.1, haloColor: 'rgba(255,253,247,0.95)' };
+        const place=(x:number,y:number,radius=R)=>this._placePoiAtomic(x,y,radius,wantText?label:null,tStyle,overlaps,reserve,lv,id,PH,LS,LP);
+        let res=place(sx,sy);
         // 独立奇观可能与后建的首都同址。只移动符号，原址仍用于取景和范围标注。
-        const originX=sx, originY=sy;
-        if(!res && lv>=2 && w.city<0 && this.cityDots.some((d: any)=>Math.hypot(d.x-sx,d.y-sy)<16)) {
-            for(const [dx,dy] of [[0,-27],[0,27],[-27,0],[27,0]]) {
-                const x=sx+dx, y=sy+dy;
-                if(x<R || x>this.vw-R || y<R || y>this.vh-R)continue;
-                res=place(x,y);
-                if(!res)continue;
+        if (!res && lv >= 2 && this.cityDots.some((d: {x: number; y: number; r?: number}) =>
+            Math.hypot(d.x - originX, d.y - originY) < R + (d.r ?? 8))) {
+            const gap = model ? 2 * R + 12 : 27;
+            for (const [dx,dy] of [[0,-gap],[0,gap],[-gap,0],[gap,0]]) {
+                let x = sx + dx, y = sy + dy, nextR = R;
+                if (x < R || x > this.vw - R || y < R || y > this.vh - R) continue;
+                const moved: TerrainPlacement | null = model ? terrain.wonder(w, ...terrain.pick(x, y + (model.top - model.bottom) / 2)) : null;
+                if (model && (!moved || moved.hidden)) continue;
+                if (moved) {
+                    x = moved.x;
+                    y = moved.y + (moved.bottom - moved.top) / 2;
+                    nextR = Math.max(moved.radius, (moved.top + moved.bottom) / 2);
+                }
+                res = place(x, y, nextR);
+                if (!res) continue;
+                R = nextR;
+                if (moved) {
+                    model = moved;
+                    sx = x;
+                    sy = y;
+                    break;
+                }
                 c.save();
                 c.beginPath();
                 c.moveTo(sx+dx*.32,sy+dy*.32);
@@ -111,24 +145,46 @@
             c.restore();
         }
         this.wonderDots.push({ wonder: w, x: sx, y: sy, r: R });
-        this.symbols.wonder(c, sx, sy, w, R);
+        if (model) terrain.submitCity(model);
+        else this.symbols.wonder(c, sx, sy, w, R);
         this._drawPoiText(label, res.textSpec, tStyle);
     };
-    MP.drawNatural = function (this: any, nat: any, sx: any, sy: any, overlaps: any, reserve: any, lv: any, id: any, label: any, PH: any, LS: any, LP: any) {
-        const c = this.ctx, R = naturalRadius(nat, lv);
+    MP.drawNatural = function (this: any, nat: any, sx: number, sy: number, overlaps: (x0:number,y0:number,x1:number,y1:number)=>boolean, reserve: (box:number[])=>void, lv: number, id: string, label: string, PH: boolean, LS: number, LP: number) {
+        const c = this.ctx, terrain = this.terrain3d?.active ? this.terrain3d : null;
+        const model: TerrainPlacement|null = terrain?.landform(nat) ?? null;
+        if (model?.hidden) return;
+        if (model) {
+            sx = model.x;
+            sy = model.y + (model.bottom-model.top)/2;
+        }
+        const R = model ? Math.max(model.radius,(model.bottom+model.top)/2) : naturalRadius(nat, lv);
         const wantText = nat.prestige >= 86 || lv >= 1;
         const tStyle: any = { size: 10.6, weight: 600, color: nat.col || '#1f5e54', halo: 3, haloColor: 'rgba(255,253,247,0.93)' };
-        const res = this._placePoiAtomic(sx, sy, R, wantText ? label : null, tStyle, overlaps, reserve, lv, id, PH, LS, LP);
+        // 大坝与瀑布常落在同一个河网节点。仅错开图标和点击框，保留原始取景点。
+        const points: {x:number; y:number}[] = this.workHitCache?.workPoints || [];
+        const clear = (x:number,y:number) => !points.some(p => Math.hypot(x-p.x,y-p.y)<R+12);
+        const place = (x:number,y:number) => this._placePoiAtomic(x,y,R,wantText ? label : null,tStyle,
+            overlaps,reserve,lv,id,PH,LS,LP);
+        let res;
+        if (!model && lv >= 1 && !clear(sx,sy)) {
+            const gap = R + 21;
+            for (const [x,y] of [[sx,sy-gap],[sx,sy+gap],[sx-gap,sy],[sx+gap,sy]]) {
+                if (x<R || x>this.vw-R || y<R || y>this.vh-R || !clear(x,y)) continue;
+                res=place(x,y);
+                if (res) { sx=x; sy=y; break; }
+            }
+        } else res=place(sx,sy);
         if (!res) return;
         this.naturalDots.push({ natural: nat, x: sx, y: sy, r: R });
-        this.symbols.natural(c, sx, sy, nat, R);
+        if (model) terrain.submitCity(model);
+        else this.symbols.natural(c, sx, sy, nat, R);
         this._drawPoiText(label, res.textSpec, tStyle);
     };
-    MP.wonderAt = function (this: any, sx: any, sy: any) {
-        let best: any = null, bd: any = 12;
+    MP.wonderAt = function (this: any, sx:number, sy:number) {
+        let best = null, bd = Infinity;
         for (const d of (this.wonderDots || [])) {
             const dd = Math.hypot(d.x - sx, d.y - sy);
-            if (dd < bd && (!d.pip || dd < 4.5)) { bd = dd; best = d.wonder; }
+            if (dd < bd && dd < (d.pip ? 4.5 : Math.max(12,d.r))) { bd = dd; best = d.wonder; }
         }
         if (best) return best;
         const hit = (this.hits || []).find((h: any) => h.id?.startsWith('wonder:') && sx >= h.box[0] && sx <= h.box[2] && sy >= h.box[1] && sy <= h.box[3]);
@@ -156,11 +212,11 @@
         return G.PoiRender.hitWork(sx, sy, this.workHitCache, { W: this.W, vx: this.view.x, vy: this.view.y, s: this.view.s }, maxDist || 9);
     };
     // 单击只认已画出的标记、文字和工程段。滚轮的邻近取景不能抢走空白处的点击。
-    MP.detailAt = function (this: any, sx: any, sy: any) {
-        if (!this.detail.supported) return null;
+    MP.detailAt = function (this: any, sx: number, sy: number) {
+        if (!this.d || !this.detail.supported) return null;
         const poi = this.app.tab==='human' && ['poi','heritage'].includes(this.app.topic());
         if(poi) {
-            const o=this.d.heritage[this.heritageAt(sx,sy)];
+            const o=(this.d.heritage || [])[this.heritageAt(sx,sy)];
             if(o)return {kind:'heritage',id:o.id,segIndex:0};
         }
         const fort = this.fortAt(sx, sy);
@@ -180,17 +236,19 @@
         // 1.6.7：彻底取消工程悬停高光与触发 draw() 重绘，保留空接口向后兼容
         this.hoverWorkId = null;
     };
-    MP.drawHeritage = function (this: any, o: any, sx: any, sy: any, overlaps: any, reserve: any, lv: any, id: any, label: any, PH: any, LS: any, LP: any) {
+    MP.drawHeritage = function (this: any, o: { imp: number; cat: string; kind: string; city?: number; mergedCity?: number }, sx: number, sy: number, overlaps: (x0: number, y0: number, x1: number, y1: number) => boolean, reserve: (box: number[]) => void, lv: number, id: string, label: string, PH: boolean, LS: number, LP: number) {
         const c = this.ctx, R = o.imp >= 3 ? 9.5 : 8.2;
-        const wantText = o.imp >= 2 || lv >= 2;
-        const tStyle: any = { size: o.imp >= 3 ? 11.5 : 10.8, weight: 600, color: HER_COL[o.cat] || '#444', halo: 3, haloColor: 'rgba(255,255,255,0.92)' };
+        const hostCi = typeof o.city === 'number' && o.city >= 0 ? o.city : (typeof o.mergedCity === 'number' ? o.mergedCity : -1);
+        const dupHostName = hostCi >= 0 && this._drawnCityLabels?.get(hostCi) === label;
+        const wantText = (o.imp >= 2 || lv >= 2) && !dupHostName;
+        const tStyle = { size: o.imp >= 3 ? 11.5 : 10.8, weight: 600, color: HER_COL[o.cat] || '#444', halo: 3, haloColor: 'rgba(255,255,255,0.92)' };
         const res = this._placePoiAtomic(sx, sy, R, wantText ? label : null, tStyle, overlaps, reserve, lv, id, PH, LS, LP);
         if (!res) return;
         this.heritageDots.push({ i: +id.split(':')[1], x: sx, y: sy });
         G.MapIcons.drawBadge(c, sx, sy, herKey(o), HER_COL[o.cat], R);
         this._drawPoiText(label, res.textSpec, tStyle);
     };
-    MP.heritageAt = function (this: any, sx: any, sy: any) { let best: any = -1, bd: any = 12; for (const d of this.heritageDots || []) {
+    MP.heritageAt = function (this: any, sx: number, sy: number) { let best = -1, bd = 12; for (const d of this.heritageDots || []) {
         const dd = Math.hypot(d.x - sx, d.y - sy);
         if (dd < bd && (!d.halo || dd<=5)) {
             bd = dd;
@@ -202,10 +260,10 @@
             sx>=h.box[0] && sy>=h.box[1] && sx<=h.box[2] && sy<=h.box[3]);
         return text ? Number(text.id.slice(9)) : -1;
     };
-    MP.fortAt = function (this: any, sx: any, sy: any) {
-        let best: any = null, bd: any = 11;
+    MP.fortAt = function (this: any, sx: number, sy: number) {
+        let best = null, bd = 1;
         for (const d of this.fortDots || []) {
-            const distance = Math.hypot(d.x - sx, d.y - sy);
+            const distance = Math.hypot(d.x - sx, d.y - sy)/Math.max(11,d.r||0);
             if (distance < bd) {
                 bd = distance;
                 best = d.fort;
@@ -214,61 +272,76 @@
         if (best)
             return best;
         const hit = (this.hits || []).find((h: any) => h.id?.startsWith('fort:') && sx >= h.box[0] && sx <= h.box[2] && sy >= h.box[1] && sy <= h.box[3]);
-        return hit ? (this.d.forts || []).find((f: any) => 'fort:' + f.id === hit.id) : null;
+        return hit ? (this.d?.forts || []).find((f: {id: number}) => 'fort:' + f.id === hit.id) : null;
     };
-    MP.drawCity = function (this: any, ct: any, sx: any, sy: any, free: any, lv: any, names: any, id: any, label: any, iconReserved: any = false) {
+    MP.drawCity = function (this: any, ct: TerrainSettlement & {holy?:unknown[];magicCity?:{color:string;legendary:boolean}}, sx: number, sy: number,
+        free:(x0:number,y0:number,x1:number,y1:number)=>boolean, lv:number, names:boolean, id:string, label:string, iconReserved=false, cityWonder?: TerrainWonder, separateWonder=false) {
         const c = this.ctx, cap = ct.capital !== undefined;
-        if (this.app.topic() === 'compo' && G.CompoMap && G.CompoMap.ready())
-            return this.drawCityCompo(ct, sx, sy, free, lv, names, id, label);
-        const kind = cityKind(ct), r = G.MapIcons.R0[kind];
         const port = G.MapIcons.portOf(ct) && ct.tier !== 'site';
         const ciNum = +id.split(':')[1];
+        const terrain = this.terrain3d?.active ? this.terrain3d : null;
+        const model: TerrainPlacement|null = terrain?.city(ct,ciNum,port,cityWonder) ?? null;
+        if (model?.hidden) return;
+        if (model) { sx=model.x; sy=model.y; }
+        if (!model && this.app.topic() === 'compo' && G.CompoMap && G.CompoMap.ready())
+            return this.drawCityCompo(ct, sx, sy, free, lv, names, id, label);
+        const kind = cityKind(ct), r = model ? model.radius : G.MapIcons.R0[kind];
         const cwRec = this._cwCache && this._cwCache.byCity.get(ciNum);
         const showWonderDeco = cwRec && (this.app.aux.wonders !== false || this.app.topic() === 'poi' || this.app.topic() === 'heritage');
         const hasHoly = !!(ct.holy && ct.holy.length);
         const hasWonderPip = !!(showWonderDeco && cwRec.list.some((w: any) => w.base !== 'city' && w.now !== 'ruin' && w.now !== 'lost'));
-        if (!iconReserved && !free(...(cityIconBox(sx, sy, r, port, hasHoly, hasWonderPip) as [any, any, any, any])))
-            return;
-        this.cityDots.push({ id, x: sx, y: sy });
+        const top = model ? model.top : r;
+        if (model) {
+            if (!free(sx-r,sy-top,sx+r,sy+model.bottom) && !iconReserved) return;
+            terrain.submitCity(model);
+            this.cityDots.push({id,x:sx,y:sy,r,top,bottom:model.bottom});
+        } else {
+            if (!iconReserved && !free(...cityIconBox(sx,sy,r,port,hasHoly,hasWonderPip))) return;
+            this.cityDots.push({ id, x: sx, y: sy });
+        }
         if (names) {
             const size = cap ? 13 : ct.tier === 'metropolis' ? 12.5 : ct.tier === 'city' ? 12 : 11;
             c.font = `${cap || ct.tier === 'metropolis' ? 600 : 500} ${size}px ${FONT}`;
             const w = c.measureText(label).width;
-            const offsets: any = [[r + 4, 0], [-r - 4 - w, 0]];
-            if (iconReserved)
+            const offsets: [number,number][] = model
+                ? [[-w/2,model.bottom+size*.5+4],[r+3,0],[-r-3-w,0],[-w/2,-top-4-size/2]]
+                : [[r + 4, 0], [-r - 4 - w, 0]];
+            if (iconReserved && !model)
                 offsets.push([-w / 2, -r - 4 - size / 2], [-w / 2, r + 4 + size / 2 + (port ? 10 : 0)]);
             for (const [dx, dy] of offsets) {
                 const x = sx + dx, y = sy + dy;
-                if (iconReserved && (x < 0 || x + w > this.vw || y - size / 2 < 0 || y + size / 2 > this.vh))
+                if ((iconReserved || model) && (x < 0 || x + w > this.vw || y - size / 2 < 0 || y + size / 2 > this.vh))
                     continue;
-                const box: any = [x - 1, y - size / 2 - 2, x + w + 1, y + size / 2 + 2];
-                if (!free(...(box as [any, any, any, any])))
+                const box: [number,number,number,number] = [x - 1, y - size / 2 - 2, x + w + 1, y + size / 2 + 2];
+                if (!free(...box))
                     continue;
                 this.hits.push({ id, box, name: label, x: x + w / 2, y });
+                this._drawnCityLabels?.set(ciNum, label);
                 c.textAlign = 'left';
                 c.textBaseline = 'middle';
                 c.lineWidth = 3;
                 c.strokeStyle = 'rgba(255,255,255,.9)';
                 c.lineJoin = 'round';
-                c.strokeText(label, x, y);
                 c.fillStyle = cap ? '#14191e' : ct.tier === 'site' ? '#5a3f30' : '#2b343c';
-                c.fillText(label, x, y);
+                drawLabelMap(this.terrain3d, c, label, x, y);
                 break;
             }
         }
-        if (showWonderDeco && cwRec.cityWonder) {
+        if (!model?.design.wonder && showWonderDeco && cwRec.cityWonder) {
             G.MapIcons.drawWonderCityHalo(c, sx, sy, r, cwRec.cityWonder.now === 'ruin');
         }
-        if (ct.magicCity) G.MagicMap.halo(c, sx, sy, r + 3, ct.magicCity.color, ct.magicCity.legendary);
-        if (G.City && G.City.current !== null && id === 'city:' + G.City.current)
-            G.MapIcons.drawCity(c, sx, sy, kind, { r, port, sel: true });
-        else this.symbols.city(c, sx, sy, kind, r, port);
+        if (!model) {
+            if (ct.magicCity) G.MagicMap.halo(c, sx, sy, r + 3, ct.magicCity.color, ct.magicCity.legendary);
+            if (G.City && G.City.current !== null && id === 'city:' + G.City.current)
+                G.MapIcons.drawCity(c, sx, sy, kind, { r, port, sel: true });
+            else this.symbols.city(c, sx, sy, kind, r, port);
+        }
         if (hasHoly) {
             const x=sx-r-4, y=sy-r-4;
             G.MapIcons.drawHoly(c,x,y);
             if (this.holySites.has(ciNum)) this.heritageDots.push({i:this.holySites.get(ciNum),x,y,halo:true});
         }
-        if (showWonderDeco) {
+        if (showWonderDeco && !separateWonder) {
             const innerAlive = cwRec.list.filter((w: any) => w.base !== 'city' && w.now !== 'ruin' && w.now !== 'lost');
             if (innerAlive.length) {
                 G.MapIcons.drawCityWonderPip(c, sx, sy, r, innerAlive.length);
@@ -303,14 +376,14 @@
         for (const x0 of [bx[2] + 3, bx[0] - 3 - w])
             if (free(x0 - 1, cy - size / 2 - 2, x0 + w + 1, cy + size / 2 + 2)) {
                 this.hits.push({ id, box: [x0 - 1, cy - size / 2 - 2, x0 + w + 1, cy + size / 2 + 2], name: label, x: x0 + w / 2, y: cy });
+                this._drawnCityLabels?.set(+id.split(':')[1], label);
                 c.textAlign = 'left';
                 c.textBaseline = 'middle';
                 c.lineWidth = 3.2;
                 c.strokeStyle = 'rgba(240,232,212,.92)';
                 c.lineJoin = 'round';
-                c.strokeText(label, x0, cy);
                 c.fillStyle = cap ? '#3a2412' : ct.tier === 'site' ? '#6a5236' : '#4a3520';
-                c.fillText(label, x0, cy);
+                drawLabelMap(this.terrain3d, c, label, x0, cy);
                 break;
             }
     };
@@ -368,7 +441,7 @@
                 this.render();
             }
             if (customDrag !== null) return;
-            if (e.button === 0 && !ptrs.size && !G.DeepMap?.layer && this.app.onCanvasPointerDown && this.app.onCanvasPointerDown(e, this)) {
+            if (e.button === 0 && !ptrs.size && this.app.onCanvasPointerDown && this.app.onCanvasPointerDown(e, this)) {
                 customDrag = e.pointerId;
                 try { cv.setPointerCapture(e.pointerId); } catch (_err) { /* ignore */ }
                 cv.focus({ preventScroll: true });
@@ -396,8 +469,10 @@
             }
             const p = ptrs.get(e.pointerId);
             if (!p) {
+                if (!this.d) { cv.style.cursor = ''; return; }
                 if (G.DeepMap?.layer) {
-                    cv.style.cursor = G.DeepMap.move(e.offsetX, e.offsetY) ? 'pointer' : '';
+                    cv.style.cursor = G.DeepMap.move(e.offsetX, e.offsetY) && !this.app.tool ? 'pointer' : '';
+                    this.app.onHover?.(e);
                     return;
                 }
                 if (this.detail.active) { cv.style.cursor = ''; return; }
@@ -419,12 +494,12 @@
                 cv.classList.add('dragging');
                 this.app.onHover?.(null);
             }
-            const ratio = before[2] > 0 && after[2] > 0 ? after[2] / before[2] : 1;
+            const rawRatio = before[2] >= 10 && after[2] >= 10 ? after[2] / before[2] : 1;
+            const ratio = Math.max(0.5, Math.min(2, rawRatio));
             const ns = this.detail.scale(this.view.s * ratio, before[0], before[1]);
-            const gx = (before[0] - this.view.x) / this.view.s, gy = (before[1] - this.view.y) / this.view.s;
-            this.view.s = ns;
-            this.view.x = after[0] - gx * ns;
-            this.view.y = after[1] - gy * ns;
+            const [gx, gy] = this.toGrid(before[0], before[1]);
+            if (this.terrain3d?.active) this.terrain3d.place(gx, gy, after[0], after[1], ns);
+            else Object.assign(this.view, { s: ns, x: after[0] - gx * ns, y: after[1] - gy * ns });
             this.clamp();
             this.draw();
             if (!multi)
@@ -451,7 +526,7 @@
             }
             if (e.type === 'pointerup' && e.button === 0 && !moved && !multi && downAt && this.d) {
                 const [gx, gy] = this.toGrid(downAt[0], downAt[1]);
-                if (G.DeepMap?.layer)
+                if (G.DeepMap?.layer&&!this.app.tool)
                     G.DeepMap.click(downAt[0], downAt[1]);
                 else if (this.detail.active && this.detail.regionFade)
                     this.detail.selectAt(downAt[0], downAt[1]);
@@ -462,15 +537,42 @@
         };
         cv.addEventListener('pointerup', up);
         cv.addEventListener('pointercancel', up);
+        cv.addEventListener('lostpointercapture', up);
+        // 失焦、切后台或切换 3D 城景时兜底清空残留指针，防止捕获失败产生僵尸 pointerId 锁死后续单指点击与拖拽。
+        const resetPointers = () => {
+            if (customDrag !== null) {
+                const dragId = customDrag;
+                const fakeCancel = { type: 'pointercancel', pointerId: dragId } as PointerEvent;
+                customDrag = null;
+                try { if (cv.hasPointerCapture?.(dragId)) cv.releasePointerCapture(dragId); } catch (_err) { /* ignore */ }
+                this.app.onCanvasPointerUp && this.app.onCanvasPointerUp(fakeCancel, this);
+            }
+            if (ptrs.size) {
+                for (const id of ptrs.keys()) {
+                    try { if (cv.hasPointerCapture?.(id)) cv.releasePointerCapture(id); } catch (_err) { /* ignore */ }
+                }
+                ptrs.clear();
+                moved = false;
+                multi = false;
+                samples.length = 0;
+                cv.classList.remove('dragging');
+            }
+        };
+        this.resetPointers = resetPointers;
+        if (typeof window !== 'undefined') window.addEventListener?.('blur', resetPointers);
+        if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', () => { if (document.hidden) resetPointers(); });
         cv.addEventListener('contextmenu', (e: MouseEvent) => {
             if (G.DeepMap?.layer || this.app.onCanvasContextMenu && this.app.onCanvasContextMenu(e, this))
                 e.preventDefault();
         });
         cv.addEventListener('pointerleave', () => this.app.onHover && this.app.onHover(null));
+        let wheelX = 0, wheelY = 0;
         const followWheel = () => {
             this.wheelFrame = 0;
             if (!this.d || !wheelExp) return;
-            const x = this.vw / 2, y = this.vh / 2;
+            const follow = this.terrain3d?.active || (G.DeepMap?.canZoom && !this.detail.active);
+            const x = follow ? wheelX : this.vw / 2;
+            const y = follow ? wheelY : this.vh / 2;
             const f = Math.exp(Math.max(-Math.log(4), Math.min(Math.log(4), wheelExp)));
             const d = this.detail, s = this.view.s;
             // 实景刚生成时，沿用已累计的放大量。生成中的目标由 detail.scale 单独处理。
@@ -479,12 +581,14 @@
                 this.zoomAt(x,y,d.glide/s,240);
                 return;
             }
-            // 同向滚动从上一次目标累加，反向立刻从当前画面走，始终以画布中心缩放，鼠标偏离目标时不平移。
+            // 同向滚动从上一次目标累加，反向立刻从当前画面走。平面以画布中心缩放，三维锚定指针下的地表。
             const goal = !d.deferred && this.wheelGoal && (this.wheelGoal-s)*(f-1)>0 ? this.wheelGoal : s;
             this.wheelGoal = this.zoomAt(x,y,goal*f/s,130);
         };
         cv.addEventListener('wheel', (e: WheelEvent) => {
             e.preventDefault();
+            wheelX = e.offsetX;
+            wheelY = e.offsetY;
             const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.vh : 1;
             if (!this.wheelFrame) {
                 wheelExp = 0;
@@ -493,12 +597,17 @@
             wheelExp -= Math.max(-240, Math.min(240, e.deltaY * unit)) * (e.ctrlKey ? 0.01 : 0.0025);
         }, { passive: false });
         cv.addEventListener('dblclick', (e: MouseEvent) => {
+            if (!this.d) return;
+            if(!this.detail.active && G.DeepMap?.canZoom && !e.shiftKey) {
+                const site=G.DeepMap.pickSite(e.offsetX,e.offsetY);
+                if(site){e.preventDefault();G.City.openDeep(site.deep,site.id);return;}
+            }
             if (this.detail.active || G.DeepMap?.layer) {
                 e.preventDefault();
                 this.zoomAt(this.vw / 2, this.vh / 2, e.shiftKey ? 0.5 : 2);
                 return;
             }
-            if (this.app.tool === 'measure')
+            if (this.app.tool === 'measure' || this.app.tool === 'inscribe')
                 return;
             e.preventDefault();
             if (this.detailAt(e.offsetX,e.offsetY)) return;
@@ -511,13 +620,26 @@
         });
         cv.tabIndex = 0;
         cv.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.key === 'Escape' && this.detail.active) { this.detail.back(); return; }
+            if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || G.Studio?.isOpen || document.querySelector('dialog[open]')) return;
+            if (e.key === 'Escape' && this.detail.active) {
+                const info = document.getElementById('detailInfo');
+                if (info && !info.hidden) {
+                    this.detail.inspector?.show?.(false);
+                } else {
+                    this.detail.back();
+                }
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
             if (['+', '='].includes(e.key)) {
                 e.preventDefault();
+                if (e.repeat) return;
                 this.zoomAt(this.vw / 2, this.vh / 2, 2);
             }
             else if (['-', '_'].includes(e.key)) {
                 e.preventDefault();
+                if (e.repeat) return;
                 this.zoomAt(this.vw / 2, this.vh / 2, 0.5);
             }
             else if (e.key === '0') {
@@ -592,10 +714,18 @@
     MapView.levelOf = levelOf;
     G.MapView = MapView;
     // 点城市：命中城市圆点或城市名
-    MP.cityAt = function (this: any, sx: any, sy: any) {
-        let best: any = null, bd: any = 11;
+    MP.cityAt = function (this: {
+        cityDots?: {id:string; x:number; y:number; r?:number; top?:number; bottom?:number}[];
+        hits?: {id?:string; box:number[]}[];
+    }, sx: number, sy: number) {
+        let best: string|null = null, bd = 1;
         for (const d of this.cityDots || []) {
-            const dd = Math.hypot(d.x - sx, d.y - sy);
+            // The projected roof and base can be very different at a steep pitch.
+            // Use the same bounds the renderer reserved, including the corner towers.
+            const dd = d.top !== undefined && d.bottom !== undefined
+                ? Math.max(Math.abs(d.x-sx) / Math.max(11,(d.r ?? 0)+2),
+                    Math.abs(d.y-sy) / Math.max(11,(sy<d.y ? d.top : d.bottom)+2))
+                : Math.hypot(d.x-sx,d.y-sy) / 11;
             if (dd < bd) {
                 bd = dd;
                 best = d.id;
@@ -603,7 +733,7 @@
         }
         if (best)
             return best;
-        const h = (this.hits || []).find((h: any) => h.id && h.id.startsWith('city:') && sx >= h.box[0] - 2 && sx <= h.box[2] + 2 && sy >= h.box[1] - 2 && sy <= h.box[3] + 2);
+        const h = this.hits?.find(h => h.id?.startsWith('city:') && sx >= h.box[0] - 2 && sx <= h.box[2] + 2 && sy >= h.box[1] - 2 && sy <= h.box[3] + 2);
         return h ? h.id : null;
     };
     // ---------- 风格装饰（屏幕空间）：图框、罗盘玫瑰、恒向线、网格、标题栏、印章、暗角 ----------
@@ -666,24 +796,32 @@
                 c.lineWidth = 0.7;
                 c.strokeRect(inset + 5, inset + 5, w - 2 * inset - 10, h - 2 * inset - 10);
             }
-            if (ticks) {
+            if (ticks && this.W > 0 && this.view.s > 0 && Number.isFinite(this.view.x) && Number.isFinite(this.view.s)) {
                 const v = this.view;
                 c.lineWidth = 0.8;
                 c.font = `10px ${FONT}`;
                 c.fillStyle = ink;
                 c.textAlign = 'center';
                 c.textBaseline = 'top';
-                for (let lon: any = -180; lon <= 180; lon += 15) {
-                    const sx = v.x + (lon + 180) / 360 * this.W * v.s;
-                    if (sx < inset + 10 || sx > w - inset - 10)
-                        continue;
-                    c.beginPath();
-                    c.moveTo(sx, inset);
-                    c.lineTo(sx, inset + 7);
-                    c.moveTo(sx, h - inset);
-                    c.lineTo(sx, h - inset - 7);
-                    c.stroke();
-                    c.fillText(Math.abs(lon) + '°' + (lon < 0 ? 'W' : lon > 0 ? 'E' : ''), sx, inset + 9);
+                const pxPerDeg = this.W * v.s / 360;
+                const startLon = Math.floor(((inset + 10 - v.x) / pxPerDeg - 180) / 15) * 15;
+                if (Number.isFinite(startLon)) {
+                    for (let lon: any = startLon, guard = 0; guard < 512; lon += 15, guard++) {
+                        const sx = v.x + (lon + 180) * pxPerDeg;
+                        if (sx > w - inset - 10)
+                            break;
+                        if (sx < inset + 10)
+                            continue;
+                        let norm = ((lon + 180) % 360 + 360) % 360 - 180;
+                        if (norm === -180 && lon > 0) norm = 180;
+                        c.beginPath();
+                        c.moveTo(sx, inset);
+                        c.lineTo(sx, inset + 7);
+                        c.moveTo(sx, h - inset);
+                        c.lineTo(sx, h - inset - 7);
+                        c.stroke();
+                        c.fillText(Math.abs(norm) + '°' + (norm < 0 ? 'W' : norm > 0 ? 'E' : ''), sx, inset + 9);
+                    }
                 }
             }
         };

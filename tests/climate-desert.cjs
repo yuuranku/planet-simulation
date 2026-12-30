@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 global.self = global.window = global;
 require('../site/engine/app/config.js');
-for (const name of ['noise', 'military', 'terrain-coast', 'planet', 'climate-normals', 'climate'])
+for (const name of ['noise-core', 'noise', 'military', 'terrain-coast', 'planet', 'climate-normals', 'climate'])
     require('../site/engine/core/' + name + '.js');
 
 function measure(cfg, planet = Planet.build(cfg, () => {})) {

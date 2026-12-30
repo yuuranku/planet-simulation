@@ -60,12 +60,13 @@ function exportLayerPainter(
     if (key === "customLabels") {
         const SERIF = '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif';
         const items = (Array.isArray(customLabels) ? customLabels : []).filter(cl => cl && cl.text && Array.isArray(cl.pts) && cl.pts.length);
-        return (ctx, start) => {
+        return (ctx, start, rows) => {
             ctx.save();
             ctx.setTransform(1, 0, 0, 1, 0, -start);
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
             ctx.lineJoin = "round";
+            const bandTop = start, bandBottom = start + rows;
             for (const cl of items) {
                 const str = String(cl.text).trim();
                 if (!str)
@@ -76,10 +77,14 @@ function exportLayerPainter(
                 const halo = (cl.halo ?? 3.2) * weight;
                 const ls = (Number.isFinite(cl.ls) ? cl.ls : 2) * weight;
                 const color = cl.color || "#3f3a36";
+                const padY = size * 2 + halo + 16;
                 if (cl.pts.length === 1) {
                     const x = ((((cl.pts[0][0] - shift) % width) + width) % width) * scale;
                     const y = cl.pts[0][1] * scale;
                     const ang = ((Number(cl.angle) || 0) * Math.PI) / 180;
+                    const textHalf = Math.max(size, ctx.measureText(str).width * 0.5 + ls * str.length * 0.5);
+                    if (y + textHalf + padY < bandTop || y - textHalf - padY >= bandBottom)
+                        continue;
                     for (const off of [0, -outputWidth, outputWidth]) {
                         ctx.save();
                         ctx.translate(x + off, y);
@@ -100,12 +105,31 @@ function exportLayerPainter(
                 const sampled = window.MapView?.sampleCurve ? window.MapView.sampleCurve(cl.pts, width, 24) : null;
                 if (!sampled || sampled.length < 4)
                     continue;
+                let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+                for (let i = 0; i < sampled.length; i += 2) {
+                    const gx = sampled[i] - shift, sy = sampled[i + 1] * scale;
+                    if (gx < minX) minX = gx;
+                    if (gx > maxX) maxX = gx;
+                    if (sy < minY) minY = sy;
+                    if (sy > maxY) maxY = sy;
+                }
+                if (maxY + padY < bandTop || minY - padY >= bandBottom)
+                    continue;
+                const copies: number[] = typeof window.MapView?.lineCopies === "function"
+                    ? window.MapView.lineCopies(width, minX, maxX, -size / Math.max(1e-6, scale), width + size / Math.max(1e-6, scale))
+                    : (() => {
+                        const first = Math.ceil((-size / Math.max(1e-6, scale) - maxX) / width);
+                        const last = Math.floor((width + size / Math.max(1e-6, scale) - minX) / width);
+                        const out: number[] = [];
+                        for (let k = first; k <= last; k++) out.push(k);
+                        return out;
+                    })();
                 const chars = [...str], n = chars.length;
                 const cw = chars.map(ch => Math.max(size * 0.25, ctx.measureText(ch).width));
                 const tw = cw.reduce((a, b) => a + b, 0);
                 const fitCurve = cl.fitCurve !== false;
                 const fillRatio = Math.max(0.25, Math.min(0.96, Number(cl.curveFill) || 0.78));
-                for (const copy of [-1, 0, 1]) {
+                for (const copy of copies) {
                     const pts: [number, number][] = [], cum = [0];
                     for (let i = 0; i < sampled.length; i += 2) {
                         const sx = (sampled[i] - shift + copy * width) * scale, sy = sampled[i + 1] * scale;
@@ -144,12 +168,18 @@ function exportLayerPainter(
                     for (let j = 0; j < n; j++) {
                         const mid = rev ? dStart + span - (pos + cw[j] * 0.5) : dStart + pos + cw[j] * 0.5;
                         const [x, y] = at(mid), p0 = at(mid - tanStep), p1 = at(mid + tanStep);
-                        let ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
-                        if (rev) ang += Math.PI;
-                        while (ang > Math.PI / 2) ang -= Math.PI;
-                        while (ang < -Math.PI / 2) ang += Math.PI;
-                        const maxTilt = steep ? 0.55 : 1.15;
-                        ang = Math.max(-maxTilt, Math.min(maxTilt, ang));
+                        let dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+                        if (rev) { dx = -dx; dy = -dy; }
+                        let ang: number;
+                        if (steep) {
+                            const tiltFromVert = Math.atan2(dx, Math.abs(dy) < 1e-4 ? 1e-4 : dy);
+                            ang = Math.max(-0.42, Math.min(0.42, -tiltFromVert * 0.45));
+                        } else {
+                            ang = Math.atan2(dy, dx);
+                            while (ang > Math.PI / 2) ang -= Math.PI;
+                            while (ang < -Math.PI / 2) ang += Math.PI;
+                            ang = Math.max(-1.15, Math.min(1.15, ang));
+                        }
                         ctx.save();
                         ctx.translate(x, y);
                         ctx.rotate(ang);

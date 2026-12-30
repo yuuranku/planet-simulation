@@ -108,8 +108,9 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; strok
 .zoom button svg { width: 22px; height: 22px; stroke-width: 2; }
 .zoom button:hover { background: #f8f5ef; }
 .zoom .zfit { font-size: 12px; height: 38px; border-bottom: 0; }
-.scale { display: flex; flex-direction: column; align-items: center; font-size: 11px; color: #4e4237; text-shadow: 0 0 3px #fbf6ea, 0 0 3px #fbf6ea; }
+.scale { display: flex; flex-direction: column; align-items: center; font-size: 11px; color: #4e4237; text-shadow: 0 0 3px #fbf6ea, 0 0 3px #fbf6ea; user-select: none; -webkit-user-select: none; }
 .scale i { display: block; height: 6px; border: 1.5px solid #4e4237; border-top: 0; margin-top: 2px; }
+#detailNow, #detailMenu, #terrainControl, .zoom, .legend-btn, .layer-btn { user-select: none; -webkit-user-select: none; }
 
 /* 图层面板 */
 .panel { position: fixed; left: calc(var(--rail) + 14px); top: 190px; bottom: 104px; width: 400px; z-index: 8; display: flex; flex-direction: column; overflow: hidden; }
@@ -147,8 +148,12 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; strok
 /* 信息抽屉 */
 .drawer { position: fixed; right: 16px; top: calc(var(--bar) + 12px); bottom: 150px; width: 380px; z-index: 8; display: flex; flex-direction: column; overflow: hidden; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; font-size: 13px; }
-.kv dt { color: var(--ink3); }
-.kv dd { margin: 0; text-align: right; color: var(--ink); }
+.kv dt { color: var(--ink3); white-space: nowrap; }
+.kv dd { margin: 0; text-align: right; color: var(--ink); line-height: 1.55; }
+.kv .rel-link { display: inline; padding: 0 2px; margin: 0 -1px; border: 0; border-radius: 4px; background: transparent; color: var(--accent, #225c86); font: inherit; line-height: inherit; text-decoration: underline; text-decoration-style: dotted; text-decoration-color: rgba(34, 92, 134, .48); text-underline-offset: 2px; cursor: pointer; transition: background .15s, color .15s, text-decoration-color .15s; }
+.kv .rel-link:hover { background: rgba(34, 92, 134, .10); color: #164468; text-decoration-style: solid; text-decoration-color: currentColor; }
+.kv .rel-link:focus-visible { outline: 2px solid var(--accent, #225c86); outline-offset: 1px; }
+.kv .rel-meta { color: var(--ink3); font-size: 12px; }
 .list { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .list button { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; text-align: left; }
 .list button:hover { background: #f8f5ef; }
@@ -641,7 +646,7 @@ details.notes-old[open] > summary { margin-bottom: 4px; }
 .tgroup { margin-top: 12px; }
 .tgroup h6 { margin: 0 0 8px; font-size: 12.5px; color: var(--ink); display: flex; align-items: baseline; gap: 6px; }
 .tgroup h6 small { font-weight: 400; color: var(--ink3); font-size: 11px; }
-.tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 8px; }
 .tcell { min-width: 0; display: flex; flex-direction: column; }
 .tchip { display: flex !important; flex-direction: row !important; align-items: flex-start; gap: 9px !important; padding: 9px 10px; border-radius: 11px; border: 1.5px solid #f1eadd; background: #fbf6ea; cursor: pointer; flex: 1; transition: border-color .12s, background .12s; }
 .tchip:hover { border-color: #d4cdc3; }
@@ -811,3 +816,36 @@ details.notes-old[open] > summary { margin-bottom: 4px; }
 .ins-item-act { display: flex; gap: 3px; flex: none; }
 .ins-item-act .chip { padding: 2px 6px; font-size: 11px; }
 #toolCard { max-height: calc(100vh - 160px); overflow-y: auto; }
+
+/* 文化库 · 国家制度 */
+#le-politics { min-width: 0; }
+#le-politics .lm-note { margin: 9px 0; line-height: 1.6; }
+#le-politics .pol-wheel { stroke: none; display: block; width: min(100%, 328px); margin: 6px auto; overflow: visible; }
+#le-politics .pol-wheel text { stroke: none; text-anchor: middle; font: 600 13px var(--font); fill: currentColor; user-select: none; }
+#le-politics .pol-wheel .pol-count { font-size: 23px; font-variant-numeric: tabular-nums; font-weight: 700; }
+.pol-wheel .pol-outline { fill: none; stroke: var(--line); }
+.pol-sector { outline: 0; cursor: pointer; color: var(--ink); }
+.pol-sector > g { pointer-events: none; }
+.pol-sector-bg { stroke: var(--line); stroke-width: 1.3; fill: color-mix(in srgb,var(--ink) 5%,transparent); }
+.pol-symbol { stroke: currentColor; stroke-width: 1.65; stroke-linejoin: round; stroke-linecap: round; fill: none; }
+.pol-mark { fill: transparent; stroke: none; }
+.pol-opposite { color: var(--ink3); }
+.pol-sector[data-level="1"] .pol-sector-bg { fill: color-mix(in srgb,var(--accent) 19%,transparent); stroke: var(--accent); }
+.pol-sector[data-level="1"] .pol-mark { fill: var(--accent); }
+.pol-sector[data-level="2"] { color: #201606; }
+.pol-sector[data-level="2"] .pol-sector-bg { fill: #edb653; stroke: #b98428; }
+.pol-sector[data-level="2"] .pol-mark { fill: currentColor; }
+.pol-sector:hover .pol-sector-bg, .pol-sector:focus-visible .pol-sector-bg { stroke: var(--ink); stroke-width: 2.2; }
+#le-politics #pol-help { min-height: 3.2em; margin: 0; color: var(--ink); text-align: center; }
+.pol-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); margin-top: 14px; }
+.pol-heading small { color: var(--ink2); }
+.pol-proposal { padding: 10px 0; border-top: 1px solid var(--line); }
+.pol-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(152px,100%),1fr)); gap: 10px 14px; margin: 12px 0; }
+.pol-grid select, .pol-grid input, .pol-grid label { min-width: 0; width: 100%; box-sizing: border-box; }
+.pol-eras { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.pol-eras input { margin: 0; }
+#tlFocusCharter { margin-bottom: 10px; }
+#tlFocusCharter p { line-height: 1.6; margin: 5px 0; }
+#tlFocusCharter dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; }
+#tlFocusCharter dt { color: var(--ink2); }
+#tlFocusCharter dd { margin: 0; }

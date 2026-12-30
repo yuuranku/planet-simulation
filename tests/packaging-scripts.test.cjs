@@ -18,9 +18,9 @@ function makeMinimalSite(dir, version) {
     };
     for(const script of ["__mods/sw.js","app/mod-navigation.js","app/mod-runtime.js","engine/core/mod-archive.js","engine/core/mod-manifest.js","engine/core/mod-overlay.js","engine/core/mod-compat-worker.js","engine/app/mod-library.js","engine/app/mod-launch.js","engine/app/mod-manager.js"]) write(script, "// ok");
     const stamp = "1705-fix7";
-    const townStamp = "1705-town6";
+    const townStamp = stamp;
     const head = '<!doctype html><html lang="zh-CN"><head>';
-    const entry = '<script src="entry-init.js"></script>';
+    const entry = `<script src="entry-init.js?v=${stamp}"></script>`;
     write("entry-init.js", "// ok");
     write("engine/entry-init.js", "// ok");
     write("app/globe-shell.js", "// ok");
@@ -39,7 +39,7 @@ function makeMinimalSite(dir, version) {
         `<script src="town/institution-art.js?build=${townStamp}"></script>`,
         `<script src="town/town-view.js?build=${townStamp}"></script>`,
     ].join("\n"));
-    write("engine/globe/globe.html", head + `<script src="../../app/globe-shell.js"></script><script type="module" src="globe-bundle.js?build=1705-globe5"></script>`);
+    write("engine/globe/globe.html", head + `<script src="../../app/globe-shell.js?v=${stamp}"></script><script type="module" src="globe-bundle.js?build=${stamp}"></script>`);
     write("engine/globe/globe-bundle.js", "export {};");
     write("engine/town/lab.html", `<script src="institution-placement.js?build=${townStamp}"></script><script src="institution-grounds.js?build=${townStamp}"></script><script src="institution-art.js?build=${townStamp}"></script><script src="bridge-water.js?build=${townStamp}"></script><script src="town-lab.js?build=${townStamp}"></script>`);
     write("engine/town/town-lab.js", "// ok");
@@ -48,7 +48,21 @@ function makeMinimalSite(dir, version) {
     write("engine/citygen/assets/city-map.js", `new Worker(new URL('assets/city-worker.js?build=${stamp}', document.baseURI));`);
     write("engine/citygen/assets/city-worker.js", "'use strict'; // ok");
     write("engine/app/config.js", "// ok");
-    write("engine/app/main.js", `new Worker('core/worker.js?build=${stamp}');`);
+    const geoTopics = 'const topicGroups = [["basin","流域"],["ocean","海洋"],["geology","岩性"],["hazard","灾害"]]; const basinMode = "regime";';
+    for (const entry of ["app/site.js", "app/engine-bridge.js", "engine/core/render.js"]) write(entry, geoTopics);
+    write("engine/app/main.js", `
+        const TOPICS = {geo:[["basin","流域"]]}, SEASON_MAPS = [["ocean","海洋"]];
+        const PLATE_MAPS = [["geology","岩性"],["hazard","灾害"]];
+        const globeList = [["regime","basin"],["basin","basin"],["ocean","ocean"],["geology","geology"],["hazard","hazard"]];
+        const basinMode = "regime";
+function earthSignatureFor(st, cfg, identity) {
+    const owner = Config.isPersonalEarthSlot(st) ? "earth-personal" : Config.encode(st);
+    return owner + "|gv=" + cfg.geoV + "&gs=4:" + identity;
+}
+function snapshotSignatureFor(st, cfg) {
+    return Config.encode(st) + "|gv=" + cfg.geoV + "&gs=4";
+}
+        new Worker('core/worker.js?build=${stamp}');`);
     write("engine/app/world-package.js", "// ok");
     write("engine/app/terrain-analysis.js", `var workerUrl = new URL("creation-analysis-worker.js", scriptUrl); wasmUrl.search = workerUrl.search = scriptUrl.search;`);
     write("engine/app/terrain-analysis.wasm", "wasm-stub");
@@ -57,7 +71,7 @@ function makeMinimalSite(dir, version) {
     write("engine/app/creation-coast-worker.js", `new URL('terrain-analysis.wasm?build=${stamp}', self.location.href);`);
     write("engine/app/creation-save-worker.js", "// ok");
     write("engine/app/creation-analysis-worker.js", "// ok");
-    write("engine/app/export-studio.js", `new Worker('app/export-worker.js?build=${stamp}');`);
+    write("engine/app/export-studio.js", `const TOPICS = [["basin","流域"],["regime","节律"],...seasonalTopics("ocean","海洋"),["geology","岩性"],["hazard","灾害"]]; new Worker('app/export-worker.js?build=${stamp}');`);
     write("engine/app/export-worker.js", "'use strict'; // ok");
     write("engine/app/map-import.js", `new Worker('app/image-import-worker.js?build=${stamp}');`);
     write("engine/app/image-import-worker.js", `importScripts('assets/png-decoder-libs.js?build=${stamp}', 'png-decoder.js?build=${stamp}');`);
@@ -66,7 +80,21 @@ function makeMinimalSite(dir, version) {
     write("engine/core/noise.js", "// ok");
     write("engine/core/deep-atlas.js", "// ok");
     write("engine/core/history/polity.js", "// ok");
-    write("engine/core/worker.js", `/* world */ (function(){ "use strict"; const RESOURCE_BUILD = "${stamp}"; importScripts(...['noise.js'].map(s => s)); importScripts('deep-atlas.js?build='+RESOURCE_BUILD); })();`);
+    for (const module of ["hydro", "geology", "ocean", "hydro-regime"]) write("engine/core/" + module + ".js", "// ok");
+    write("engine/core/hazards.js", "const Geo = {schemaVersion: 4};");
+    write("engine/core/world-snapshot.js", 'root["Geo"] = world.Geo; root["geoSchema"] = world.Geo.schemaVersion; world.geoSchema === 4;');
+    write("engine/core/creation.js", `const geoEditMeta = {version: 1};
+        const geoColumnsSim = {
+            geoRockIdx: Int32Array, geoRockVal: Uint8Array, geoOreIdx: Int32Array, geoOreKind: Uint8Array,
+            geoOreGrade: Uint8Array, geoSpringIdx: Int32Array, geoSpringFlow: Uint16Array,
+            geoWadiAnchors: Float32Array, geoWadiMode: Uint8Array
+        };`);
+    write("engine/core/worker.js", `/* world */ (function(){ "use strict"; const RESOURCE_BUILD = "${stamp}"; function store(m, world) {
+            const { earthSignature, snapshotSignature } = m;
+            if (m.earthSignature) EarthCache.save(earthSignature, world);
+            if (m.snapshotSignature) WorldSnapshot.save(snapshotSignature, world);
+        }
+        importScripts(...['noise.js', 'hydro.js', 'geology.js', 'ocean.js', 'hydro-regime.js', 'hazards.js', 'deep-atlas.js'].map(s => s + '?build=' + RESOURCE_BUILD)); })();`);
     write("engine/town/town-view.js", `var BUILD = "${townStamp}";`);
     write("engine/town/town-worker.js", `importScripts("institution-placement.js?build=${townStamp}", "institution-grounds.js?build=${townStamp}", "bridge-water.js?build=${townStamp}");\nimportScripts("site.js?build=${townStamp}", "skeleton.js?build=${townStamp}", "landform.js?build=${townStamp}", "graph.js?build=${townStamp}", "worker-entry.js?build=${townStamp}");`);
     write("engine/town/institution-placement.js", "// ok");
@@ -93,7 +121,36 @@ function runVerify(args) {
     });
 }
 
+test("首页首条更新说明与发布版本一致", () => {
+    const source = fs.readFileSync(path.join(root, "src/ui/home.ts"), "utf8");
+    const first = source.match(/const NOTES[^=]*=\s*\[\s*\[\s*['"]([^'"]+)['"]/);
+    const current = readVersion(root);
+    assert.equal(first?.[1], current);
+    const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
+    const notes = "docs/release-" + current + ".md";
+    assert.ok(readme.includes("(" + notes + ")"), "README 应指向当前版本更新说明");
+    assert.ok(fs.readFileSync(path.join(root, notes), "utf8").startsWith("# 星球推演 " + current));
+    const versions = Array.from(source.matchAll(/^\s*\[['"]([0-9.]+)['"],/gm), m => m[1]);
+    const position = versions.indexOf("1.8.0");
+    assert.ok(position >= 0);
+    assert.equal(versions[position + 1], "1.7.11", "中间开发版内容已合并到 1.8.0");
+});
+
 test("payload-info: versionBuild 与 versionCode 派生正确", () => {
+    assert.equal(versionBuild("1.8.0"), "180");
+    assert.equal(versionCode("1.8.0"), 1080000);
+    assert.ok(versionCode("1.8.0") > versionCode("1.7.4.0"));
+    assert.equal(versionBuild("1.7.4.0"), "1740");
+    assert.equal(versionCode("1.7.4.0"), 1074000);
+    assert.ok(versionCode("1.7.30") < versionCode("1.7.4.0"));
+    assert.ok(versionCode("1.7.4.0") < versionCode("1.7.4.1"));
+    assert.ok(versionCode("1.7.4.1") < versionCode("1.7.5.0"));
+    assert.equal(versionBuild("1.7.30"), "1730");
+    assert.equal(versionCode("1.7.30"), 1073000);
+    assert.equal(versionBuild("1.7.20"), "1720");
+    assert.equal(versionCode("1.7.20"), 1072000);
+    assert.equal(versionBuild("1.7.21"), "1721");
+    assert.equal(versionCode("1.7.21"), 1072100);
     assert.equal(versionBuild("1.7.11"), "1711");
     assert.equal(versionCode("1.7.11"), 1071100);
     assert.equal(versionBuild("1.7.10"), "1710");
@@ -167,8 +224,16 @@ test("write-manifest + verify-package: 正常通过、篡改哈希/非法 os/漏
         assert.notEqual(stampBad.status, 0, "共用文件戳与 RESOURCE_BUILD 不一致必须被拦截");
         assert.match(stampBad.stdout, /core\/noise\.js/);
 
+        // 仅在一个页面引用的脚本也不能漏戳或继续指向旧批次。
+        for (const suffix of ["", "?v=old"]) {
+            fs.writeFileSync(idxPath, origIdx.replace("entry-init.js?v=1705-fix7", "entry-init.js" + suffix), "utf8");
+            const entryBad = runVerify(["--site", siteDir, "--skip-source-gates"]);
+            assert.notEqual(entryBad.status, 0);
+            assert.match(entryBad.stdout, /entry-init\.js 缓存戳/);
+        }
+
         // 5) 已转 TS 的 4 个城图模块漏抬戳必须被拦截（Bug #2 / #3）
-        fs.writeFileSync(idxPath, origIdx.replace('town/institution-art.js?build=1705-town6', 'town/institution-art.js?build=1703r1'), "utf8");
+        fs.writeFileSync(idxPath, origIdx.replace('town/institution-art.js?build=1705-fix7', 'town/institution-art.js?build=1703r1'), "utf8");
         const artBad = runVerify(["--site", siteDir, "--skip-source-gates"]);
         assert.notEqual(artBad.status, 0, "institution-art.js 漏抬戳必须被拦截");
         assert.match(artBad.stdout, /institution-art\.js/);
@@ -176,11 +241,30 @@ test("write-manifest + verify-package: 正常通过、篡改哈希/非法 os/漏
 
         const twPath = path.join(siteDir, "engine/town/town-worker.js");
         const origTw = fs.readFileSync(twPath, "utf8");
-        fs.writeFileSync(twPath, origTw.replace('institution-placement.js?build=1705-town6', 'institution-placement.js?build=1703r1'), "utf8");
+        fs.writeFileSync(twPath, origTw.replace('institution-placement.js?build=1705-fix7', 'institution-placement.js?build=1703r1'), "utf8");
         const placeBad = runVerify(["--site", siteDir, "--skip-source-gates"]);
         assert.notEqual(placeBad.status, 0, "institution-placement.js 漏抬戳必须被拦截");
         assert.match(placeBad.stdout, /institution-placement\.js/);
         fs.writeFileSync(twPath, origTw, "utf8");
+
+        // 7c 即使跳过仓库源守门，也应能抓住发布包内部的不一致。
+        for (const [file, from, to, error] of [
+            ["core/worker.js", "'ocean.js', ", "", /7c 地理模块/],
+            ["app/main.js", '["regime","basin"]', '["regime","terrain"]', /7c Globe/],
+            ["app/export-studio.js", 'seasonalTopics("ocean"', 'seasonalTopics("other"', /7c 导出台/],
+            ["core/world-snapshot.js", 'root["geoSchema"]', 'root["schema"]', /7c Geo/],
+            ["app/main.js", '"&gs=4:"', '"&gs=3:"', /7c Geo/],
+            ["app/main.js", '"&gs=4"', '"&gs=3"', /7c Geo/],
+            ["core/worker.js", "EarthCache.save(earthSignature,", "EarthCache.save(snapshotSignature,", /7c Geo/],
+            ["core/creation.js", "geoRockIdx: Int32Array", "geoRockIdx: Uint32Array", /7c .*CreationGeoBlock/]
+        ]) {
+            const target = path.join(siteDir, "engine", file), original = fs.readFileSync(target, "utf8");
+            fs.writeFileSync(target, original.replace(from, to), "utf8");
+            const bad = runVerify(["--site", siteDir, "--skip-source-gates"]);
+            assert.notEqual(bad.status, 0, file);
+            assert.match(bad.stdout, error);
+            fs.writeFileSync(target, original, "utf8");
+        }
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }

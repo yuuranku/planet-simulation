@@ -2,9 +2,9 @@
 (function (G: any) {
     'use strict';
     // 按所选历史时代（文明纪元年份）决定船只技术、航程上限与风流抗性
-    function maritimeEra(endYear: number, era: any) {
-        const y = Number.isFinite(endYear) && endYear > 0 ? endYear : (era === 'industrial' || era === 2 ? 4810 : 4650);
-        if (y >= 4780 || era === 'industrial' || era === 2) {
+    function maritimeEra(endYear: number, era: string | number, geoV = 1) {
+        const y = Number.isFinite(endYear) && (geoV >= 2 || endYear > 0) ? endYear : (era === 'industrial' || era === 2 ? 4810 : 4650);
+        if (y >= 4780 || (geoV < 2 && (era === 'industrial' || era === 2))) {
             return {
                 tier: 4, key: 'steam', label: '近现代远洋汽轮', shipName: '蒸汽远洋轮船',
                 speed: 22, daily: 22, maxKm: 9600, maxOceanHubKm: 13800, hubLimit: 28,
@@ -58,15 +58,147 @@
             steam: false, desc: '仅限近岸与岛链短程接驳'
         };
     }
-    function travelProfile(era: any, cfg: any, Cv: any, yearOverride: any) {
-        const canRide = Cv.railLinks?.some((l: any) => yearOverride == null || l.year <= yearOverride) ||
-            Cv.works?.some((w: any) => w.proto === 'work-railway' &&
-                w.segs.some((s: any) => G.DataWorks.strength(G.DataWorks.stateAt(s,yearOverride))));
+    type RoutePoint = { x: number; y: number; city?: number };
+    type Network = ReturnType<typeof buildNetwork>;
+    type TravelConfig = { day: number; geoV?: number; endYear: number };
+    interface TravelInfrastructure {
+        railLinks?: readonly { year: number }[];
+        works?: readonly { proto: string; segs: readonly unknown[] }[];
+    }
+    interface SailingDirection {
+        r: number;
+        id: number | null | undefined;
+        factors: number[] | null;
+        mask: number;
+    }
+    interface TransportEdge {
+        cls: string;
+        a: number;
+        b: number;
+        km: number;
+        climb: number;
+        descent: number;
+        lengths: number[];
+        up: number[];
+        down: number[];
+        seaFactorFwd: number;
+        seaFactorRev: number;
+        harbors?: unknown[];
+        sailing?: (SailingDirection | null)[];
+        record?: { segment?: object; workProto?: string };
+    }
+    const eraYears = [1, 2500, 3500, 4450, 4780];
+    const ships = eraYears.map(year => maritimeEra(year, 'preindustrial'));
+    // 当地已习得的技术决定船型。只有无区块历史的地图才使用年份分档。
+    function unlocks(D: MaritimeTechnology, r: number): number[] {
+        const stage = (n: number) => D.Y[n * D.NN + r] ?? Infinity;
+        const idea = (i: number) => i < 0 ? Infinity : D.ideaA[i * D.NN + r] ?? Infinity;
+        return [0, stage(5), stage(6), idea(D.NAV), Math.min(stage(8), idea(D.STEAM))];
+    }
+    function tierAt(D: MaritimeTechnology, r: number, year: number): number {
+        if (!r) return 0;
+        const dates = unlocks(D, r);
+        for (let tier = 4; tier > 0; tier--) if (dates[tier] <= year) return tier;
+        return 0;
+    }
+    const seaIndices = new WeakMap<GeoTransportData, Map<number, Map<number, number[]>>>();
+    function seaArcs(t: GeoTransportData, from: number, to: number): readonly number[] {
+        let index = seaIndices.get(t);
+        if (!index) {
+            index = new Map();
+            for (let i = 0; i < t.arcCount; i++) {
+                if (t.mode[i] < 4) continue;
+                const a = t.fromRegion[i], b = t.toRegion[i];
+                let destinations = index.get(a);
+                if (!destinations) index.set(a, destinations = new Map());
+                let matches = destinations.get(b);
+                if (!matches) destinations.set(b, matches = []);
+                matches.push(i);
+            }
+            seaIndices.set(t, index);
+        }
+        return index.get(from)?.get(to) || [];
+    }
+    type Passage = {
+        days: number;
+        wait: number;
+        iceWait: number;
+        windWait: number;
+        legs: { fraction: number; elapsed: number; season: number }[];
+    };
+    // 以世界日为单位跨月积分。途中若会撞上冰封，整船留在出发港等下一次完整窗口。
+    function passage(durations: readonly number[], openMask: number, start: number, yearDays: number, steam: boolean): Passage | null {
+        const monthDays = yearDays / 12;
+        // 只与非封冻季的最短航时比较，不能让夏季封航的海域全年都在候风。
+        const shortest = Math.min(...durations.map((days, s) =>
+            openMask & [14, 112, 896, 3073][s] ? days : Infinity));
+        if (!openMask || !(shortest > 0 && Number.isFinite(shortest)) || !(monthDays > 0)) return null;
+        let time = start, iceWait = 0, windWait = 0;
+        const legs: Passage['legs'] = [];
+        let fraction = 0;
+        for (let jumps = 0; jumps < 24 + Math.ceil(shortest * 4 / monthDays); jumps++) {
+            const index = Math.floor(time / monthDays + 1e-9);
+            const end = (index + 1) * monthDays, month = index % 12;
+            const season = Math.floor(((month + 11) % 12) / 3);
+            const days = durations[season];
+            const frozen = !(openMask & (1 << month));
+            const headwind = !steam && !fraction && days > shortest * 1.85;
+            if (frozen || headwind || !Number.isFinite(days)) {
+                if (frozen) iceWait = end - start - windWait;
+                else windWait = end - start - iceWait;
+                time = end;
+                if (time >= start + yearDays + 1e-8) return null;
+                fraction = 0;
+                legs.length = 0;
+                continue;
+            }
+            const spent = Math.min(end - time, (1 - fraction) * days);
+            time += spent;
+            fraction += spent / days;
+            legs.push({ fraction, elapsed: time - start, season });
+            if (fraction >= 1 - 1e-9) return { days: time - start, wait: iceWait + windWait, iceWait, windWait, legs };
+        }
+        return null;
+    }
+    function vesselForArc(t: GeoTransportData, id: number, tier: number): number {
+        // 近代港口仍可雇小船，吃水不够时逐级筛选当地已掌握的船型。
+        while (tier > 0 && !Number.isFinite(t.daysByEraSeason[20 * id + 4 * tier])) tier--;
+        return tier;
+    }
+    function durationsAt(t: GeoTransportData, id: number, tier: number): number[] {
+        const offset = id * 20 + tier * 4;
+        return Array.from(t.daysByEraSeason.subarray(offset, offset + 4));
+    }
+    // 同一船型只在年长、封冻窗口均相同时复用航时，冰期变化无需重建整张路网。
+    const voyageCache = new WeakMap<GeoTransportData, { days: Float64Array; masks: Uint16Array; yearDays: number }>();
+    function sailingDays(t: GeoTransportData, id: number, tier: number, yearDays = 365, mask = t.openMonthMask[id]): number {
+        if (!mask) return Infinity;
+        tier = vesselForArc(t, id, tier);
+        let cache = voyageCache.get(t);
+        if (!cache || cache.yearDays !== yearDays) {
+            cache = { days: new Float64Array(t.arcCount * 5), masks: new Uint16Array(t.arcCount * 5), yearDays };
+            voyageCache.set(t, cache);
+        }
+        const k = id * 5 + tier;
+        if (cache.masks[k] === mask) return cache.days[k];
+        cache.masks[k] = mask;
+        const durations = durationsAt(t, id, tier);
+        let total = 0, count = 0;
+        for (let m = 0; m < 12; m++) {
+            const trip = passage(durations, mask, m * yearDays / 12, yearDays, tier === 4);
+            if (trip && trip.wait === 0) { total += trip.days; count++; }
+        }
+        return cache.days[k] = count ? total / count * (12 / count) : Infinity;
+    }
+    function travelProfile(era: string | number, cfg: TravelConfig, Cv: TravelInfrastructure, yearOverride: number | null = null, tier?: number) {
+        const canRide = Cv.railLinks?.some(l => yearOverride == null || l.year <= yearOverride) ||
+            Cv.works?.some(w => w.proto === 'work-railway' &&
+                w.segs.some(s => G.DataWorks.strength(G.DataWorks.stateAt(s,yearOverride))));
         const dayHours = cfg.day;
         if (!(dayHours > 0))
             throw Error('缺少世界日长，无法计算旅程。');
-        const mEra = maritimeEra(yearOverride ?? cfg?.endYear, era);
-        const ship: any = [mEra.shipName, mEra.speed, mEra.daily];
+        const mEra = tier == null ? maritimeEra(yearOverride ?? cfg.endYear, era, cfg.geoV) : ships[tier];
+        const ship = [mEra.shipName, mEra.speed, mEra.daily] as const;
         const modes: any = [{ id: 'walk', label: '步行', speed: 5, daily: 8, grade: .45 }, { id: 'horse', label: '骑马', speed: 7, daily: 8, grade: .25 }, { id: 'carriage', label: '马车', speed: 6, daily: 8, grade: .1 }];
         if (canRide)
             modes.push({ id: 'train', label: '步行＋火车', speed: 40, daily: 18, grade: .45, rail: true });
@@ -84,14 +216,16 @@
             note: `地面交通每世界日最多行进 ${Math.min(8, dayHours)} 小时；马车避开超过 10% 的坡度。船程按${ship[0]}平均 ${ship[1]} km/h、每世界日最多航行 ${Math.min(ship[2], dayHours)} 小时估算（${mEra.label}，${mEra.desc}），在实际渡运或港口换乘。` + (canRide ? `火车仅沿已通车的铁路，平均 40 km/h、每世界日最多运营 ${Math.min(18, dayHours)} 小时。` : '')
         };
     }
-    const exists = (c: any, y: any) => !!c && c.founded <= y && !(c.ruined > 0 && y >= c.ruined);
-    function profileFor(net: any, year: number, travelSpeed: number = 1) {
+    const exists = (c: { founded: number; ruined: number }, y: number) => !!c && c.founded <= y && !(c.ruined > 0 && y >= c.ruined);
+    function profileFor(net: Network, year: number, travelSpeed: number, origin: RoutePoint) {
         if (!Number.isFinite(travelSpeed) || travelSpeed < .25 || travelSpeed > 2)
             throw Error('人物通行速度修正无效。');
         const { history:h, Cv, cfg } = net.world;
         const stage = net.historical ? (h.eraAt?.[Math.floor(year / h.eraStep)] || 0) : null;
         const era = net.historical ? (stage >= 8 ? 'industrial' : 'preindustrial') : Cv.era;
-        const profile = travelProfile(era, cfg, Cv, net.historical ? year : null);
+        const r = net.geo && (net.cities[origin.city ?? -1]?.r || net.regionAt(origin.x, origin.y));
+        const tier = net.tech && r ? tierAt(net.tech, r, net.historical ? year : cfg.endYear) : undefined;
+        const profile = travelProfile(era, cfg, Cv, net.historical ? year : null, tier);
         for (const m of profile.modes) {
             m.speed *= travelSpeed;
             m.ship *= travelSpeed;
@@ -135,9 +269,19 @@
         } return id; };
         const weather = world.K || world.Cl?.weather || null;
         // 单图重摇只替换专题显示，现势与历史航路都沿用生成世界时的风和洋流。
-        const [,windU,windV] = world._soloBackup?.smonsoon?.[0] ?? [null,weather?.U,weather?.V];
-        const [,curU,curV] = world._soloBackup?.scurrent?.[0] ?? [null,weather?.curU,weather?.curV];
-        const seaSpeedFactor = (pts: any, forward: boolean) => {
+        const geo: GeoWorldData | null = world.Geo?.geoV >= 2 ? world.Geo : null;
+        const tech: MaritimeTechnology | undefined = geo && (world.Hc?.D || (h?.Y && h.ideas && {
+            NN: h.nR + 1, Y: h.Y, ideaA: h.ideaA,
+            NAV: h.ideas.findIndex((idea: { id: string }) => idea.id === 'navigation'),
+            STEAM: h.ideas.findIndex((idea: { id: string }) => idea.id === 'manufactory')
+        }));
+        const regionAt = (x: number, y: number): number =>
+            Math.max(0, (world.Hc?.regionF || h?.regionF)?.[Math.floor(y) * W + Math.floor(wrap(x))] || 0);
+        // 与 Worker/03 的 soloFields 键逐项对应，备份中 anomaly 与 coastalAnomaly 均在速度场之前。
+        const monsoon = world._soloBackup?.smonsoon?.[0], current = world._soloBackup?.scurrent?.[0];
+        const { U: windU, V: windV } = monsoon ? { U: monsoon[1], V: monsoon[2] } : weather || {};
+        const { curU, curV } = current ? { curU: current[2], curV: current[3] } : weather || {};
+        const seaSpeedFactor = (pts: Float32Array, forward: boolean, season?: number) => {
             if (!weather || !curU || !curV || !windU || !windV || windU.length < 4 || windV.length < 4)
                 return 1;
             const cW = weather.cW, cH = weather.cH;
@@ -160,8 +304,8 @@
                 const mx = wrap(x0 + dx * 0.5), my = Math.max(0, Math.min(H - 1, (y0 + y1) * 0.5));
                 const cx = Math.floor(mx * cW / W) % cW, cy = Math.min(cH - 1, Math.floor(my * cH / H)), ci = cy * cW + cx;
                 const cAlong = curU[ci] * hx - curV[ci] * hy;
-                const w1Along = windU[1][ci] * hx - windV[1][ci] * hy;
-                const w3Along = windU[3][ci] * hx - windV[3][ci] * hy;
+                const w1Along = windU[season ?? 1][ci] * hx - windV[season ?? 1][ci] * hy;
+                const w3Along = windU[season ?? 3][ci] * hx - windV[season ?? 3][ci] * hy;
                 const curM = Math.exp(0.36 * Math.max(-1.5, Math.min(1.6, cAlong / 0.5)));
                 const m1 = curM * Math.exp(0.28 * Math.max(-1.3, Math.min(1.3, w1Along / 8.5)));
                 const m3 = curM * Math.exp(0.28 * Math.max(-1.3, Math.min(1.3, w3Along / 8.5)));
@@ -173,6 +317,53 @@
                 return 1;
             return Math.max(0.55, Math.min(1.55, Math.max(sumS1, sumS3) / sumKm));
         };
+        type Lane = {
+            oneWay?: boolean;
+            km: number;
+            flow?: string;
+            sa: number;
+            sb: number;
+            lines: readonly Float32Array[];
+        };
+        // 现势港点经过制图投影，与历史折线端点可能略有偏移。按城市编号绑定有向弧。
+        const seaByPort = new Map<string, Lane>();
+        if (geo && !historical) {
+            for (const lane of Cv.hist?.seaLanes || []) {
+                const a = Cv.cities[lane.sa], b = Cv.cities[lane.sb];
+                if (a && b) seaByPort.set(cityKey(a.x, a.y) + ':' + cityKey(b.x, b.y), lane);
+            }
+        }
+        function seaData(pts: Float32Array, km: number, lane?: Lane) {
+            if (!geo) return;
+            const a = pts.length - 2;
+            const portRegion = (index: number) => historical ? h.cities[index]?.r :
+                world.Hc?.R?.regionOf?.[Cv.hist?.settlements?.[index]?.cell];
+            const from = (lane && portRegion(lane.sa)) || regionAt(pts[0], pts[1]);
+            const to = (lane && portRegion(lane.sb)) || regionAt(pts[a], pts[a+1]);
+            const t = geo.transport;
+            const arc = (r: number, b: number) => t && seaArcs(t, r, b).find(i => Math.abs(t.distanceKm[i] - (lane?.km ?? km)) < 0.51);
+            const lake = lane?.flow === 'lake';
+            let mask = 4095;
+            if (!lake) {
+                const { cW, cH } = geo.identity;
+                for (let i = 0; i < pts.length; i += 2) {
+                    const x = wrap(pts[i]), y = Math.min(H - 1, Math.max(0, pts[i + 1]));
+                    const cell = Math.floor(y) * W + Math.floor(x);
+                    if (geo.surface.marineClass[cell]) {
+                        const coarse = Math.floor(y * cH / H) * cW + Math.floor(x * cW / W);
+                        mask &= ~geo.coarse.iceMonthMask[coarse];
+                    }
+                }
+                for (const r of [from, to]) if (r) mask &= ~(geo.regionSummary?.iceMonthMask[r] || 0);
+            }
+            const direction = (r: number, b: number, forward: boolean) => {
+                const id = arc(r, b);
+                if (id == null && arc(b, r) != null) return null;
+                const factors = id == null && !lake ? [0, 1, 2, 3].map(s => seaSpeedFactor(pts, forward, s)) : null;
+                return { r, id, factors, mask: id == null || !t ? mask : t.openMonthMask[id] };
+            };
+            return [direction(from, to, true), lane?.oneWay ? null : direction(to, from, false)];
+        }
         const breakwaters = (Cv.works || []).filter((w: any) => w.proto === 'work-breakwater');
         function harborAt(x: number, y: number) {
             return breakwaters.find((w: { x: number; y: number; segs?: unknown[] }) => segKm(w.x, w.y, x, y) <= kmPer * 1.25)?.segs?.[0];
@@ -194,9 +385,10 @@
             const a = node(pts[0], pts[1]), b = node(pts.at(-2), pts.at(-1));
             if (a === b)
                 return;
-            const seaFactorFwd = cls === 'sea' ? seaSpeedFactor(pts, true) : 1;
-            const seaFactorRev = cls === 'sea' ? seaSpeedFactor(pts, false) : 1;
+            const seaFactorFwd = !geo && cls === 'sea' ? seaSpeedFactor(pts, true) : 1;
+            const seaFactorRev = !geo && cls === 'sea' ? seaSpeedFactor(pts, false) : 1;
             const ed: any = { a, b, pts, cls, km, climb, descent, lengths, up, down, record, seaFactorFwd, seaFactorRev };
+            if (geo && cls === 'sea') ed.sailing = seaData(pts, km, record?.lane);
             if (cls === 'sea' && breakwaters.length)
                 ed.harbors = [harborAt(pts[0], pts[1]), harborAt(pts.at(-2), pts.at(-1))];
             adj[a].push(ed);
@@ -204,8 +396,8 @@
         }
         const cities = historical ? h.cities : Cv.cities, lines: any = [];
         if (historical) {
-            const cityByIdx: any = new Map();
-            cities.forEach((c: any, i: any) => { if (Number.isInteger(c.idx) && c.idx >= 0) cityByIdx.set(c.idx, i); });
+            const cityByIdx = new Map<number, number>();
+            cities.forEach((c: {idx:number}, i: number) => { if (Number.isInteger(c.idx) && c.idx >= 0) cityByIdx.set(c.idx, i); });
             for (const rd of h.roads || []) {
                 const a = rd.sa < 0 ? null : cityByIdx.get(rd.sa), b = rd.sb < 0 ? null : cityByIdx.get(rd.sb);
                 if (a === undefined || b === undefined)
@@ -224,13 +416,13 @@
                     const a = cityByIdx.get(lane.sa), b = cityByIdx.get(lane.sb);
                     if (a === undefined || b === undefined)
                         continue;
-                    const record = { year: lane.year, a, b };
+                    const record = { year: lane.year, a, b, lane: geo && { ...lane, sa: a, sb: b } };
                     for (const line of lane.lines || [])
                         lines.push({ line, cls: 'sea', record });
                 } else if (lane.kind === 'river') {
                     const sas = Array.isArray(lane.sas)
-                        ? lane.sas.map((idx: any) => cityByIdx.get(idx)).filter((ci: any) => ci !== undefined)
-                        : [cityByIdx.get(lane.sa), cityByIdx.get(lane.sb)].filter((ci: any) => ci !== undefined);
+                        ? lane.sas.map((idx: number) => cityByIdx.get(idx)).filter((ci: number | undefined) => ci !== undefined)
+                        : [cityByIdx.get(lane.sa), cityByIdx.get(lane.sb)].filter(ci => ci !== undefined);
                     if (!sas.length)
                         continue;
                     const record = { year: lane.year, sas };
@@ -241,8 +433,10 @@
         }
         else
             for (const cls of ['trunk', 'regional', 'local', 'sea', 'rail', 'river'])
-                for (const line of Cv.roads[cls] || [])
-                    lines.push({ line, cls, record: null });
+                for (const line of Cv.roads[cls] || []) {
+                    const lane = geo && cls === 'sea' && seaByPort.get(cityKey(line[0], line[1]) + ':' + cityKey(line.at(-2), line.at(-1)));
+                    lines.push({ line, cls, record: lane ? { lane } : null });
+                }
         // 1.6.6 重大工程通行加速接入：大运河/地峡运河水运捷径、帝国驰道/古栈道、铁路干线
         const WORKS_NAV_CLS: any = {
             'work-grand-canal': 'canal',
@@ -293,6 +487,8 @@
                 junctions.add(pointKey(line[line.length - 2], line[line.length - 1]));
             }
         for (const { line, cls, record } of lines) {
+            // 有向航段只能整段进出港，不能在海上交叉点换船或折返。
+            if (geo && cls === 'sea') { addLine(line, cls, record); continue; }
             let start = 0;
             for (let i = 2; i < line.length - 2; i += 2)
                 if (junctions.has(pointKey(line[i], line[i + 1]))) {
@@ -333,7 +529,7 @@
                 nodeCities.set(best, []);
             nodeCities.get(best).push(id);
         } });
-        return { world, historical, W, H, nx, ny, adj, cities, segKm, kmPer, dryBetween, overland, nodeCities };
+        return { world, historical, geo, tech, regionAt, W, H, nx, ny, adj, cities, segKm, kmPer, dryBetween, overland, nodeCities };
     }
     // 领土偏好：本国（含宗藩、盟国）领土照常计价，无主荒野略贵，他国领土按 K 倍计价——只要国内有路可走，就不借道他国
     function territory(net: any, year: number, points: any, realm: number) {
@@ -394,11 +590,12 @@
                 edgePen.set(ed, v);
             } return v; } };
     }
-    function roadRoute(net: any, points: any, modeId: any = 'walk', year: any = null, maxDays: number = Infinity, travelSpeed: number = 1, terr: any = null) {
+    function roadRoute(net: Network, points: RoutePoint[], modeId: string, year: number | null,
+        maxDays: number, travelSpeed: number, terr: ReturnType<typeof territory>, departureMonth: number) {
         const { world, historical, nx, ny, adj, cities, segKm } = net;
-        if (historical && (!Number.isFinite(year) || year < 0 || year > world.history.E))
+        if (historical && (year == null || !Number.isFinite(year) || year < 0 || (net.geo ? Math.floor(year) : year) > world.history.E))
             throw Error('导航年份超出已有历史。');
-        const prof = profileFor(net, year, travelSpeed), mode = prof.modes.find((m: any) => m.id === modeId);
+        const prof = profileFor(net, year ?? world.cfg.endYear, travelSpeed, points[0]), mode = prof.modes.find((m: { id: string }) => m.id === modeId);
         if (!mode)
             throw Error('当年没有所选出行方式的可用记录。');
         // 同一条线路可经历启用、失修、决口和复修，按本次出行年份取有效状态。
@@ -406,10 +603,10 @@
         const allowed = (ed: any) => {
             if (!historical) return true;
             const rec = ed.record;
-            if (!rec || rec.year > year) return false;
+            if (!rec || rec.year > (year ?? 0)) return false;
             if (rec.segment) return workStrength(rec) > 0;
-            if (rec.sas) return rec.sas.some((ci: number) => exists(cities[ci], year));
-            return (rec.a == null || exists(cities[rec.a], year)) && (rec.b == null || exists(cities[rec.b], year));
+            if (rec.sas) return rec.sas.some((ci: number) => exists(cities[ci], year ?? 0));
+            return (rec.a == null || exists(cities[rec.a], year ?? 0)) && (rec.b == null || exists(cities[rec.b], year ?? 0));
         };
         const active = historical ? adj.map((rows: any) => rows.some(allowed)) : null;
         const usable = (ed: any) => allowed(ed) || historical && !ed.record && ed.cls === 'offroad' && active[ed.a] && active[ed.b];
@@ -420,7 +617,12 @@
                 wait >= 0 && Number.isFinite(wait))) throw Error('行程的速度、每日行进时数或换乘时间无效。');
             return { hours: km / speed + climb / climbRate + wait, daily, speed, climbRate, wait };
         }
-        function cost(ed: any, reverse: boolean = false) {
+        const yearDays = world.cfg.yearDays || 365;
+        const monthOffset = year != null && Math.floor(year * 12 + 1e-7) % 12 === departureMonth - 1
+            ? Math.max(0, year * 12 - Math.floor(year * 12 + 1e-7)) : 0;
+        const startDay = (departureMonth - 1 + monthOffset) * yearDays / 12;
+        let winterClosure = false, targetPort = -1;
+        function cost(ed: TransportEdge, reverse: boolean, elapsed: number) {
             if (ed.cls === 'offroad') {
                 let pair = gapCosts.get(ed);
                 if (!pair) {
@@ -449,7 +651,32 @@
                 for (const seg of ed.harbors || []) {
                     if (seg) wait -= .5 * G.DataWorks.strength(G.DataWorks.stateAt(seg, historical ? year : null));
                 }
-                return travelTime(ed.km, speed, mode.shipDaily, wait);
+                if (!net.geo) return travelTime(ed.km, speed, mode.shipDaily, wait);
+                const direction = ed.sailing?.[reverse ? 1 : 0];
+                if (!direction) return null;
+                let tier = net.tech && direction.r ? tierAt(net.tech, direction.r, year ?? world.cfg.endYear) : mode.shipTier;
+                const graph = net.geo.transport;
+                if (graph && direction.id != null) tier = vesselForArc(graph, direction.id, tier);
+                const ship = ships[tier];
+                const handling = wait / Math.min(ship.daily, prof.dayHours);
+                const start = startDay + elapsed + handling;
+                const month = Math.floor(start * 12 / yearDays + 1e-9) % 12;
+                if (!(direction.mask & (1 << month)) && (ed.a === targetPort || ed.b === targetPort)) winterClosure = true;
+                let durations: number[];
+                if (direction.id != null) {
+                    if (!graph) return null;
+                    durations = durationsAt(graph, direction.id, tier);
+                } else {
+                    if (ed.km > [900, 2400, 4350, 8450, Infinity][tier]) return null;
+                    durations = [0, 1, 2, 3].map(s => {
+                        const factor = direction.factors?.[s] ?? 1;
+                        return ed.km / (ship.speed * ship.daily * (ship.steam ? 1 + (factor - 1) * .35 : factor));
+                    });
+                }
+                const scale = ship.daily / Math.min(ship.daily, prof.dayHours) / travelSpeed;
+                const trip = passage(durations.map(d => d * scale), direction.mask, start, yearDays, ship.steam);
+                if (!trip) return null;
+                return { hours: handling + trip.days, daily: 1, wait: handling + trip.wait, handling, trip, ship };
             }
             if (ed.cls === 'rail') {
                 if (!mode.rail) return null;
@@ -457,18 +684,18 @@
                 return travelTime(ed.km, speed, mode.daily, .5);
             }
             const climb = reverse ? ed.descent : ed.climb;
-            if (mode.id === 'carriage' && ed.cls !== 'imperial' && ed.lengths.some((km: any, i: any) => Math.max(ed.up[i], ed.down[i]) / Math.max(1, km * 1000) > .1))
+            if (mode.id === 'carriage' && ed.cls !== 'imperial' && ed.lengths.some((km, i) => Math.max(ed.up[i], ed.down[i]) / Math.max(1, km * 1000) > .1))
                 return null;
-            const proto = ed.cls === 'imperial' ? G.DataWorks.BY_ID[ed.record?.workProto] : null;
+            const proto = ed.cls === 'imperial' && ed.record?.workProto ? G.DataWorks.BY_ID[ed.record.workProto] : null;
             const boost = proto
-                ? 1 / Math.max(1e-3, 1 - (1 - G.DataWorks.baseEffect(proto, ed.record.segment).speed) * strength) : 1;
+                ? 1 / Math.max(1e-3, 1 - (1 - G.DataWorks.baseEffect(proto, ed.record?.segment).speed) * strength) : 1;
             const speed = (mode.rail ? 5 * mode.travelSpeed : mode.speed) * (ed.cls === 'imperial' ? boost : CLS[ed.cls] || .8);
             const climbRate = (mode.id === 'walk' ? 500 : 800) * mode.travelSpeed * boost;
             const daily = mode.rail ? Math.min(8, prof.dayHours) : mode.daily;
             return travelTime(ed.km, speed, daily, 0, climb, climbRate);
         }
         const offroad = overlandProfile(mode, prof.dayHours);
-        const snap = (p: any, reverse: boolean = false) => { if (historical && p.city != null && !exists(cities[p.city], year))
+        const snap = (p: RoutePoint, reverse = false) => { if (historical && p.city != null && !exists(cities[p.city], year ?? 0))
             return null; const nearest: any = []; for (let i = 0; i < nx.length; i++) {
             if (active && !active[i])
                 continue;
@@ -481,6 +708,7 @@
         } return null; };
         const allPts: any = [], pointDays: any = [], segments: any = [], legs: any = [], passed: any = [], roadIds: any = new Set(), worksPassed: any = new Set();
         let km = 0, seaKm = 0, railKm = 0, canalKm = 0, days = 0, totalCost = 0;
+        let iceWait = 0, windWait = 0, shipName = '';
         const push = (x: number, y: number, d: number) => { allPts.push(x, y); pointDays.push(d); };
         const appendConnection = (connection: any) => { const start = allPts.length / 2, startDay = days; for (let i = 0; i < connection.pts.length; i += 2)
             push(connection.pts[i], connection.pts[i + 1], days + connection.pointDays[i / 2]); days += connection.days; if (connection.days > 0)
@@ -488,30 +716,35 @@
         for (let L = 0; L < points.length - 1; L++) {
             const A = snap(points[L]), B = snap(points[L + 1], true);
             if (!A || !B)
-                return { fail: true, leg: L };
+                return { fail: true, leg: L, ...(net.geo && { winterClosure }) };
             const dist = new Float64Array(nx.length).fill(Infinity), prev = new Array(nx.length), hp = new G.Hydro.Heap(1024);
+            targetPort = B.node;
+            const elapsed = net.geo ? new Float64Array(nx.length) : null;
             dist[A.node] = 0;
             hp.push(A.node, 0);
             while (hp.n) {
                 const u = hp.pop();
+                if (hp.top > dist[u])
+                    continue;
                 if (u === B.node)
                     break;
                 for (const ed of adj[u]) {
                     if (!usable(ed))
                         continue;
-                    const v = ed.a === u ? ed.b : ed.a, c = cost(ed, ed.b === u);
+                    const v = ed.a === u ? ed.b : ed.a, c = cost(ed, ed.b === u, days + A.days + (elapsed?.[u] || 0));
                     if (!c)
                         continue;
                     const nd = dist[u] + c.hours / c.daily * (c.w ?? (terr && ed.cls !== 'sea' ? terr.edge(ed) : 1));
                     if (nd + A.cost + B.cost + days <= maxDays * (terr ? terr.K : 1) && nd < dist[v]) {
                         dist[v] = nd;
+                        if (elapsed) elapsed[v] = elapsed[u] + c.hours / c.daily;
                         prev[v] = { u, ed, c };
                         hp.push(v, nd);
                     }
                 }
             }
             if (!Number.isFinite(dist[B.node]))
-                return { fail: true, leg: L };
+                return { fail: true, leg: L, ...(net.geo && { winterClosure }) };
             const seq: any = [];
             let v = B.node;
             while (v !== A.node) {
@@ -536,12 +769,30 @@
                     worksPassed.add(ed.record.workName);
                 days += c.wait / c.daily;
                 push(fwd ? p[0] : p.at(-2), fwd ? p[1] : p.at(-1), days);
+                const trip: Passage | undefined = c.trip;
+                let distance = 0, phase = 0;
+                if (trip) {
+                    iceWait += trip.iceWait;
+                    windWait += trip.windWait;
+                    shipName ||= c.ship.shipName;
+                }
                 for (let s = 0; s < ed.lengths.length; s++) {
                     const j = fwd ? s : ed.lengths.length - 1 - s, idx = fwd ? (s + 1) * 2 : p.length - 4 - s * 2, climb = fwd ? ed.up[j] : ed.down[j];
-                    days += (ed.lengths[j] / c.speed + climb / c.climbRate) / c.daily;
+                    if (trip) {
+                        distance += ed.lengths[j];
+                        const fraction = ed.km > 0 ? Math.min(1, distance / ed.km) : 1;
+                        while (phase + 1 < trip.legs.length && fraction > trip.legs[phase].fraction) phase++;
+                        const a = trip.legs[phase - 1], b = trip.legs[phase];
+                        const d = a?.elapsed ?? trip.wait, x = a?.fraction ?? 0;
+                        const span = b.fraction - x;
+                        const ratio = span > 1e-12 ? (fraction - x) / span : 1;
+                        days = startDay + c.handling + d + (b.elapsed - d) * ratio;
+                    } else days += (ed.lengths[j] / c.speed + climb / c.climbRate) / c.daily;
                     push(p[idx], p[idx + 1], days);
                 }
-                segments.push({ start, end: allPts.length / 2 - 1, startDay, endDay: days, cls: ed.cls, roadId: ed.record?.id ?? null });
+                segments.push({ start, end: allPts.length / 2 - 1, startDay, endDay: days, cls: ed.cls, roadId: ed.record?.id ?? null,
+                    ...(trip && { ship: c.ship.key, wait: trip.wait, iceWait: trip.iceWait, windWait: trip.windWait,
+                        seasons: [...new Set(trip.legs.map(leg => leg.season))] }) });
                 legKm += ed.km;
                 if (ed.cls === 'sea')
                     seaKm += ed.km;
@@ -550,7 +801,7 @@
                 if (ed.cls === 'rail')
                     railKm += ed.km;
                 for (const city of net.nodeCities.get(fwd ? ed.b : ed.a) || [])
-                    if ((!historical || exists(cities[city], year)) && passed.at(-1)?.city !== city)
+                    if ((!historical || exists(cities[city], year ?? 0)) && passed.at(-1)?.city !== city)
                         passed.push({ city, cls: ed.cls, leg: L });
             }
             totalCost += A.cost + dist[B.node] + B.cost;
@@ -558,20 +809,24 @@
             km += legKm;
             legs.push({ km: Math.round(legKm), days: days - startDays });
         }
-        return { pts: continuous(allPts, net.W), pointDays: Float64Array.from(pointDays), segments, km: Math.round(km), seaKm: Math.round(seaKm), canalKm: Math.round(canalKm), railKm: Math.round(railKm), worksPassed: [...worksPassed], days, mode: mode.label, modeId: mode.id, travelSpeed, routeKind: segments.some((s: any) => s.cls === 'offroad') ? 'mixed' : 'road', shipName: mode.shipName, legs, passed, year: historical ? year : null, roadIds: [...roadIds], cost: totalCost };
+        return { pts: continuous(allPts, net.W), pointDays: Float64Array.from(pointDays), segments, km: Math.round(km), seaKm: Math.round(seaKm), canalKm: Math.round(canalKm), railKm: Math.round(railKm), worksPassed: [...worksPassed], days, mode: mode.label, modeId: mode.id, travelSpeed, routeKind: segments.some((s: { cls: string }) => s.cls === 'offroad') ? 'mixed' : 'road', shipName: shipName || mode.shipName, ...(net.geo && { departureMonth, iceWait, windWait, winterClosure }), legs, passed, year: historical ? year : null, roadIds: [...roadIds], cost: totalCost };
     }
-    function route(net: any, points: any, modeId: any = 'walk', year: any = null, maxDays: number = Infinity, travelSpeed: number = 1, realm: number = -1) {
-        if (net.historical && points.some((p: any) => p.city != null && !exists(net.cities[p.city], year)))
+    function route(net: Network, points: RoutePoint[], modeId = 'walk', year: number | null = null,
+        maxDays = Infinity, travelSpeed = 1, realm = -1, departureMonth = 1) {
+        const { world } = net;
+        if (net.geo && (!Number.isInteger(departureMonth) || departureMonth < 1 || departureMonth > 12))
+            throw new RangeError('出发月份须在 1 至 12 月之间。');
+        if (net.historical && points.some(p => p.city != null && !exists(net.cities[p.city], year ?? 0)))
             return { fail: true, leg: 0 };
-        const terr = net.historical ? territory(net, year, points, realm) : null;
-        let road: any = roadRoute(net, points, modeId, year, maxDays, travelSpeed, terr);
-        if (road && !road.fail && road.days > maxDays)
+        const terr = net.historical ? territory(net, year ?? 0, points, realm) : null;
+        let road = roadRoute(net, points, modeId, year, maxDays, travelSpeed, terr, departureMonth);
+        if (!('fail' in road) && road.days > maxDays)
             road = { fail: true, leg: 0 };
-        const prof = profileFor(net, year, travelSpeed), mode = prof.modes.find((m: any) => m.id === modeId);
+        const prof = profileFor(net, year ?? world.cfg.endYear, travelSpeed, points[0]), mode = prof.modes.find((m: { id: string }) => m.id === modeId);
         const offroad = overlandProfile(mode, prof.dayHours);
         const pts: any = [], pointDays: any = [], segments: any = [], legs: any = [];
         let days = 0, km = 0, cost = 0;
-        const roadCost = road && !road.fail ? road.cost ?? road.days : Infinity;
+        const roadCost = 'fail' in road ? Infinity : road.cost;
         for (let i = 0; i < points.length - 1; i++) {
             const leg = net.overland.route({ from: points[i], to: points[i + 1], ...offroad, maxDays: maxDays - days, cellPen: terr ? terr.cellPen : null });
             if (!leg || cost + (leg.cost ?? leg.days) >= roadCost)
@@ -591,16 +846,60 @@
             return road;
         return { pts: continuous(pts, net.W), pointDays: Float64Array.from(pointDays), segments, km: Math.round(km), seaKm: 0, railKm: 0, days, mode: mode.label, modeId: mode.id, travelSpeed, routeKind: 'offroad', shipName: mode.shipName, legs, passed: [], year: net.historical ? year : null, roadIds: [], cost };
     }
-    const historyNetworks = new WeakMap();
-    function historyRouter(world: any) { const key = world?.history || world; let net = key ? historyNetworks.get(key) : null; if (!net) {
-        net = buildNetwork(world, true);
-        if (key && typeof key === 'object') historyNetworks.set(key, net);
-    } return (from: any, to: any, year: number, mode: any = 'walk', maxDays: number = Infinity, travelSpeed: number = 1, realm: number = -1) => { const point = (p: any) => { if (typeof p === 'number') {
-        const c = world.history.cities[p];
-        return c ? { x: c.x, y: c.y, city: p } : null;
-    } return p ? { x: p.x, y: p.y, ...(p.kind === 'city' ? { city: p.id } : {}) } : null; }; const a = point(from), b = point(to); if (!a || !b)
-        return null; return route(net, [a, b], mode, year, maxDays, travelSpeed, realm); }; }
-    function dateAfter(departure: any, elapsedDays: number, calendar: any) { const total = (departure.day - 1) + (departure.hour || 0) / calendar.hoursPerDay + elapsedDays, years = Math.floor(total / calendar.daysPerYear), within = total - years * calendar.daysPerYear, day = Math.floor(within) + 1; return { year: departure.year + years, day, hour: (within - (day - 1)) * calendar.hoursPerDay }; }
+    const historyNetworks = new WeakMap<object, Network>();
+    interface JourneyWorld { history: { cities: readonly RoutePoint[] } }
+    function historyNetwork(world: JourneyWorld): Network {
+        let net = historyNetworks.get(world.history);
+        if (!net) {
+            net = buildNetwork(world, true);
+            historyNetworks.set(world.history, net);
+        }
+        return net;
+    }
+    interface JourneyPoint { x: number; y: number; kind?: string; id?: number }
+    function historyRouter(world: JourneyWorld) {
+        const net = historyNetwork(world);
+        function point(p: JourneyPoint | number) {
+            if (typeof p === 'number') {
+                const c = world.history.cities[p];
+                return c ? { x: c.x, y: c.y, city: p } : null;
+            }
+            return p ? { x: p.x, y: p.y, ...(p.kind === 'city' ? { city: p.id } : {}) } : null;
+        }
+        return (from: JourneyPoint | number, to: JourneyPoint | number, year: number, mode = 'walk',
+            maxDays = Infinity, travelSpeed = 1, realm = -1, departureMonth = (((Math.floor(year * 12 + 1e-7) % 12) + 12) % 12) + 1) => {
+            const a = point(from), b = point(to);
+            if (!a || !b) return null;
+            return route(net, [a, b], mode, year, maxDays, travelSpeed, realm, departureMonth);
+        };
+    }
+    function dateAfter(departure: any, elapsedDays: number, calendar: any) {
+        const daysPerYear = calendar.daysPerYear, hoursPerDay = calendar.hoursPerDay;
+        const maxDay = Math.ceil(daysPerYear);
+        const total = (departure.day - 1) + (departure.hour || 0) / hoursPerDay + elapsedDays;
+        let years = Math.floor(total / daysPerYear);
+        let within = total - years * daysPerYear;
+        // 浮点舍入在非整数年长处可能产出极小负值（-1e-13）导致 day = 0，规范化借位。
+        if (within < 0) {
+            years -= 1;
+            within += daysPerYear;
+            if (within < 0) within = 0;
+        }
+        let day = Math.floor(within) + 1;
+        let hour = (within - (day - 1)) * hoursPerDay;
+        if (hour < 0) hour = 0;
+        if (hour >= hoursPerDay) {
+            const carry = Math.floor(hour / hoursPerDay);
+            day += carry;
+            hour -= carry * hoursPerDay;
+            if (hour < 0 || hour >= hoursPerDay) hour = 0;
+        }
+        if (day > maxDay) {
+            years += 1;
+            day = 1;
+        }
+        return { year: departure.year + years, day, hour };
+    }
     function journey(routeResult: any, departure: any, calendar: any, width: number) { return { ...routeResult, pts: Array.from(routeResult.pts), pointDays: Array.from(routeResult.pointDays), departure: { ...departure }, arrival: dateAfter(departure, routeResult.days, calendar), calendar: { daysPerYear: calendar.daysPerYear, hoursPerDay: calendar.hoursPerDay }, width }; }
     function journeyAt(trip: any, elapsedDays: number) { const j = trip.journey; if (!j || !j.pts.length)
         return null; const elapsed = Math.max(0, Math.min(j.days, elapsedDays)), times = j.pointDays; let hi = times.length - 1, lo = 0; while (lo < hi) {
@@ -610,5 +909,5 @@
         else
             hi = m - 1;
     } const next = Math.min(lo + 1, times.length - 1), f = times[next] > times[lo] ? (elapsed - times[lo]) / (times[next] - times[lo]) : 0, x = j.pts[lo * 2] + (j.pts[next * 2] - j.pts[lo * 2]) * f, y = j.pts[lo * 2 + 1] + (j.pts[next * 2 + 1] - j.pts[lo * 2 + 1]) * f; return { x, y, progress: j.days ? elapsed / j.days : 1, elapsedDays: elapsed, remainingDays: j.days - elapsed, date: dateAfter(j.departure, elapsed, j.calendar) }; }
-    G.Navigation = { maritimeEra, territory, travelProfile, buildNetwork, route, historyRouter, dateAfter, journey, journeyAt };
+    G.Navigation = { maritimeEra, unlocks, tierAt, seaArcs, sailingDays, territory, travelProfile, buildNetwork, route, historyNetwork, historyRouter, dateAfter, journey, journeyAt };
 })(typeof self !== 'undefined' ? self : globalThis);

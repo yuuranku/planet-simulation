@@ -56,7 +56,7 @@
         if (!shore.length)
             return;
         const unresolved = -32768, queue: any[] = [];
-        const neighbors = (i: any, visit: any) => {
+        const neighbors = (i: number, visit: (j: number) => void) => {
             const x = i % width;
             if (i >= width)
                 visit(i - width);
@@ -726,7 +726,8 @@
                     }
                     forbidden.add(blocked);
                 }
-                if (!joined && !part.pinned && recipient >= 0 && part.cells.length <= CONNECT_MAX_PX * CONNECT_MAX_PX) {
+                // 未接通且无城址的同大陆碎飞地（含海湾细化切出的断角）：直接并入接壤最长的同陆块邻国，避免隔海相望碎块
+                if (!joined && !part.pinned && recipient >= 0 && part.cells.length <= CONNECT_MAX_PX * CONNECT_MAX_PX * 2.5) {
                     for (const i of part.cells)
                         if (field[i] === owner)
                             field[i] = recipient;
@@ -1025,7 +1026,12 @@
     // sharing an edge. Only reconcile detached slivers near their own province
     // when a short path on the same country's land confirms a local split.
     function joinProvinceFringes(field: any, country: any, width: any, seeds: any, cities: any) {
-        const fixed = new Set(cities.map((c: any) => Math.floor(c.y) * width + Math.floor(c.x)));
+        const height = Math.floor(field.length / width);
+        const fixed = new Set(cities.map((c: any) => {
+            const cy = Math.max(0, Math.min(height - 1, Math.floor(c.y)));
+            const cx = ((Math.floor(c.x) % width) + width) % width;
+            return cy * width + cx;
+        }));
         const { comp, cs, main } = components(field, width, field.length / width, (id: any) => id >= 0);
         const fringe = [], search = new Set();
         for (let k = 0; k < cs.length; k++) {

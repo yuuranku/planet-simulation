@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "example.scene.landscape",
+  "name": "地形景观 · 青岚",
+  "version": "1.0.3",
+  "gameVersions": [
+    "1.8.0"
+  ],
+  "description": "加强地形起伏，统一地表、海岸、地下与海底的色调。",
+  "rules": {
+    "scene.relief": 116,
+    "scene.ground": "#B9C498",
+    "scene.sea": "#77ADC3",
+    "scene.water": "#509AA7",
+    "scene.trees": "#648052",
+    "scene.treeSize": 90,
+    "scene.cave": "#816779",
+    "scene.reef": "#327A82"
+  }
+}

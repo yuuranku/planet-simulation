@@ -53,7 +53,10 @@ final class ModTransfer {
         worker.interrupt();
         if (dialog != null) dialog.dismiss();
         if (notify && host.current()) {
-            if (job != null) view.evaluateJavascript(command(".cancel('原生启动已取消')"), null);
+            final String js = job != null
+                    ? command(".cancel('原生启动已取消')")
+                    : API + " && " + API + ".cancel && " + API + ".cancel('原生启动已取消')";
+            main.post(() -> view.evaluateJavascript(js, null));
             host.done(null, committing ? "已进入提交阶段，停止切页。请检查已保存的组合" : "已取消启动", "");
         }
     }

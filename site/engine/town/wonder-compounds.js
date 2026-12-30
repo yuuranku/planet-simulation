@@ -370,7 +370,8 @@
             a.kit.pushFrame(x,y,angle);
             const shape=a.kit.makeOBB(-w/2,-d/2,w,d);
             a.kit.popFrame();
-            const opts={kind:['garden','spring','water'].includes(kind)?'walk':'stone',steps:2,h:1};
+            // 配院铺装跟随地表。单独抬高整块地板会切进坡地，并盖住水池和残墙。
+            const opts={kind:['garden','spring','water'].includes(kind)?'walk':'stone',steps:2,h:0};
             const id=a.group('terrace',[-w/2,-d/2,w,d,opts],[shape],
                 {role:kind,zone:'annex',turn,pass:0,pad:.47});
             if (!id) continue;
@@ -448,10 +449,12 @@
     function paths(a,c) {
         if (a.p.mode==='offshore' || a.p.isWild && ['none','water'].includes(a.p.roadPolicy)) return;
         const width=max(1.35,min(4,a.m*.024));
+        const rx=.49*c.w, ry=.475*c.d;
+        if (a.p.protoId==='tomb-pyramid') a.plan.courtRing={x:c.x-rx,y:c.y-ry,w:2*rx,d:2*ry,width};
         for (const b of a.plan.courts) {
             const x=b.x-sin(b.angle)*b.d/2, y=b.y+cos(b.angle)*b.d/2;
-            const u=c.x+max(-.49*c.w,min(.49*c.w,x-c.x));
-            const v=c.y+max(-.475*c.d,min(.475*c.d,y-c.y));
+            const u=c.x+max(-rx,min(rx,x-c.x));
+            const v=c.y+max(-ry,min(ry,y-c.y));
             const elbow=abs(sin(b.angle))>.8 ? [u,y] : [x,v];
             if (walk(a,[[x,y],elbow,[u,v]],width,'court-walk')) continue;
             // 正面有院墙时，沿墙外转入正门，避免步道顶着墙。

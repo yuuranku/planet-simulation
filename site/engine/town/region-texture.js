@@ -8,9 +8,9 @@ self.RegionTexture = (() => {
         const {cx,cy,w,h,s,dpr}=cam;
         const rift=data.rift, mask=rift?.mask;
         const fault=rift && self.RegionNaturals.riftField(noise2(rift.seed),rift.heading,rift.x,rift.y);
-        const scale=Math.min(dpr,Math.sqrt(2050000/(w*h)));
-        const width=Math.ceil(w*scale), height=Math.ceil(h*scale);
-        const surface=new OffscreenCanvas(width,height), c=surface.getContext('2d');
+        const scale=Math.min(dpr,Math.sqrt(2050000/Math.max(1,w*h)));
+        const width=Math.max(1,Math.ceil(w*scale)), height=Math.max(1,Math.ceil(h*scale));
+        const surface=new OffscreenCanvas(width,height), c=surface.getContext('2d',{willReadFrequently:true});
         const image=c.createImageData(width,height), out=image.data;
         const dx=w/(s*width), dy=h/(s*height), grid=res/(2*half);
         const x0=cx-w/(2*s), y0=cy-h/(2*s);

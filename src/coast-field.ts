@@ -12,7 +12,7 @@ interface CoastFieldBuffers {
 }
 
 interface CoastFieldExports {
-    readonly memory: WebAssembly.Memory;
+    readonly memory: Pick<WebAssembly.Memory, 'buffer'>;
     readonly coast_prepare: (width: number, height: number, flags: number) => number;
     readonly coast_buffer: (slot: number) => number;
     readonly coast_run: () => void;
@@ -133,7 +133,7 @@ function makeJsCoastExports(): CoastFieldExports {
             if (!(terrain[i] > 0)) distance[i] = -distance[i];
     }
     return {
-        memory: memory as unknown as WebAssembly.Memory,
+        memory,
         coast_prepare: prepare,
         coast_buffer: slot => offsets[slot] ?? 0,
         coast_run: run,
@@ -180,14 +180,14 @@ function makeJsCoastExports(): CoastFieldExports {
                 throw new Error("海岸计算网格尺寸返回无效");
             }
             const { buffer } = active.memory;
-            new Float32Array(buffer, active.coast_buffer(0), cells).set(terrain);
-            if (coastStrength) new Uint8Array(buffer, active.coast_buffer(1), cells).set(coastStrength);
-            if (preciseOutline) new Uint8Array(buffer, active.coast_buffer(2), cells).set(preciseOutline);
+            new Float32Array(buffer, active.coast_buffer(0) >>> 0, cells).set(terrain);
+            if (coastStrength) new Uint8Array(buffer, active.coast_buffer(1) >>> 0, cells).set(coastStrength);
+            if (preciseOutline) new Uint8Array(buffer, active.coast_buffer(2) >>> 0, cells).set(preciseOutline);
             active.coast_run();
             const live = active.memory.buffer;
             return {
-                sdf: new Float32Array(live, active.coast_buffer(3), cells).slice(),
-                hard: new Uint8Array(live, active.coast_buffer(4), cells).slice(),
+                sdf: new Float32Array(live, active.coast_buffer(3) >>> 0, cells).slice(),
+                hard: new Uint8Array(live, active.coast_buffer(4) >>> 0, cells).slice(),
             };
         } catch (e) {
             // panic="abort" 下 WASM trap 毒化同实例，联动熔断共享实例的全部内核后改走 JS 兜底重试一次。

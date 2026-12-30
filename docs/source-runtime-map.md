@@ -17,6 +17,14 @@
 
 `npm run build:all` 一键执行上面除 WASM 外的全部构建（逐文件转译 + 三个分段拼装 + town 头部/lab + globe + world-package）。`npm run check:types` 对全部 TS 源码做严格模式类型检查。
 
+## 世界生成的线程入口
+
+- 推演入口在 `src/sim/parts/worker/06-body.ts`。读到已有快照就直接加载。需要推演时，各期按原顺序推进，地区物资分配可以在同一期内并行。
+- `src/sim/market-workers.ts` 同时是调度器和地区计算线程入口。两个入口都从 `src/sim/resource-balance.ts` 读取分配算法。更新供需规则后，用 `tests/resource-balance.test.cjs` 对照并行和单线程账本。跨地区发运、应急与结转由推演线程按原顺序处理。
+- `src/sim/world-snapshot.ts` 按原分块格式压缩快照。压缩线程只接收本块的 Blob，写入队列负责把结果放回对应编号。用 `tests/world-snapshot.test.cjs` 验证失败重试、数组顺序和重新读取。
+
+本地 Go 和 Python 服务为网页和 Worker 提供 `Cross-Origin-Opener-Policy: same-origin` 与 `Cross-Origin-Embedder-Policy: require-corp`。在地图页检查 `crossOriginIsolated`。没有共享内存时，地区分配直接在推演线程执行。压缩独立分块无需共享内存。核对并行度时看浏览器的 Worker 列表，缓存命中和子线程加载都会影响网页请求计数。
+
 ## 生成产物（不入库）
 
 下列产物全部被 `.gitignore` 收录、不要提交，CI 与发布工作流都会在干净检出上重新构建：

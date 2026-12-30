@@ -72,10 +72,10 @@ impl TerrainAnalysis {
                 let (top, bottom) = fine_rows.split_at(fine_stride);
                 let samples = top.chunks_exact(2).zip(bottom.chunks_exact(2));
                 for (lake, (top, bottom)) in row.iter_mut().zip(samples) {
-                    let count = u16::from(top[0])
-                        + u16::from(top[1])
-                        + u16::from(bottom[0])
-                        + u16::from(bottom[1]);
+                    let count = u8::from(top[0] != 0)
+                        + u8::from(top[1] != 0)
+                        + u8::from(bottom[0] != 0)
+                        + u8::from(bottom[1] != 0);
                     *lake = u8::from(count >= 2);
                 }
             }

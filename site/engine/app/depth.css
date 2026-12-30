@@ -86,7 +86,68 @@
 .world-source-options .src-card { padding-top: 0 !important; }
 .world-source-options .src-art.has-img { display: block; width: calc(100% + 52px); height: 210px; margin: 0 -26px 10px; aspect-ratio: auto; border-radius: 17px 17px 0 0; background: center / cover no-repeat; box-shadow: inset 0 -18px 22px -14px rgba(250, 244, 230, .95), inset 0 0 0 1px rgba(168, 130, 63, .35); }
 .world-source-options .src-art.has-img svg { display: none; }
-.world-source-options .src-art.proc.has-img { background-image: url(ui/wiz-proc.webp?v=170-1); }
-.world-source-options .src-art.up.has-img { background-image: url(ui/wiz-map.webp?v=170-1); }
-.world-source-options .src-art2.blank { background: url(ui/wiz-blank.webp?v=170-1) center / cover no-repeat; }
+.world-source-options .src-art.proc.has-img { background-image: url(ui/wiz-proc.webp?v=1721prose1); }
+.world-source-options .src-art.up.has-img { background-image: url(ui/wiz-map.webp?v=1721prose1); }
+.world-source-options .src-art2.blank { background: url(ui/wiz-blank.webp?v=1721prose1) center / cover no-repeat; }
 .world-source-options .src-card:hover .src-art.has-img { filter: saturate(1.08) brightness(1.03); }
+
+/* 国家档案与历史年表共用的人口结构和需求。 */
+.social-strata,
+.strata-jumps {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    line-height: 1.6;
+}
+.social-strata .strata-total {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+}
+.social-strata .strata-strip {
+    display: flex;
+    height: 9px;
+    margin: 8px 0 10px;
+}
+.social-strata .strata-strip span + span { box-shadow: inset 1px 0 rgba(255, 255, 255, .45); }
+.social-strata .strata-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content 4em;
+    align-items: center;
+    text-align: right;
+    line-height: 1.85;
+}
+.social-strata .strata-row > span:first-child { text-align: left; }
+.social-strata .strata-row span span {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+}
+.social-strata .strata-entry { padding: 0; margin: 0; border: 0; }
+.social-strata .strata-row { cursor: pointer; list-style: none; padding: 0; }
+.social-strata .strata-row::-webkit-details-marker { display: none; }
+.social-strata .strata-row > span:first-child::after { content: ' ›'; opacity: .65; }
+.social-strata .strata-entry[open] .strata-row > span:first-child::after { content: ' ﹀'; }
+.social-strata .strata-row:hover, .social-strata .strata-entry[open] .strata-row { background: rgba(128,128,128,.12); }
+.social-strata .strata-factors {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(82px,1fr));
+    padding: 7px 0;
+    gap: 4px;
+    font-size: 11px;
+}
+.social-strata .strata-factors span { display: flex; justify-content: space-between; padding: 2px 4px; background: rgba(128,128,128,.1); }
+.social-strata .strata-note { margin-top: 5px; opacity: .78; }
+.social-strata .strata-demand { border-top: 1px solid rgba(128, 128, 128, .35); padding-top: 9px; margin-top: 10px; }
+.social-strata .strata-impact {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    text-align: center;
+    margin: 8px 0;
+}
+.social-strata .strata-impact span + span { border-left: 1px solid rgba(128, 128, 128, .35); }
+.social-strata .strata-impact b { display: block; font-size: 13px; }
+.strata-jumps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 9px; }
+.strata-jumps button { color: inherit; font: inherit; padding: 2px 6px; border: 1px solid rgba(128, 128, 128, .4); background: transparent; cursor: pointer; }
+.strata-jumps button:hover { border-color: currentColor; }

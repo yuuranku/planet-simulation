@@ -13,7 +13,10 @@ interface CityStylePointRadius {
     r: number;
 }
 interface Window {
-    WorldAtlasCityStyle?: any;
+    WorldAtlasCityStyle?: {
+        apply(container: Element, layout: unknown): void;
+        grain(viewport: Element): void;
+    };
 }
 (function (global: Window) {
     'use strict';
@@ -183,9 +186,11 @@ interface Window {
             node.setAttribute('fill', '#cfcfaa');
             node.setAttribute('opacity', '.9');
         }
-        if (water && recipe.localSite.channels.length) {
+        if (water && recipe.localSite?.channels?.length) {
             const lines: Array<{ pts: CityStylePoint[]; k: number }> = [];
             for (const channel of recipe.localSite.channels) {
+                if (!channel.points?.length)
+                    continue;
                 const pts = channel.points.map((p: any) => ({ ...km(p), w: (p.widthMetres || channel.widthMetres || 6) / 1000 }));
                 for (const k of [1, 2, 3])
                     for (const sign of [-1, 1]) {
@@ -255,12 +260,12 @@ interface Window {
                 const reach = .008 + hash(seed + i, 3) * .014;
                 for (const p of rear)
                     fences.push(d([p, { x: p.x + away.x * reach, y: p.y + away.y * reach }], false));
-                if (hash(seed + i, 5) < .55) {
+                if (rear.length >= 2 && hash(seed + i, 5) < .55) {
                     const t = { x: (rear[0].x + rear[1].x) / 2 + away.x * reach * (.45 + hash(i, 9) * .4), y: (rear[0].y + rear[1].y) / 2 + away.y * reach * (.45 + hash(i, 9) * .4) };
                     trees.push({ ...t, r: .0018 + hash(i, 11) * .0016 });
                 }
             }
-            const inBlock = (t: CityStylePoint): boolean => blocks.some((poly: any) => inside(poly, t));
+            const inBlock = (t: CityStylePoint): boolean => blocks.some((poly: CityStylePoint[]) => inside(poly, t));
             const garden = cityFrame({ class: 'atlas-burgage' });
             garden.append(svg('path', { class: 'atlas-garden-trees', d: trees.filter(inBlock).map(t => circle(t, t.r)).join(''), fill: '#9aab78', stroke: '#5c6845', 'stroke-width': .0004 }));
             garden.append(svg('path', { class: 'atlas-burgage-fences', d: fences.join(''), fill: 'none', stroke: '#8f7a55', 'stroke-width': .00035, 'stroke-opacity': .7 }));
@@ -321,9 +326,9 @@ interface Window {
             forts.querySelectorAll('[class$="-walls-material"] > path:nth-child(2)').forEach(node => node.setAttribute('stroke', '#cfc29f'));
             for (const node of forts.querySelectorAll('.city-wall-material-joints'))
                 node.setAttribute('opacity', '.28');
-            for (const node of forts.querySelectorAll('.city-gatehouses path:nth-child(2),.city-barbicans path:last-child'))
+            for (const node of forts.querySelectorAll('.city-gatehouses path:nth-child(3n+2),.city-barbicans path:last-child'))
                 node.setAttribute('stroke', '#e6d7b2');
-            for (const node of forts.querySelectorAll('.city-gatehouses path:first-child')) {
+            for (const node of forts.querySelectorAll('.city-gatehouses path:nth-child(3n+1)')) {
                 node.setAttribute('fill', '#bfae88');
                 node.setAttribute('stroke', INK);
             }

@@ -229,7 +229,10 @@
             const state = S, revision = S.rev;
             let row = 0;
             function refine() {
-                if (!on || S !== state || S.rev !== revision || S.humanImg !== img) return;
+                if (!on || S !== state || S.rev !== revision || S.humanImg !== img || S.compare || S.ro) {
+                    state.territoryFrame = 0;
+                    return;
+                }
                 const deadline = performance.now() + 6;
                 do {
                     sampleRow(row++, out, 1, w);
@@ -276,7 +279,7 @@
                 values.fill(NaN, y * w, y * w + count - n);
         }
     }
-    const mixFour = (a: any, b: any, c: any, d: any, tx: any, ty: any) => (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+    const mixFour = (a: number, b: number, c: number, d: number, tx: number, ty: number) => (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
     function fineMaskChanged(d: any, baseline: any, i: any) {
         const a = d.fineOutline, b = baseline?.fineOutline;
         if (!a && !b)
@@ -686,22 +689,28 @@
                     useProjection = false;
             }
         const req = { w, h, x0: l * g, y0: t * g, s: g, pad: 1, topic: app.topic(), season: app.season, aux: app.auxObj() };
+        const reqRev = frame.rev;
         const job = app.call('creationRenderBrush', { req, lakeKey: useProjection ? projection.key : null, patch: { x, y, w: fw, h: fh, values } });
         st.brushRequest = job;
-        job.then((result: any) => {
-            if (!on || S !== st || st.brushFrame !== frame || frame.surface.g !== g || !result.data)
+        job.then((result: { data?: (Uint8ClampedArray<ArrayBuffer> & { empty?: boolean }) | { empty: true } }) => {
+            if (!on || S !== st || st.brushFrame !== frame || frame.rev !== reqRev || frame.surface.g !== g || !result.data)
                 return;
+            frame.refineFails = 0;
             const target = frame.surface;
-            if (result.data.empty)
+            if ('empty' in result.data && result.data.empty)
                 target.graphics.clearRect(l - target.x, t - target.y, w, h);
-            else
+            else if (result.data instanceof Uint8ClampedArray)
                 target.graphics.putImageData(new ImageData(result.data, w, h), l - target.x, t - target.y);
-        }, (error: any) => {
+        }, (error: unknown) => {
             if (!on || S !== st || st.brushFrame !== frame || !frame.visible || frame.surface.g !== g)
                 return;
             console.warn('地形笔画预览失败', error);
-            queueBrushArea(frame, surface, l * g, t * g, r * g, b * g);
-            frame.refineAfter = performance.now() + 500;
+            frame.refineFails = (frame.refineFails || 0) + 1;
+            // 最多自动重试 3 次，避免非临时性异常引发 500ms 永久重试死循环。
+            if (frame.refineFails <= 3) {
+                queueBrushArea(frame, surface, l * g, t * g, r * g, b * g);
+                frame.refineAfter = performance.now() + 500 * frame.refineFails;
+            }
         }).finally(() => {
             if (st.brushRequest === job)
                 st.brushRequest = null;

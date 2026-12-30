@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sha256Hex } from './sha256.js';
 
 export const reliefLightingGLSL=`
 uniform sampler2D atlasReliefTexture;uniform float atlasReliefStrength;uniform vec3 atlasReliefNorth;uniform vec2 atlasReliefTexel;
@@ -34,11 +35,18 @@ float atlasReliefOcclusion(){
   return .55*smoothstep(.01,.16,valley)*atlasReliefStrength;
 }`;
 
-export function createGlobeRelief({payload,north,draw}){
+export function createGlobeRelief({payload,north,draw,maxTextureSize}){
   let disposed=false,pending=false,texture=null,bitmap=null,error=null,loaded=false;
+  const maxDim=Number.isInteger(maxTextureSize)&&maxTextureSize>=256?maxTextureSize:4096;
   const controller=new AbortController(),source=payload.relief;
+  let effectiveW=source?source.width:0,effectiveH=source?source.height:0;
+  if(effectiveW>maxDim||effectiveH>maxDim){
+    const ratio=Math.min(maxDim/effectiveW,maxDim/effectiveH);
+    effectiveW=Math.max(4,Math.floor(effectiveW*ratio));
+    effectiveH=Math.max(2,Math.floor(effectiveH*ratio));
+  }
   const uniforms={atlasReliefTexture:{value:null},atlasReliefStrength:{value:0},atlasReliefNorth:{value:north},
-    atlasReliefTexel:{value:new THREE.Vector2(source?1/source.width:0,source?1/source.height:0)}};
+    atlasReliefTexel:{value:new THREE.Vector2(effectiveW?1/effectiveW:0,effectiveH?1/effectiveH:0)}};
   const ready=(async()=>{
     if(!source)return;
     pending=true;
@@ -54,7 +62,7 @@ export function createGlobeRelief({payload,north,draw}){
       if(!response.ok)throw new Error('球面法线数据加载失败');
       const bytes=await response.arrayBuffer();
       if(bytes.byteLength!==source.encodedBytes)throw new Error('球面法线数据字节数不符');
-      const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(v=>v.toString(16).padStart(2,'0')).join('');
+      const hash=await sha256Hex(bytes);
       if(hash!==source.sha256)throw new Error('球面法线数据校验失败');
       const image=await createImageBitmap(new Blob([bytes],{type:'image/png'}),{imageOrientation:'flipY',colorSpaceConversion:'none'});
       if(disposed){image.close();return;}

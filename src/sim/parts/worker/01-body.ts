@@ -1,9 +1,35 @@
     const inWorker = typeof document === 'undefined' && typeof importScripts === 'function';
-    const RESOURCE_BUILD = '1711perf1';
+    const RESOURCE_BUILD = '180010';
     if (inWorker)
-        importScripts(...['../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise-core.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js', 'world-snapshot.js', '../app/world-package.js'].map(src => src + '?build=' + RESOURCE_BUILD));
-    const GWor: any = self;
-    let world: any = null, atlas: any = null, RWor: any = null, preparedCurrent: any = null, rollbackCurrent: any = null;
+        importScripts(...['../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise-core.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'institutions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'geology.js', 'resource-rules.js', 'resource-balance.js', 'market-workers.js', 'trade-atlas.js', 'distribution-atlas.js', 'distribution-labels.js', 'ocean.js', 'hydro-regime.js', 'hazards.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/climate-pressure.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'deep-history.js', 'deep-atlas.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js', 'world-snapshot.js', '../app/world-package.js'].map(src => src + '?build=' + RESOURCE_BUILD));
+    // 经典脚本在 Worker 与主线程共享全局声明，Worker 仅访问本入口载入的模块。
+    type WorkerModules = Pick<typeof G,
+        'Creation'|'Noise'|'Climate'|'AdminSys'|'Soil'|'Hydro'|'Society'|'CreationBridge'|'History'|'HistoryApply'|
+        'HistoryDejure'|'DataNaturals'|'AncientPlacement'|'TerrainImport'|'WorldTree'|'AncientSea'|'AncientFault'|
+        'AncientUplands'|'MagicField'|'MagicRelief'|'HumanRules'|'Planet'|'GeoSubstrate'|'HistoryRegions'|
+        'HistoryDawn'|'CreationCurrent'|'CreationFinalize'|'WorldSnapshot'|'EarthCache'|'NameGen'|'CULTURE_LIBRARIES'|
+        'Borders'|'HumanAnchors'|'RegimeProvinces'|'HistoryAdministration'|'Render'|'CityInput'|'roadDisplay'|
+        'Navigation'|'HistoryDate'|'NaturalWonders'|'MagicCivil'|'DistributionLabels'|'CitySite'|'WorldPackage'|'Life'>;
+    const GWor = self as typeof self & WorkerModules & {
+        navigator: Navigator;
+        NavigationOverland: { withTerrain<T>(P: GeoInput['P'], Hy: GeoInput['Hy'], run: () => T): T };
+        DeepAtlas: { build(source:object,kind:string):object };
+        DeepHistory: { router(layer:object):unknown; planRoute(layer:object,points:{city?:number}[],year?:number):unknown };
+    };
+    interface PreparedCurrentWorld {
+        base: object;
+        next: GeoInput & { cfg: GeoConfig; Geo?: GeoWorldData };
+        renderer: object;
+    }
+    interface WorkerRenderer {
+        pal: Record<string, Uint8Array>;
+        political?(): { C: { A: Int32Array; B: Int32Array; off: Int32Array; pts: Float32Array }; topicOf(m: number): number } | null;
+        warmCoastElev?(): void;
+        renderTerrainPatch(req: unknown, patch: unknown, water: unknown): Uint8ClampedArray;
+        render(req: Record<string, unknown>): StripRenderBuffer & { height: Float32Array; lake: Uint8Array };
+    }
+    let world: Parameters<typeof publishWorld>[0] | null = null, atlas: Record<string,unknown> | null = null, RWor: WorkerRenderer | null = null,
+        preparedCurrent: PreparedCurrentWorld | null = null, rollbackCurrent: Record<string, unknown> | null = null;
     interface StagedWorldPack {
         token: number;
         world: Record<string, unknown>;
@@ -11,8 +37,7 @@
     }
     let stagedPack: StagedWorldPack | null = null;
     let activeDecodeId: number | null = null;
-    let pendingPackCache: {token:number; publish:()=>void} | null = null;
-    let packSnapshotTimer: ReturnType<typeof setTimeout> | null = null;
+    let packSnapshotTimer: { id: ReturnType<typeof setTimeout>; run: () => void } | null = null;
     let genEpoch = 0, worldGen = 0;
     const terrainPreviews = new Map();
     let brushLakes: {
@@ -26,8 +51,15 @@
         depth: Float32Array;
         outlineLakes: Uint8Array | null;
     } | null = null;
-    let editorNature: any = null;
-    let boundNature: any = null, natureSequence = 0;
+    let editorNature: {
+        base: object | null;
+        srcHy: object | null | undefined;
+        key: string;
+        elev: Float32Array;
+        lakes?: Uint8Array | null;
+        fields: Omit<GeoInput, 'geoEdits'> & { geoEdits?: CreationGeoBlock | undefined; Geo?: GeoWorldData };
+    } | null = null;
+    let boundNature: {key:string; current:boolean; fields:object; world:unknown; config:string; coastVersion:number} | null = null, natureSequence = 0;
     const generatedSocieties = new WeakMap();
     function humanConfigKey(cfg: { terrainInput?: unknown; creationTerrain?: unknown; [key: string]: unknown }) {
         // The physical inputs are checked by identity. Image import metadata is not a society parameter.
@@ -376,8 +408,8 @@
                 }
             }
         }
-        type ZoneEntry = { c: number; g: number; x: number; y: number; d: number; n: number; a: number; el: number; sub?: number };
-        const out: ZoneEntry[] = [], extra: ZoneEntry[] = [];
+        type Anchor = { c: number; g: number; x: number; y: number; d: number; n: number; a: number; el: number; sub?: 1 };
+        const out: Anchor[] = [], extra: Anchor[] = [];
         let gid = 0;
         for (let s0 = 0; s0 < N; s0++) {
             const c = cls[s0];
@@ -472,7 +504,23 @@
         }
         return A;
     }
-    function populationDensityScale(Cv: any, settledCoasts?: { has(i: number): boolean }, rowArea: ArrayLike<number> | undefined = Cv.hist?.area) {
+    interface PopulationDensityGrid {
+        W: number;
+        H: number;
+        popDensity: ArrayLike<number>;
+        land: ArrayLike<number>;
+        ice: ArrayLike<number>;
+        hist?: { area?: ArrayLike<number> };
+        populationDensitySmoothed?: Float32Array;
+        stats: {
+            populationDensityMean?: number;
+            populationDensityUniform?: boolean;
+            populationDensityBreaks?: number[];
+            populationDensityHigh?: number;
+        };
+    }
+    function populationDensityScale(Cv: PopulationDensityGrid, settledCoasts?: { has(i: number): boolean }, rowArea: ArrayLike<number> | undefined = Cv.hist?.area) {
+        if (!rowArea) throw new Error('缺少人口密度分级所需的行面积');
         // 同一世界以有人陆地的面积加权分位数分级；平滑时海洋、冰盖和无人区不参与平均。
         const { W, H } = Cv, N = Cv.popDensity.length;
         const smoothDensity = Cv.populationDensitySmoothed = new Float32Array(N), weights = new Float32Array(N);
@@ -574,7 +622,11 @@
         }
     }
   // 双向积分后按顺流排列；横坐标展开，跨越日期线的线段仍然相邻。
-  function oceanCurrentLines(K: any, P: { W: number; H: number; elev: ArrayLike<number> }, Hy: { lake: ArrayLike<number> }) {
+  function oceanCurrentLines(K: {
+    cW: number; cH: number; cellKm: number;
+    curU: ArrayLike<number>; curV: ArrayLike<number>; anomaly: ArrayLike<number>;
+    isLand: ArrayLike<number>; distLand: ArrayLike<number>;
+  }, P: { W: number; H: number; elev: ArrayLike<number> }, Hy: { lake: ArrayLike<number> }) {
     const { cW, cH, curU, curV, anomaly, isLand } = K;
     const f = P.W / cW, wrap = (x: number, width: number) => (x % width + width) % width;
     const increment = Math.max(0.46, cW / 480);
@@ -658,7 +710,7 @@
       lane.push(side);
     }
     // 从主流两侧的独立海格出发，按相同的速度场积分。遇海岸、汇合或分流即结束伴线。
-    function companion(path: number[][], pivot: number, side: number, separation: number) {
+    function companion(path: ArrayLike<ArrayLike<number>>, pivot: number, side: number, separation: number) {
       const before = path[pivot - 1], center = path[pivot], after = path[pivot + 1];
       const dx = after[0] - before[0], dy = after[1] - before[1], norm = Math.hypot(dx, dy);
       if (norm < 0.001) return null;

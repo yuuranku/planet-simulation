@@ -1,24 +1,26 @@
 declare const G: any;
     'use strict';
-    const tlDollar = (id: any): any => document.getElementById(id);
+    const tlDollar = (id: string): any => document.getElementById(id);
     const INF = 1e8;
     // 发展阶段配色：部落与酋邦为浅褐（不抢眼），城邦以后每个阶段一个分明的色相
     const STAGE_COL = [null, [222, 214, 186], [204, 190, 148], [240, 168, 52], [221, 78, 58], [158, 44, 122], [88, 76, 172], [36, 126, 192], [24, 150, 118]];
-    const STAGE_GENERIC = ['游群采集', '农业村落', '酋邦', '城邦', '王国', '古典帝国', '封建', '集权', '当代'];
+    const STAGE_GENERIC = ['游群采集', '农业村落', '酋邦', '城邦', '王国', '古典帝国', '封建', '集权', '早期工业'];
     const FARMER = [214, 206, 182];
     let ideaSel: number = -1; // 思潮图层：选中一条思潮时，只看它的传播（接纳 / 未接纳）
-    const ideaAt = (k: any, r: any) => H.ideaA ? H.ideaA[k * (H.nR + 1) + r] : 1e9;
+    const ideaAt = (k: number, r: number) => H.ideaA ? H.ideaA[k * (H.nR + 1) + r] : 1e9;
     const ideasOf = (r: any, y: any) => { const out: any = []; if (!H.ideas)
         return out; H.ideas.forEach((I: any, k: any) => { if (I.born !== null && ideaAt(k, r) <= y)
         out.push(k); }); return out; };
-    const KIND_COL: Record<string, string> = { eraCrisis: '#7a3b2e', hegemony: '#b8860b', imperium: '#b8860b', imperialFall: '#7a3b2e', subjugate: '#8a6d1f', apoikia: '#1f6f8b', looseForm: '#8a6a4a', looseRise: '#b07a3a', looseJoin: '#8a6a4a', islandSettle: '#1f6f8b', islandAnnex: '#1f6f8b', alliance: '#2f6f8f', allianceJoin: '#2f6f8f', allianceLeave: '#6b7d86', allianceEnd: '#6b7d86', fortStatus: '#8a5a00', holyWarStart: '#9e4c36', holyWarWon: '#9e4c36', holyWarFail: '#795b5b', heresy: '#7b3f8c', heresyMajor: '#7b3f8c', heresyEnd: '#8a7a8e', heresyRevive: '#8a7a8e', faithEnd: '#7a3b2e', seeMove: '#5a4a9a', seeReturn: '#5a4a9a', seeVacant: '#8a7a8e', headTransfer: '#5a4a9a', investiture: '#6b3fa0', idea: '#c08a00', adopt: '#b9a26a', settle: '#8a5a00', theocracy: '#6b3fa0', vassal: '#8a6d2f', vassalFree: '#5d7d3a', vassalAnnex: '#7b3b2a', colonyCity: '#1f6f8b', nwLane: '#1f6f8b', cradle: '#2f7d4f', city: '#e0a030', kingdom: '#d54e3a', empire: '#9e2c7a', fall: '#555', civ: '#3b6ea8', stage: '#9aa3ab', religion: '#7a4fa0', found: '#b07a3a', ruin: '#7a6a58', plague: '#3d3d3d', milestone: '#c08a00', leader: '#c08a00', unify: '#d54e3a', annex: '#7b3b2a', sack: '#b03030', nomad: '#8a5a00', split: '#6a4c93', dynasty: '#4a6fa5', house: '#4a6fa5', restore: '#2e8b57', capital: '#888', secede: '#3b6ea8', rise: '#3b6ea8', revolt: '#c0392b', suppress: '#7f8c8d', rebelState: '#d35400', overthrow: '#8e1b1b', coup: '#5d6d7e', revolution: '#b03a2e', disaster: '#9a7d0a', depop: '#6b4a3a', prosper: '#5a7d3a', provRedraw: '#8a6d2f', provSplit: '#8a6d2f', transfer: '#8a6d2f', migrate: '#8a5a00', convert: '#7a4fa0', organize: '#4a6fa5', fromState: '#4a6fa5', provSecede: '#d35400', crown: '#9e2c7a', uncrown: '#6d4c63', regal: '#d54e3a', wane: '#7d6b5a', decay: '#8c6d46', defeat: '#a04030', perish: '#444', wonderStart: '#c8942e', wonderDone: '#b8831d', wonderHurt: '#a64d36', wonderRuin: '#7a6852', wonderRebuild: '#c8942e', wonderConvert: '#8459a8', wonderLegend: '#9c7e4e', wonderRediscover: '#3f7c74', wonderList: '#c48f22', workStart: '#3d7488', workDone: '#2d687d', workExtend: '#3d7488', workDecay: '#8a7355', workBreach: '#b03a2e', workAbandon: '#7a6c5d', workRebuild: '#2e7d5b' };
+    const KIND_COL: Record<string, string> = {
+        institution: '#426799', restoreOrder: '#3e8067', revival: '#278063', reunionWon: '#287f7c', tradeImport: '#247b83',
+        stockPressure: '#b16336', disasterRecovery: '#5a7d3a', eraCrisis: '#7a3b2e', hegemony: '#b8860b', imperium: '#b8860b', imperialFall: '#7a3b2e', subjugate: '#8a6d1f', apoikia: '#1f6f8b', looseForm: '#8a6a4a', looseRise: '#b07a3a', looseJoin: '#8a6a4a', islandSettle: '#1f6f8b', islandAnnex: '#1f6f8b', alliance: '#2f6f8f', allianceJoin: '#2f6f8f', allianceLeave: '#6b7d86', allianceEnd: '#6b7d86', fortStatus: '#8a5a00', holyWarStart: '#9e4c36', holyWarWon: '#9e4c36', holyWarFail: '#795b5b', heresy: '#7b3f8c', heresyMajor: '#7b3f8c', heresyEnd: '#8a7a8e', heresyRevive: '#8a7a8e', faithEnd: '#7a3b2e', seeMove: '#5a4a9a', seeReturn: '#5a4a9a', seeVacant: '#8a7a8e', headTransfer: '#5a4a9a', investiture: '#6b3fa0', idea: '#c08a00', adopt: '#b9a26a', settle: '#8a5a00', theocracy: '#6b3fa0', vassal: '#8a6d2f', vassalFree: '#5d7d3a', vassalAnnex: '#7b3b2a', colonyCity: '#1f6f8b', nwLane: '#1f6f8b', cradle: '#2f7d4f', city: '#e0a030', kingdom: '#d54e3a', empire: '#9e2c7a', fall: '#555', civ: '#3b6ea8', stage: '#9aa3ab', religion: '#7a4fa0', found: '#b07a3a', ruin: '#7a6a58', plague: '#3d3d3d', milestone: '#c08a00', leader: '#c08a00', unify: '#d54e3a', annex: '#7b3b2a', sack: '#b03030', nomad: '#8a5a00', split: '#6a4c93', dynasty: '#4a6fa5', house: '#4a6fa5', restore: '#2e8b57', capital: '#888', secede: '#3b6ea8', rise: '#3b6ea8', revolt: '#c0392b', suppress: '#7f8c8d', rebelState: '#d35400', overthrow: '#8e1b1b', coup: '#5d6d7e', revolution: '#b03a2e', disaster: '#9a7d0a', depop: '#6b4a3a', prosper: '#5a7d3a', provRedraw: '#8a6d2f', provSplit: '#8a6d2f', transfer: '#8a6d2f', migrate: '#8a5a00', convert: '#7a4fa0', organize: '#4a6fa5', fromState: '#4a6fa5', provSecede: '#d35400', crown: '#9e2c7a', uncrown: '#6d4c63', regal: '#d54e3a', wane: '#7d6b5a', decay: '#8c6d46', defeat: '#a04030', perish: '#444', wonderStart: '#c8942e', wonderDone: '#b8831d', wonderHurt: '#a64d36', wonderRuin: '#7a6852', wonderRebuild: '#c8942e', wonderConvert: '#8459a8', wonderLegend: '#9c7e4e', wonderRediscover: '#3f7c74', wonderList: '#c48f22', workStart: '#3d7488', workDone: '#2d687d', workExtend: '#3d7488', workDecay: '#8a7355', workBreach: '#b03a2e', workAbandon: '#7a6c5d', workRebuild: '#2e7d5b' };
     const TL_ROAD_STYLE: Record<string, [string, number]> = { trunk: ['rgba(133,90,52,.62)', 1.35], regional: ['rgba(130,91,56,.44)', 1], local: ['rgba(129,98,68,.34)', .75] };
     const SERIF = '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif';
     const SANS_UI = '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif';
     const PRE = 0.12; // 史前在时间轴上所占的宽度
     const SPEEDS = [1, 3, 10];
-    const dateLabel = (time: any) => G.HistoryDate.label(time);
-    const shortDate = (time: any) => G.HistoryDate.shortLabel(time);
+    const dateLabel = (time: number) => G.HistoryDate.label(time);
+    const shortDate = (time: number) => G.HistoryDate.shortLabel(time);
     const durationLabel = (span: any) => { const m = Math.max(0, Math.round(span * 12)); return `${Math.floor(m / 12)} 年${m % 12 ? ` ${m % 12} 个月` : ''}`; };
     let stateMonths: any = new Uint32Array(0);
     // Index changes once; months with only marching armies reuse the static map.
@@ -57,9 +59,11 @@ declare const G: any;
             for (const row of p.community || []) mark(row.year);
             if (p.died != null)
                 mark(p.died);
-            for (const key of ['names', 'caps', 'lieges', 'gov', 'rulingCulture'])
+            for (const key of ['names', 'caps', 'gov', 'rulingCulture'])
                 for (const x of p[key] || [])
                     mark(x[0]);
+            for (let i = 0; p.vas && i < p.vas.length; i += 2)
+                mark(p.vas[i]);
         }
         for (let i: any = 1; i < marks.length; i++)
             marks[i] += marks[i - 1];
@@ -67,8 +71,8 @@ declare const G: any;
     }
     const stateRevision = (time: any) => stateMonths[Math.max(0, Math.min(stateMonths.length - 1, G.HistoryDate.index(time)))] || 0;
     let tlApp: any = null, H: any = null, hFor: any = null, loading: any = null, tlOn: any = false, saved: any = null;
-    let year: any = 0, layer: any = 'state', playing: any = false, speed: any = 1, lastT: any = 0, monthClock: any = 0, tlRaf: any = 0, dirty: any = true, Y0: any = 1000, lastEv: any = null;
-    let fortDots: any = [], wonderDots: any = [], tlWorkCache: any = null, feedCatFilter: any = '';
+    let year = 0, layer: any = 'state', playing = false, speed: any = 1, lastT = 0, monthClock = 0, tlRaf: any = 0, dirty: any = true, Y0: any = 1000, lastEv: any = null;
+    let fortDots: any = [], wonderDots: any = [], tlWorkCache: any = null, feedCatFilter = '';
     let diplomacy: any;
     function fortAt(sx: any, sy: any) { let best: any = null, bd: any = 11; for (const d of fortDots) {
         const distance = Math.hypot(sx - d.x, sy - d.y);
@@ -103,7 +107,7 @@ declare const G: any;
             views.pop();
         return w.p;
     }
-    let rkey: any = null, vasN: any = {}, vasEdgePath: any = null, provEdgePath: any = null, stripe: any = null, pkey: any = null, segPath: any = [], edgePath: any = null, ovCtx: any = null, img: any = null, buf: any = null, pxOff: any = null, pxList: any = null, pxBox: any = null, prevCol: any = null; // 全分辨率区块编号图着色 + 矢量界线
+    let rkey: any = null, vasN: any = {}, vasEdgePath: any = null, confedEdgePath: (Path2D & { segs?: number[] }) | null = null, provEdgePath: any = null, stripe: any = null, pkey: any = null, segPath: any = [], edgePath: any = null, ovCtx: any = null, img: any = null, buf: any = null, pxOff: any = null, pxList: any = null, pxBox: any = null, prevCol: any = null; // 全分辨率区块编号图着色 + 矢量界线
     let djCard: any = null, djPath: any = null, djMemo: any = null, fvas: any = null, fvEdgePath: any = null; // 法理头衔卡：{ t }；单国视角下与本国同显的附庸区块
     let relCard: any = null; // 宗教卡：{ f }
     let provCard: any = null, provPath: any = null, provCount: any = 0; // 省份卡：{ r: 点到的区块, v: 正在看的省 }
@@ -111,30 +115,76 @@ declare const G: any;
     let focusP: any = -1, focusLin: any = null, focusLinOn: any = true, ghostPath: any = null, capEvents: any = [], polN: any = null, ownedN: any = null, focusPeak: any = null, polCap: any = null, showCities: any = true, tlRoadPaths: any = [], roadCache: any = { n: -1 }, cityOrder: any = null, cityOrderYear: any = -1, dots: any = [], cityByRegion: any = null, cardCity: any = -1;
     // ---------- 非均匀时间轴 ----------
     const endTime = () => H.E + 11 / 12;
-    const tOf = (y: any) => !H ? 0 : y <= Y0 ? (y / Y0) * PRE : PRE + (y - Y0) / (endTime() - Y0) * (1 - PRE);
-    const yOf = (t: any) => !H ? 0 : t <= PRE ? t / PRE * Y0 : Y0 + (t - PRE) / (1 - PRE) * (endTime() - Y0);
+    const tOf = (y: number) => !H?0:deep()?(y-1)/Math.max(1,endTime()-1): y <= Y0 ? (y / Math.max(1/12, Y0)) * PRE : PRE + (y - Y0) / Math.max(1/12, endTime() - Y0) * (1 - PRE);
+    const yOf = (t: number) => !H?0:deep()?1+t*(endTime()-1): t <= PRE ? t / PRE * Y0 : Y0 + (t - PRE) / (1 - PRE) * Math.max(1/12, endTime() - Y0);
+    let cancelDragTl: (() => void) | null = null;
+    let feedTimerTl = 0;
     // 深层只在其独立记账区间内回放，沿用地表时间轴的拖动、播放与键盘入口。
     const deep = () => tlOn && G.DeepMap?.layer;
-    const seekYear = (t: any) => deep() ? G.DeepMap.yearAt(t) : Math.floor(yOf(t));
-    function syncAtlas() {
-        if (!tlOn || !H || hFor !== tlApp.data) return;
-        setPlaying(false);
-        const d = deep();
-        if (d) {
-            G.Person?.hide();
-            G.MilitaryMap?.hide();
-            G.PowerRank?.hide();
-            clearDetails();
-            toggleDrawer(false);
-            tlDollar('tlRiver').hidden = true;
-            pulses = [];
+    const seekYear = (t: number) => deep()?Math.round(yOf(t)*12)/12:Math.floor(yOf(t));
+    // 面板、时间轴和纪事只读当前历史。地表地理索引留给地表绘制，切层不重新推演。
+    let surfaceLayer:string|null=null;
+    function selectAtlas(){
+        const d=deep();
+        if(d){
+            surfaceLayer??=layer;
+            H=d.history;
+            const match=Object.entries(G.DeepMap.historyTopics).find(([,topic])=>topic===G.DeepMap.topic);
+            layer=match?.[0]??'state';
+        }else if(surfaceLayer!==null){
+            H=tlApp.history;
+            layer=surfaceLayer;
+            surfaceLayer=null;
         }
-        G.DeepMap.historyMode(!!d);
-        drawBand();
-        setYear(d && year < G.DeepMap.startYear ? d.year : year, true);
+        for(const b of tlDollar('tlLayer').querySelectorAll('button')){
+            b.hidden=!!d&&!Object.hasOwn(G.DeepMap.historyTopics,b.dataset.l);
+            b.classList.toggle('on',b.dataset.l===layer);
+        }
+        tlDollar('tlMagic').hidden=!!d||!magicEvents.length;
+        const rowsBtn = tlDollar('tlRows');
+        if (rowsBtn) rowsBtn.hidden = !!d;
+        if(!H)return;
+        cityByRegion = new Map();
+        (H.cities || []).forEach((c: { r?: number }, i: number) => {
+            if (!c?.r) return;
+            if (!cityByRegion.has(c.r)) cityByRegion.set(c.r, []);
+            cityByRegion.get(c.r).push(i);
+        });
+        diplomacy=G.HistoryAlliances.create(H.alliances,(p:number,y:number)=>capAt(p,y)?.[2] ?? 0,d?G.DeepMap.distance:kmR);
+        selectTimelineEvents();
     }
-    const eraIdx = (y: any) => H.eraAt[Math.min(H.eraAt.length - 1, Math.max(0, Math.floor(y / H.eraStep)))];
-    const eraName = (y: any) => { const e = eraIdx(y); return e <= 2 ? '史前 · 部落时代' : H.eraNames[e] || ''; };
+    let openToken = 0;
+    function syncAtlas() {
+        if(!tlOn)return;
+        ++openToken;
+        setPlaying(false);
+        G.Person?.reset();
+        G.MilitaryMap?.reset();
+        G.PowerRank?.hide();
+        if(feedAllOpen)toggleFeedAll(false);
+        toggleDrawer(false);
+        toggleRiver(false);
+        cardCity=focusP=-1;
+        focusLin=ghostPath=provCard=provPath=djCard=djPath=relCard=null;
+        for(const id of ['tlCity','tlFocus','tlProv','tlDj','tlRel','tlLife','tip'])tlDollar(id).hidden=true;
+        pulses=[];
+        const d=deep();
+        selectAtlas();
+        tlDollar('tlLoading').hidden=true;
+        G.DeepMap.historyMode(!!d);
+        if(!d&&(!H||hFor!==tlApp.data)){
+            if(tlApp.data.info?.hasHistory===false)closeTl(true);
+            else void openTl(year);
+            return;
+        }
+        if(d)G.DeepMap.setTopic(G.DeepMap.historyTopics[layer]);
+        tlDollar('tlLegend').hidden=false;
+        drawBand();
+        setYear(d&&year<G.DeepMap.startYear?d.year:year,true);
+        renderLegendTl();
+    }
+    const eraIdx = (y: number): number => H.eraAt[Math.min(H.eraAt.length - 1, Math.max(0, Math.floor(y / H.eraStep)))];
+    const eraName = (y: number): string => H.eraNames[eraIdx(y)] || '';
     const UZ = (el: any) => ((window as any).uiZoom ? (window as any).uiZoom(el) : 1), rc0 = () => tlDollar('tlRowsCv');
     function init(a: any) {
         tlApp = a;
@@ -145,11 +195,13 @@ declare const G: any;
         bar.innerHTML = `
       <div class="tl-main">
         <button class="tl-play" id="tlPlay" title="播放 / 暂停（空格）"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
-        <div class="tl-year"><b id="tlYear">第 0 年 · 1 月</b><span id="tlEra"></span></div>
-        <div class="tl-track" id="tlTrack"><canvas id="tlBand"></canvas><i class="tl-life" id="tlLife" hidden></i><div class="tl-plife" id="tlPLife" hidden></div><canvas class="tl-ticks" id="tlTicks"></canvas><i class="tl-thumb" id="tlThumb"></i></div>
+        <div class="tl-year"><button type="button" class="tl-weather" id="tlWeather" aria-expanded="true" aria-controls="tlClimate" hidden>天时</button><b id="tlYear">第 0 年 · 1 月</b>
+          <button type="button" id="tlEraBtn" aria-expanded="false" aria-controls="tlFeedAll"><strong id="tlEra"></strong><em id="tlEraTopic"></em><small id="tlEraCount"></small></button>
+        </div>
+        <div class="tl-track" id="tlTrack"><canvas id="tlClimate" role="img" aria-label="十年冷暖与魔潮" hidden></canvas><output id="tlForecast" hidden></output><div class="tl-band-stack"><canvas id="tlBand"></canvas><i class="tl-life" id="tlLife" hidden></i><div class="tl-plife" id="tlPLife" hidden></div><canvas class="tl-ticks" id="tlTicks"></canvas><i class="tl-thumb" id="tlThumb"></i></div></div>
       </div>
       <div class="tl-tools">
-        <div class="tl-seg" id="tlLayer"><button data-l="state" class="on" title="国家疆域的历史">国家</button><button data-l="alliance" title="查看当月的同盟、成员与共同对手">同盟</button><button data-l="prov" title="省份疆域的历史">省份</button><button data-l="dejure" title="法理疆域的历史">法理</button><button data-l="sys" title="行政制度的历史">制度</button><button data-l="army" title="军制的历史（仅历史视角）">军制</button><button data-l="stage" title="思潮传播（仅历史视角）">思潮</button><button data-l="pop" title="人口分布的历史">人口</button><button data-l="culture" title="文明影响范围的历史">文明</button><button data-l="religion" title="宗教影响范围的历史">宗教</button></div>
+        <div class="tl-seg" id="tlLayer"><button data-l="state" class="on" title="国家疆域的历史">国家</button><button data-l="alliance" title="查看当月的同盟、成员与共同对手">同盟</button><button data-l="prov" title="省份疆域的历史">省份</button><button data-l="dejure" title="法理疆域的历史">法理</button><button data-l="sys" title="行政制度的历史">制度</button><button data-l="army" title="军制的历史（仅历史视角）">军制</button><button data-l="stage" title="思潮传播（仅历史视角）">思潮</button><button data-l="pop" title="人口分布的历史">人口</button><button data-l="culture" title="文明影响范围的历史">文明</button><button data-l="religion" title="宗教影响范围的历史">宗教</button><button data-l="disaster" title="按月份查看灾害、受灾地域和气候变化">灾害与气候</button><button data-l="trade" title="沿时间轴查看各国的贸易收支与伙伴">跨国贸易</button></div>
         <span class="tl-gap"></span>
         <button class="tl-chip" id="tlSpeed" title="1×：每秒前进 1 个月；一年分为 12 个月">1×</button>
         <button class="tl-chip tl-pre" id="tlPrefix" title="关闭国号前缀：后唐帝国显示为唐帝国、东法兰克王国显示为法兰克王国（人文图同步）">去前缀</button>
@@ -163,7 +215,7 @@ declare const G: any;
         <button class="tl-chip tl-ico" id="tlWonders" title="世界奇观榜：历代评定与天下奇观名录"><svg viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12Z"/></svg>奇观榜</button>
         <button class="tl-icon" id="tlClose" title="退出历史视角，回到现在的人文地图"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
-      <div class="tl-loading" id="tlLoading" hidden><span id="tlLoadText">正在推演历史…</span><div class="bar"><i id="tlLoadBar"></i></div></div>`;
+      <div class="tl-loading" id="tlLoading" hidden><span id="tlLoadText">正在推演历史…</span><div class="bar"><i id="tlLoadBar"></i></div><div class="tl-load-acts" id="tlLoadActs" hidden><button type="button" class="tl-chip" id="tlLoadRetry">重试</button><button type="button" class="tl-chip" id="tlLoadClose">关闭</button></div></div>`;
         document.body.appendChild(bar);
         const cap = document.createElement('div');
         cap.className = 'tl-caption';
@@ -343,9 +395,11 @@ declare const G: any;
                 return;
             }
             const b = e.target.closest('[data-life],[data-act],[data-focus],[data-dj],[data-year]');
-            if (!b)
+            if (!b || !H)
                 return;
-            const q = H.polities[focusP];
+            const q = focusP >= 0 ? H.polities[focusP] : null;
+            if (!q && b.dataset.dj === undefined && b.dataset.focus === undefined && b.dataset.year === undefined && b.dataset.act !== 'x')
+                return;
             if (b.dataset.dj !== undefined) {
                 const t = +b.dataset.dj, lb: any = document.querySelector('#tlLayer [data-l=dejure]');
                 if (lb && layer !== 'dejure')
@@ -390,6 +444,27 @@ declare const G: any;
             tlApp.map.draw();
         } });
         leg.addEventListener('click', (e: any) => {
+            const trade = e.target.closest('[data-tl-trade]');
+            if (trade) return changeTradeTl(trade.dataset.tlTrade, true);
+            const period = e.target.closest('[data-trade-jump]');
+            if (period && !period.disabled) {
+                setPlaying(false);
+                setYear(Number(period.dataset.tradeJump));
+                return;
+            }
+            const span = e.target.closest('[data-span-years]');
+            if (span) {
+                disasterSpan = Number(span.dataset.spanYears);
+                updateImpacts(year);
+                feedAllSig = '';
+                renderFeed();
+                dirty = true;
+                renderLegendTl();
+                tlApp.map.draw();
+                return;
+            }
+            const event = e.target.closest('[data-disaster]');
+            if (event) return focusEvent(disasters[Number(event.dataset.disaster)]);
             if (e.target.closest('[data-unfocus]')) return clearFocus();
             const pact = e.target.closest('[data-pact]');
             if (pact) {
@@ -434,17 +509,29 @@ declare const G: any;
             return;
         } const b = e.target.closest('[data-focus]'); if (b)
             setFocus(+b.dataset.focus); });
-        document.addEventListener('keydown', (ev: any) => { if (tlOn && ev.key === 'Escape' && focusP >= 0)
-            clearFocus();
-        else if (tlOn && ev.key === 'Escape' && djCard) {
-            closeDj();
-            tlApp.map.draw();
-        }
-        else if (tlOn && ev.key === 'Escape' && relCard) {
-            closeRel();
-            renderLegendTl();
-            tlApp.map.draw();
-        } });
+        document.addEventListener('keydown', (ev: any) => {
+            if (!tlOn || ev.defaultPrevented || ev.isComposing || ev.key !== 'Escape') return;
+            const t = ev.target as HTMLElement | null;
+            if (t && (t.isContentEditable || t.closest?.('input,textarea,select,[contenteditable="true"],[contenteditable=""]'))) return;
+            if (focusP >= 0) {
+                clearFocus();
+                ev.preventDefault();
+                ev.stopImmediatePropagation();
+            }
+            else if (djCard) {
+                closeDj();
+                tlApp.map.draw();
+                ev.preventDefault();
+                ev.stopImmediatePropagation();
+            }
+            else if (relCard) {
+                closeRel();
+                renderLegendTl();
+                tlApp.map.draw();
+                ev.preventDefault();
+                ev.stopImmediatePropagation();
+            }
+        });
         cc.addEventListener('click', (e: any) => {
             const sg = e.target.closest('[data-siege]');
             if (sg) {
@@ -472,6 +559,7 @@ declare const G: any;
                 G.Person.open({ kind: 'city', id: cardCity, year });
                 return;
             }
+            if (b.dataset.act === 'province') {openProv(c.r);return;}
             if (b.dataset.act === 'fort') {
                 const fort = (H.forts || []).find((f: any) => f.id === b.dataset.fort);
                 if (fort)
@@ -491,7 +579,9 @@ declare const G: any;
             else if (b.dataset.act === 'fly')
                 tlApp.map.flyTo(c.x, c.y, 8);
         });
-        leg.addEventListener('change', (e: any) => { if (e.target.id === 'tlMilitaryToggle') {
+        leg.addEventListener('change', (e: any) => {
+            if (e.target.hasAttribute('data-trade-good')) return changeTradeTl('good:' + e.target.value);
+            if (e.target.id === 'tlMilitaryToggle') {
             G.MilitaryMap?.setEnabled(e.target.checked);
             return;
         } if (e.target.id === 'tlCityToggle') {
@@ -501,23 +591,26 @@ declare const G: any;
         } });
         tlDollar('tlPlay').onclick = () => setPlaying(!playing);
         tlDollar('tlClose').onclick = closeTl;
+        tlDollar('tlLoadClose').onclick = () => closeTl();
+        tlDollar('tlLoadRetry').onclick = () => { void openTl(); };
         tlDollar('tlRows').onclick = () => toggleDrawer();
-        tlDollar('tlMagic').onclick = () => {
-            if (magicFeed)
-                return toggleFeedAll(false);
-            clearDetails();
-            toggleFeedAll(true, true);
-        };
+        for (const [button, mode] of [['tlMagic', 'magic'], ['tlEraBtn', 'year']] as const) {
+            tlDollar(button).onclick = () => {
+                if (!tlOn || !H || !tlDollar('tlLoading').hidden) return;
+                if (feedMode === mode) return toggleFeedAll(false);
+                clearDetails();
+                toggleFeedAll(true, mode);
+            };
+        }
         tlDollar('tlWonders').onclick = () => { if (G.PoiUI) G.PoiUI.openWonderLists(tlApp); };
         tlDollar('tlPeople').onclick = () => G.Person.list();
         tlDollar('tlWar').onclick = () => { if (G.MilitaryMap?.open)
             G.MilitaryMap.hide();
-        else
-            G.MilitaryMap?.openLog('month'); };
+        else G.MilitaryMap?.openLog('month'); };
         tlDollar('tlRiverBtn').onclick = () => toggleRiver();
         tlDollar('tlPowerBtn').onclick = () => G.PowerRank && G.PowerRank.toggle();
         if (G.PowerRank)
-            G.PowerRank.init({ get H() { return H; }, get year() { return year; }, get focus() { return focusP; }, regPopAt, ownerAt, countryOf, isRebel, capAt, stageAt, alive, popAt, liegeAt, realmAt, polName, dateLabel, snapshotAt: humanSnapshotAt, setFocus: (p: any) => setFocus(p), closeOthers: () => { if (feedAllOpen)
+            G.PowerRank.init({ get H() { return H; }, get year() { return year; }, get focus() { return focusP; }, regPopAt, ownerAt, countryOf, isRebel, capAt, stageAt, alive, popAt, liegeAt, realmAt, subjectOffice: subjectOfficeTl, polName, dateLabel, snapshotAt: humanSnapshotAt, setFocus: (p: any) => setFocus(p), closeOthers: () => { if (feedAllOpen)
                     toggleFeedAll(false); toggleRiver(false); } });
         const rv = document.createElement('section');
         rv.className = 'card tl-river';
@@ -538,6 +631,18 @@ declare const G: any;
         tlDollar('tlLayer').onclick = (e: any) => {
             const b = e.target.closest('[data-l]');
             if (!b) return;
+            if(deep()){
+                const topic=G.DeepMap.historyTopics[b.dataset.l];
+                if(!topic)return;
+                layer=b.dataset.l;
+                if(layer!=='prov')closeProv();
+                for(const item of tlDollar('tlLayer').children)item.classList.toggle('on',item===b);
+                G.DeepMap.setTopic(topic);
+                renderLegendTl();
+                renderFeed();
+                return;
+            }
+            const changeMarks = (layer === 'disaster') !== (b.dataset.l === 'disaster');
             layer = b.dataset.l;
             if (layer !== 'prov') closeProv();
             if (layer !== 'dejure') closeDj();
@@ -545,6 +650,10 @@ declare const G: any;
             feedCatFilter = '';
             feedAllSig = '';
             if (H) {
+                if (changeMarks) {
+                    selectTimelineEvents();
+                    drawBand();
+                }
                 renderFeed();
                 if (focusP >= 0) renderFocusLive();
             }
@@ -559,15 +668,17 @@ declare const G: any;
         tlDollar('tlPrefix').onclick = () => tlApp.setNoPrefix && tlApp.setNoPrefix(!tlApp.noPrefix);
         tlDollar('tlSpeed').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; tlDollar('tlSpeed').textContent = speed + '×'; };
         cap.onclick = (ev: any) => { if (ev.target.closest('[data-all]'))
-            return toggleFeedAll(true); const b = ev.target.closest('[data-e]'); if (b)
-            focusEvent(capEvents[+b.dataset.e]); };
+            return toggleFeedAll(true); const b = ev.target.closest('[data-e]'); if (b) {
+            const evItem = capEvents[+b.dataset.e];
+            if (evItem) focusEvent(evItem);
+        } };
         const fa = document.createElement('section');
         fa.className = 'card tl-feedall';
         fa.id = 'tlFeedAll';
         fa.hidden = true;
         document.body.appendChild(fa);
         fa.addEventListener('keydown', (ev: any) => {
-            if (magicFeed && ev.target.matches('[data-e]') && (ev.key === 'Enter' || ev.key === ' ')) {
+            if (feedMode !== 'recent' && ev.target.matches('[data-e],[data-cat]') && (ev.key === 'Enter' || ev.key === ' ')) {
                 ev.preventDefault();
                 ev.stopPropagation();
                 ev.target.click();
@@ -576,7 +687,7 @@ declare const G: any;
         fa.addEventListener('click', (ev: any) => { if (ev.target.closest('[data-x]'))
             return toggleFeedAll(false);
             const filter=ev.target.closest('[data-arcane-filter]'), page=ev.target.closest('[data-arcane-page]');
-            if (magicFeed && (filter || page)) {
+            if (feedMode === 'magic' && (filter || page)) {
                 if (filter) magicFilter=filter.dataset.arcaneFilter;
                 magicPage=page ? +page.dataset.arcanePage : 0;
                 feedAllSig='';
@@ -591,37 +702,73 @@ declare const G: any;
                 return;
             }
             const b = ev.target.closest('[data-e]'); if (b) {
-            if (magicFeed) {
+            if (!H) return;
+            if (feedMode !== 'recent') {
+                const evItem = H.events?.[+b.dataset.e];
                 toggleFeedAll(false);
-                focusEvent(H.events[+b.dataset.e]);
+                if (evItem) focusEvent(evItem);
                 return;
             }
+            const evItem = capEvents[+b.dataset.e];
+            if (!evItem) return;
             fa.querySelectorAll('li.on').forEach((x: any) => x.classList.remove('on'));
             b.classList.add('on');
             faLock = true;
             try {
-                focusEvent(capEvents[+b.dataset.e]);
+                focusEvent(evItem);
             }
             finally {
                 faLock = false;
             }
         } });
-        document.addEventListener('keydown', (ev: any) => { if (tlOn && feedAllOpen && ev.key === 'Escape')
-            toggleFeedAll(false); });
+        document.addEventListener('keydown', (ev: any) => {
+            if (!tlOn || !feedAllOpen || ev.defaultPrevented || ev.isComposing || ev.key !== 'Escape') return;
+            toggleFeedAll(false);
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+        });
         // 拖动时间轴（按非均匀刻度换算年份）
         const track = tlDollar('tlTrack');
         const marks = tlDollar('tlTicks');
-        let dragBox: any, pendingSeek: any=0, targetYear: any;
-        const seek = () => { pendingSeek=0; setYear(targetYear); };
+        const climate: HTMLCanvasElement = tlDollar('tlClimate'), forecast: HTMLOutputElement = tlDollar('tlForecast');
+        const toggle: HTMLButtonElement = tlDollar('tlWeather');
+        toggle.onclick = () => {
+            toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+            forecast.hidden = true;
+            drawBand();
+        };
+        climate.onpointermove = (ev) => {
+            if (!H) return;
+            const rect = climate.getBoundingClientRect();
+            if (!(rect.width > 0)) return;
+            const t = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+            forecast.textContent = weatherTextTl(Math.min(H.E, Math.floor(yOf(t))));
+            forecast.hidden = false;
+            forecast.style.left = Math.max(0, Math.min(track.clientWidth - forecast.offsetWidth,
+                t * track.clientWidth - forecast.offsetWidth / 2)) + 'px';
+        };
+        climate.onpointerleave = () => { forecast.hidden = true; };
+        track.addEventListener('lostpointercapture', () => { forecast.hidden = true; });
+        let dragBox: any, pendingSeek: any=0, targetYear: any, dragPointerId: number | null = null;
+        const seek = () => { pendingSeek=0; if (tlOn && H && Number.isFinite(targetYear)) setYear(targetYear); };
         const move = (ev: any) => {
+            if (!dragBox || !(dragBox.width > 0) || !H) return;
             targetYear = seekYear(Math.max(0, Math.min(1,(ev.clientX-dragBox.left)/dragBox.width)));
             if (!pendingSeek) pendingSeek=requestAnimationFrame(seek);
         };
+        const cancelDrag = () => {
+            if (pendingSeek) { cancelAnimationFrame(pendingSeek); pendingSeek = 0; }
+            dragBox = null;
+            dragPointerId = null;
+            track.onpointermove = null;
+        };
+        cancelDragTl = cancelDrag;
         const end = (ev: any) => {
-            if (!dragBox) return;
+            if (!dragBox || (dragPointerId !== null && ev.pointerId != null && ev.pointerId !== dragPointerId)) return;
             if (ev.type==='pointerup') move(ev);
             if (pendingSeek) { cancelAnimationFrame(pendingSeek); seek(); }
             dragBox=null;
+            dragPointerId = null;
             track.onpointermove=null;
         };
         track.addEventListener('pointerdown', (ev: any) => {
@@ -630,9 +777,13 @@ declare const G: any;
             const e=ev.target===marks && tickAt(ev);
             if (e) { focusEvent(e); return; }
             dragBox=track.getBoundingClientRect();
-            track.setPointerCapture(ev.pointerId);
+            dragPointerId = ev.pointerId ?? null;
+            try { track.setPointerCapture(ev.pointerId); } catch (_err) { /* ignore */ }
             move(ev);
-            track.onpointermove=move;
+            track.onpointermove=(mvEv: PointerEvent) => {
+                if (dragPointerId !== null && mvEv.pointerId != null && mvEv.pointerId !== dragPointerId) return;
+                move(mvEv);
+            };
         });
         track.addEventListener('pointerup', end);
         track.addEventListener('lostpointercapture', end);
@@ -647,15 +798,27 @@ declare const G: any;
         rc.addEventListener('click', (ev: any) => { const row = rowAt(ev); if (!row)
             return; const r = rc.getBoundingClientRect(), z = UZ(rc), x = (ev.clientX - r.left) / z; setYear(Math.floor(x > NAME_W ? yOf((x - NAME_W) / (r.width / z - NAME_W - 8)) : (row.start || 0))); if (row.x)
             tlApp.map.flyTo(row.x, row.y, 3); });
-        document.addEventListener('keydown', (ev: any) => { if (!tlOn || !H || ev.defaultPrevented || ev.target.closest('input,textarea,select,button'))
-            return; if (ev.code === 'Space') {
-            ev.preventDefault();
-            setPlaying(!playing);
-        } if (ev.key === 'ArrowRight')
-            setYear(deep() ? year + 1 : seekYear(Math.min(1, tOf(year) + 0.005))); if (ev.key === 'ArrowLeft')
-            setYear(deep() ? year - 1 : seekYear(Math.max(0, tOf(year) - 0.005))); });
+        document.addEventListener('keydown', (ev: any) => {
+            if (!tlOn || !H || ev.defaultPrevented || ev.isComposing || ev.keyCode === 229) return;
+            const t = ev.target as HTMLElement | null;
+            if (t && (t.isContentEditable || t.closest?.('input,textarea,select,button,[contenteditable="true"],[contenteditable=""]'))) return;
+            if (document.querySelector('dialog[open]') || document.body.classList.contains('city-open')) return;
+            for (const id of ['wonderListsModal', 'personPanel', 'rollDialog', 'wizard', 'libDesk']) {
+                const el = document.getElementById(id);
+                if (el && !el.hidden) return;
+            }
+            if (ev.code === 'Space') {
+                if (ev.repeat) { ev.preventDefault(); return; }
+                ev.preventDefault();
+                setPlaying(!playing);
+            }
+            if (ev.key === 'ArrowRight')
+                setYear(deep() ? year + 1/12 : seekYear(Math.min(1, tOf(year) + 0.005)));
+            if (ev.key === 'ArrowLeft')
+                setYear(deep() ? year - 1/12 : seekYear(Math.max(0, tOf(year) - 0.005)));
+        });
         const sync = () => { const root = document.documentElement.style; root.setProperty('--tlh', (bar.hidden ? 0 : bar.offsetHeight) + 'px'); root.setProperty('--tld', (dr.hidden ? 0 : dr.offsetHeight + 10) + 'px'); };
-        const ro = new ResizeObserver(() => { sync(); if (tlOn) {
+        const ro = new ResizeObserver(() => { sync(); if (tlOn && H) {
             drawBand();
             drawRows();
         } });
@@ -668,11 +831,16 @@ declare const G: any;
     function toggleDrawer(force?: any) { const dr = tlDollar('tlDrawer'); dr.hidden = force === undefined ? !dr.hidden : !force; tlDollar('tlRows').classList.toggle('on', !dr.hidden); if (!dr.hidden)
         drawRows(); }
     // ---------- 打开 / 关闭 ----------
-    async function openTl() {
-        if (!tlApp.data || tlApp.data.info?.hasHistory === false)
+    async function openTl(syncYear?:number) {
+        if (!tlApp.data || (!G.DeepMap?.layer && tlApp.data.info?.hasHistory === false))
             return;
-        // 打开历史时间线前关闭 3D 球体，并提前触发主线程 WASM 绑定使 gradient 内核生效。
+        const fromTrade: TradePanel | undefined = !tlOn ? tlApp.tradePanel?.() : undefined;
+        // 打开历史时间线前关闭 3D 球体、城图浮窗与 3D 地形，并提前触发主线程 WASM 绑定使 gradient 内核生效。
         tlApp.leaveGlobe?.();
+        G.City?.close?.();
+        tlApp.map.terrain3d?.stop?.();
+        tlApp.map.detail?.menu(false);
+        tlApp.map.detail?.exit();
         G.TerrainAnalysis?.ready?.();
         if (!tlOn && tlApp.onHistory)
             tlApp.onHistory(true);
@@ -699,46 +867,70 @@ declare const G: any;
             Object.assign(tlApp.aux, { grid: false, polar: false, landform: false, borders: false, cities: false, roads: false, nominal: false, gray: true }); // 地形改为灰度渲染
             tlApp.ui && tlApp.ui.refresh();
         }
+        // 各层已随图载入年表，首次打开也不必等待地表历史。
+        if (deep()) {
+            if(!year)year=deep().year;
+            tlDollar('tlLoading').hidden=true;
+            syncAtlas();
+            return;
+        }
+        const myToken = ++openToken;
         if (!H || hFor !== tlApp.data) {
             tlDollar('tlMagic').hidden = true;
             tlDollar('tlLoading').hidden = false;
+            const loadActs = tlDollar('tlLoadActs');
+            if (loadActs) loadActs.hidden = true;
             tlDollar('tlLoadText').textContent = '正在推演历史…';
             tlDollar('tlLoadBar').style.width = '5%';
             const d = tlApp.data, job = loading = loading || tlApp.call('history', {});
-            let m: any;
+            let m: { data?: any } | null;
             try {
                 m = await job;
             }
-            catch (error: any) {
+            catch (error: unknown) {
                 if (loading === job)
                     loading = null;
-                if (error.name !== 'AbortError' && tlOn && tlApp.data === d)
-                    tlDollar('tlLoadText').textContent = '历史加载失败，请关闭后重试';
+                const isAbort = error instanceof Error && error.name === 'AbortError';
+                if (!isAbort && myToken === openToken && tlOn && tlApp.data === d) {
+                    tlDollar('tlLoadText').textContent = '历史加载失败，请重试或关闭';
+                    if (loadActs) loadActs.hidden = false;
+                }
                 return;
             }
             if (loading === job)
                 loading = null;
-            if (!tlOn || tlApp.data !== d)
+            if (tlApp.data === d && m && m.data) {
+                H = m.data;
+                resetTradeTl();
+                tlApp.history = H;
+                hFor = d;
+                prepare();
+            }
+            if (myToken !== openToken || !tlOn || tlApp.data !== d || deep())
                 return;
             if (!m || !m.data) {
                 tlDollar('tlLoadText').textContent = '历史推演失败，请重新推演世界后再试';
+                if (loadActs) loadActs.hidden = false;
                 return;
             }
-            H = m.data;
-            tlApp.history = H;
-            hFor = d;
-            prepare();
-            year = 0;
+            year = typeof syncYear==='number'?Math.max(0, Math.min(syncYear,endTime())):layer === 'trade' ? H.E : 0;
+        }
+        else if (typeof syncYear === 'number') {
+            year = Math.max(0, Math.min(syncYear, endTime()));
+        }
+        if (layer === 'trade' && fromTrade) {
+            tradeFilterTl = { tradeGroup: fromTrade.group, tradeMode: fromTrade.mode, tradeGood: fromTrade.good };
+            if (fromTrade.focus) tradeFilterTl.tradeCountry = fromTrade.focus.id;
+            tradePanelTl = undefined;
         }
         tlDollar('tlLoading').hidden = true;
+        if (tlDollar('tlLoadActs')) tlDollar('tlLoadActs').hidden = true;
         tlDollar('tlLegend').hidden = false;
+        selectTimelineEvents();
         prefixChanged();
         renderLegendTl();
-        if (deep()) syncAtlas();
-        else {
-            drawBand();
-            setYear(year, true);
-        }
+        drawBand();
+        setYear(year, true);
     }
     function cancelLoading() {
         if (!loading)
@@ -746,11 +938,24 @@ declare const G: any;
         const job = loading;
         loading = null;
         tlApp.cancelHistory(job.requestId);
-        tlDollar('tlLoadText').textContent = '历史加载已取消，请重新打开历史地图';
+        if (tlOn) {
+            tlDollar('tlLoadText').textContent = '历史加载已取消，请重试或关闭';
+            if (tlDollar('tlLoadActs')) tlDollar('tlLoadActs').hidden = false;
+        } else {
+            tlDollar('tlLoading').hidden = true;
+            if (tlDollar('tlLoadActs')) tlDollar('tlLoadActs').hidden = true;
+        }
     }
-    function closeTl(keepTab?: any) {
+    function closeTl(keepTab?: unknown) {
+        ++openToken;
         cancelLoading();
+        cancelDragTl?.();
+        if (feedTimerTl) { clearTimeout(feedTimerTl); feedTimerTl = 0; }
+        if (evRaf) { cancelAnimationFrame(evRaf); evRaf = 0; }
+        if (pulseRaf) { cancelAnimationFrame(pulseRaf); pulseRaf = 0; }
+        evHi = null;
         tlOn = false;
+        if(surfaceLayer!==null)selectAtlas();
         G.DeepMap.historyMode(false);
         setPlaying(false);
         G.Person?.hide();
@@ -772,7 +977,7 @@ declare const G: any;
         focusP = -1;
         ghostPath = null;
         document.body.classList.remove('tl-on');
-        if (tlApp.historyShore) tlApp.map.setSurfaceMaskEnabled(false);
+        tlApp.map.setSurfaceMaskEnabled(false);
         tlApp.onHistory && tlApp.onHistory(false);
         const root = document.documentElement.style;
         root.setProperty('--tlh', '0px');
@@ -791,9 +996,17 @@ declare const G: any;
     }
     const toggle = () => tlOn ? closeTl() : openTl();
     function reset() {
+        cancelLoading();
+        cancelDragTl?.();
+        if (feedTimerTl) { clearTimeout(feedTimerTl); feedTimerTl = 0; }
         if (tlOn) closeTl(true);
         if (evRaf) { cancelAnimationFrame(evRaf); evRaf = 0; }
         if (pulseRaf) { cancelAnimationFrame(pulseRaf); pulseRaf = 0; }
+        surfaceLayer = null;
+        year = 0;
+        lastEv = null;
+        feedAllOpen = false;
+        faLock = false;
         relCard = null;
         provCard = null;
         provPath = null;
@@ -808,7 +1021,7 @@ declare const G: any;
         evHi = null;
         plifeMemo = null;
         popScaleCache = null;
-        magicFeed = false;
+        feedMode = 'recent';
         magicFilter = '';
         magicPage = 0;
         feedSig = '';
@@ -823,7 +1036,10 @@ declare const G: any;
         G.MilitaryMap?.reset();
         G.Person && G.Person.reset();
         tlApp.history = null;
+        confedCacheH = null;
         H = null;
+        resetTradeTl();
+        indexDisasters([]);
         ticks = [];
         capEvents = [];
         magicEvents = [];
@@ -848,7 +1064,7 @@ declare const G: any;
             S[a].add(b);
             S[b].add(a);
         } };
-        const W = H.W, Hh = H.H, reg = H.regionOf, seen = new Set();
+        const W = H.W, Hh = H.H, reg = H.regionOf, seen = new Set(), regStride = Math.max(65536, H.nR + 1);
         for (let y: any = 0; y < Hh; y++)
             for (let x: any = 0; x < W; x++) {
                 const a = reg[y * W + x];
@@ -857,7 +1073,7 @@ declare const G: any;
                 for (const b of [reg[y * W + (x + 1) % W], y + 1 < Hh ? reg[(y + 1) * W + x] : 0]) {
                     if (!b || b === a)
                         continue;
-                    const k = a < b ? a * 65536 + b : b * 65536 + a;
+                    const k = a < b ? a * regStride + b : b * regStride + a;
                     if (seen.has(k))
                         continue;
                     seen.add(k);
@@ -976,12 +1192,12 @@ declare const G: any;
         }
         // 压缩的分界：整个世界进入城邦时代的那一年（之前只有摇篮里零星的城邦）
         Y0 = H.E * 0.4;
-        for (let k: any = 0; k < H.eraAt.length; k++)
+        for (let k = 0; k < H.eraAt.length; k++)
             if (H.eraAt[k] >= 3) {
                 Y0 = k * H.eraStep;
                 break;
             }
-        Y0 = Math.max(200, Math.min(H.E * 0.6, Y0));
+        Y0 = Math.max(1, Math.min(H.E * 0.6, Math.max(Math.min(200, H.E * 0.4), Y0)));
         buildPalettes();
         const bySite: any = [];
         for (const c of H.cities) if (c.idx >= 0) bySite[c.idx] = c;
@@ -1002,9 +1218,8 @@ declare const G: any;
         H.ancient.forEach((a: any, i: any) => { const cr = H.cradles[a.cradle]; rows.push({ kind: 'ancient', i, name: a.name, species:a.species, type: a.typeLabel, lib: a.lib, ages: a.ages, end: Math.min(endTime(), a.fall), fallen: a.fall <= endTime(), start: a.ages[1] || 0, x: cr.x, y: cr.y, color: ancColor(i), stageNames: a.stageNames, succ: a.successor }); });
         H.civs.forEach((c: any, i: any) => rows.push({ kind: 'civ', i, name: c.name, species:c.species, type: c.typeLabel, lib: c.lib, ages: c.ages, end: H.E, start: c.start || 0, x: c.hx, y: c.hy, color: civColor(i), stageNames: c.stageNames, titles: c.titles }));
         rows.sort((a: any, b: any) => (a.kind === b.kind ? 0 : a.kind === 'ancient' ? -1 : 1) || a.start - b.start);
-        diplomacy = G.HistoryAlliances.create(H.alliances, (p: any, y: any) => capAt(p, y)[2], kmR);
-        const isMajor = (e: any) => e.major !== undefined ? e.major : e.kind !== 'stage' || (e.stage >= 4 && e.stage <= 5);
-        capEvents = H.events.filter((e: any) => isMajor(e) || e.allianceId != null);
+        diplomacy = G.HistoryAlliances.create(H.alliances, (p: any, y: any) => capAt(p, y)?.[2] ?? 0, kmR);
+        indexDisasters(H.events);
         magicEvents = [];
         H.events.forEach((e: any, i: any) => { if (e.magic || e.arcane) magicEvents.push(i); });
         tlDollar('tlMagic').hidden = !magicEvents.length;
@@ -1012,9 +1227,21 @@ declare const G: any;
         polN = new Int32Array(H.polities.length);
         ownedN = new Int32Array(H.polities.length);
         polCap = new Int32Array(H.polities.length);
-        ticks=H.events.filter(isMajor);
-        tickWidth=0;
         dirty = true;
+    }
+    function selectTimelineEvents() {
+        tickWidth = 0;
+        feedSig = feedAllSig = feedCatFilter = '';
+        evHi = null;
+        if (layer === 'disaster') {
+            updateImpacts(year);
+            ticks = capEvents = disasters;
+            return;
+        }
+        type News = { kind: string; stage: number; major?: boolean; allianceId?: number };
+        const isMajor = (e: News) => e.major ?? (e.kind !== 'stage' || (e.stage >= 4 && e.stage <= 5));
+        ticks = H.events.filter(isMajor);
+        capEvents = H.events.filter((e: News) => isMajor(e) || e.allianceId != null);
     }
     const escTl = (s: any) => String(s).replace(/[&<>"]/g, (c: any) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]));
     // ---------- 地名沿革：省与城在某年的叫法（[年份, 名字, 缘由, 当时的主人]） ----------
@@ -1024,7 +1251,7 @@ declare const G: any;
             break;
         n = x[1];
     } return n; };
-    const cityName = (i: any, y: any) => { const c = H.cities[i]; return c ? eraOf(c.names, y, c.name) : ''; };
+    const cityName = (i:number,y:number) => { const c = H.cities[i]; if(deep()&&c)return tlApp.nameOf('deep:'+G.DeepMap.kind+':'+i,c.name); return c ? eraOf(c.names, y, c.name) : ''; };
     const provName = (v: any, y: any) => { const X = H.provinces[v]; return X ? eraOf(X.names, y, X.name) : ''; };
     const cultureDef = (id: any) => id >= 0 ? H.civs[id] : id <= -2 ? H.ancient[-2 - id] : null;
     const cultureOwner = (c: { species?: string }) => H.human?.species?.find((s: { id: string; label?: string }) => s.id === c.species)?.label || '';
@@ -1051,10 +1278,64 @@ declare const G: any;
     const overVeil = (rgb: any, a: any) => { const ao = a + VA * (1 - a); return pack([0, 1, 2].map((k: any) => (rgb[k] * a + VC[k] * VA * (1 - a)) / ao), ao); };
     const pack = (rgb: any, a: any) => ((Math.round(a * 255) & 255) << 24 | (rgb[2] & 255) << 16 | (rgb[1] & 255) << 8 | (rgb[0] & 255)) >>> 0;
     const VEIL = pack(VC, VA);
-    const mixTl = (c: any, w: any, t: any) => [c[0] + (w[0] - c[0]) * t, c[1] + (w[1] - c[1]) * t, c[2] + (w[2] - c[2]) * t];
-    const mapColor = (p: any) => mixTl(H.polities[p].color, VC, .135);
+    const mixTl = (c: readonly number[], w: readonly number[], t: number): [number, number, number] => [c[0] + (w[0] - c[0]) * t, c[1] + (w[1] - c[1]) * t, c[2] + (w[2] - c[2]) * t];
+    let confedCacheY = -1e9, confedCacheH: unknown = null;
+    const confedHeadsAt = new Set<number>(), unionHeadsAt = new Set<number>(), excludedSubjectsTl = new Set<number>();
+    function eligibleMemberTl(p: number, y: number) {
+        const term = G.AdminSys.subjectAt(H.polities[p], y);
+        return G.AdminSys.canJoinConfederation({ vassalKind: term?.kind, protectorate: term?.protectorate });
+    }
+    function subjectOfficeTl(p: number, y: number) {
+        const q = H.polities[p], lord = liegeAt(p, y), term = G.AdminSys.subjectAt(q, y);
+        const confederation = isConfedAt(lord, y);
+        return G.AdminSys.subjectOffice({
+            vassalKind: term?.kind, protectorate: term?.protectorate,
+            isElector: confederation && G.AdminSys.electorAt(q, y, H.E) === lord
+        }, { confederation, personalUnion: unionHeadsAt.has(lord) });
+    }
+    const isConfedAt = (top: number, y: number): boolean => {
+        if (!H || top < 0 || !H.polities[top]) return false;
+        if (confedCacheH !== H || confedCacheY !== y) {
+            confedCacheH = H;
+            confedCacheY = y;
+            confedHeadsAt.clear();
+            unionHeadsAt.clear();
+            excludedSubjectsTl.clear();
+            const counts = new Map<number, number>();
+            for (let i = 0; i < H.polities.length; i++) {
+                if (!H.polities[i]) continue;
+                const l = liegeAt(i, y);
+                if (l >= 0 && countAt(i, y) > 0) {
+                    if (!eligibleMemberTl(i, y)) {
+                        excludedSubjectsTl.add(i);
+                        continue;
+                    }
+                    const rt = realmAt(i, y);
+                    if (rt >= 0 && rt !== i) counts.set(rt, (counts.get(rt) || 0) + 1);
+                }
+            }
+            for (const [rt, cnt] of counts) {
+                const gv = govAt(rt, y);
+                if (G.Institutions.isConfederation(gv?.[4]))
+                    (cnt >= 4 ? confedHeadsAt : unionHeadsAt).add(rt);
+            }
+        }
+        return confedHeadsAt.has(top);
+    };
+    const inConfedTl = (p: number, top: number, y: number): boolean =>
+        p >= 0 && top >= 0 && isConfedAt(top, y) && !excludedSubjectsTl.has(p);
+    const mapColor = (p: number, y: number = year): [number, number, number] => {
+        const top = H && p >= 0 && H.polities[p] ? realmAt(p, y) : p;
+        const confedMember = top !== p && inConfedTl(p, top, y);
+        const base = top >= 0 && top !== p && H?.polities[top]
+            ? (confedMember
+                ? (G.Render?.confedMemberColor ? G.Render.confedMemberColor(H.polities[top].color, p) : mixTl(H.polities[top].color, VC, 0.14))
+                : (G.Render?.vassalColor ? G.Render.vassalColor(H.polities[top].color, p) : mixTl(H.polities[top].color, VC, 0.24)))
+            : H.polities[p].color;
+        return mixTl(base, VC, .135);
+    };
     // ---------- 查表：某区块在某年的状态 ----------
-    function stageAt(r: any, y: any) { const NN = H.nR + 1, Y = H.Y; let s: any = 0; for (let k: any = 1; k <= 8; k++)
+    function stageAt(r:number,y:number){ if(deep())return eraIdx(y); const NN = H.nR + 1, Y = H.Y; let s: any = 0; for (let k: any = 1; k <= 8; k++)
         if (Y[k * NN + r] <= y)
             s = k;
         else
@@ -1115,7 +1396,7 @@ declare const G: any;
         return f>=0 ? H.regionF[f] : 0;
     }
     const orgAt = (p: any, y: any) => { const o = H.polities[p].org; return o !== null && o !== undefined && y >= o; };
-    function liegeAt(p: any, y: any) {
+    function liegeAt(p: number, y: number) {
         const q = H.polities[p];
         if (!polityAlive(q, y)) return -1;
         const lord = G.AdminSys.liegeAt(q, y);
@@ -1123,7 +1404,7 @@ declare const G: any;
     }
     // 纸页卡头的插画角饰：城市、废墟、关堡、国家
     function vig(el: any, kind: any) { el.classList.add('has-vig'); el.style.setProperty('--vig', `url("${new URL(`app/ui/vig-${kind}.webp`, location.href).href}")`); }
-    const countryName = (p: any) => polName(p, year, Math.max(1, ownedN[p]));
+    const countryName = (p: any) => polName(p, year, Math.max(1, deep()?countAt(p,year):ownedN[p]));
     const rivalColor = (group: any) => group.color[0] > group.color[1] + 15 ? [97, 145, 184] : [208, 116, 100];
     function showAlliance(id: any) {
         const group = diplomacy.at(year).active.find((a: any) => a.id === id);
@@ -1138,14 +1419,14 @@ declare const G: any;
         setFocus(group.members[0], false);
         map.flyTo((x0 + x1) / 2, (y0 + y1) / 2, Math.max(1, Math.min(9, scale / map.fitScale())));
     }
-    function realmAt(p: any, y: any) { let x: any = p; for (let g: any = 0; g < 8; g++) {
+    function realmAt(p: number, y: number): number { let x = p; for (let g = 0; g < 8; g++) {
         const l = liegeAt(x, y);
         if (l < 0 || l === x)
             break;
         x = l;
     } return x; }
     // 行政制度：某国某年的统治方式（行政制 / 封建制 / 游牧制……），取自推演的政府组织沿革
-    function govAt(p: any, y: any) { let entry: any = null; for (const g of H.polities[p].gov) {
+    function govAt(p: number, y: number) { let entry: any = null; for (const g of H.polities[p].gov) {
         if (g[0] > y)
             break;
         entry = g;
@@ -1186,7 +1467,7 @@ declare const G: any;
         const f = (y - from) / (to - from);
         return values[offset + left] * (1 - f) + values[offset + left + 1] * f;
     }
-    const regPopAt = (r: any, y: any) => populationSample(H.regionPop, r, y);
+    const regPopAt = (r:number,y:number) => deep() ? G.DeepMap.atDate(deep().cities[r-1],y)?.pop??0 : populationSample(H.regionPop,r,y);
     // 人口账本里的非常之死（战乱、破城、饥荒、瘟疫、民变）：按年份排好，取一段时间、一片地方的合计
     let popNowV: any = null, popNowH: any = null;
     const popNow = () => { if (popNowH !== H) {
@@ -1195,23 +1476,27 @@ declare const G: any;
         for (let r: any = 1; r <= H.nR; r++)
             popNowV += regPopAt(r, H.E);
     } return popNowV; };
-    const SHOCK_NAME: any = { war: '战乱', sack: '破城', famine: '饥荒', plague: '瘟疫', revolt: '民变', persecution:'迫害', genocide:'种族灭绝', magic:'魔灾' };
-    function shocksIn(regs: any, y0: any, y1: any) {
+    const SHOCK_NAME: Record<string, string> = { disaster: '灾异', war: '战乱', sack: '破城', famine: '饥荒', plague: '瘟疫', revolt: '民变', persecution:'迫害', genocide:'种族灭绝', magic:'魔灾' };
+    function shocksIn(regs: number | { has(r: number): boolean }, y0: number, y1: number) {
         const S = H.human && H.human.shocks, out = new Float64Array(S ? S.causes.length : 0);
         if (!S || !S.year.length)
             return [];
-        let lo: any = 0, hi: any = S.year.length;
+        // 同年不同灾种逐行锁月。二分只按整年找候选，再按事实月裁剪窗口两端。
+        let lo = 0, hi: number = S.year.length;
         while (lo < hi) {
             const m = (lo + hi) >> 1;
-            if (S.year[m] <= y0)
+            if (S.year[m] < Math.floor(y0))
                 lo = m + 1;
             else
                 hi = m;
         }
         const one = typeof regs === 'number';
-        for (let i: any = lo; i < S.year.length && S.year[i] <= y1; i++)
+        for (let i = lo; i < S.year.length && S.year[i] <= y1; i++) {
+            const time = S.occurredAt?.[i] ?? S.year[i];
+            if (time <= y0 || time > y1) continue;
             if (one ? S.region[i] === regs : regs.has(S.region[i]))
                 out[S.cause[i]] += S.dead[i];
+        }
         return S.causes.map((k: any, c: any) => ({ k, name: SHOCK_NAME[k] || k, n: out[c] })).filter((x: any) => x.n >= 1).sort((a: any, b: any) => b.n - a.n);
     }
     const fmtHead = (n: any) => n >= 1e8 ? (n / 1e8).toFixed(1).replace(/\.0$/, '') + ' 亿' : n >= 1e6 ? Math.round(n / 1e4) + ' 万' : n >= 1e4 ? (n / 1e4).toFixed(1).replace(/\.0$/, '') + ' 万' : n >= 1000 ? Math.round(n / 1000) + ' 千' : Math.max(1, Math.round(n / 100)) * 100 + ' 人'; // 与编年史同一种说法
@@ -1279,7 +1564,7 @@ declare const G: any;
         x = l;
     } return false; };
     const inFocus = (owner: any, y: any) => focusP < 0 || (owner >= 0 && (focusLin.has(owner) || (!isRebel(focusP, y) && focusLin.has(countryOf(owner, y)))));
-    const nomadQ = (q: any) => q.nomad !== undefined ? !!q.nomad : q.type === 'pastoral'; // 游牧是政权自身的生计（文明类型只是倾向）；旧存档无此字段时按文明类型
+    const nomadAtY = (q: { nomad?: boolean; settled?: number | null }, y: number) => !!q.nomad && (q.settled == null || y < q.settled);
     // 帝号是法理名分：称帝以后即为帝国，与当下疆土大小无关（旧存档没有帝统记录时，按旧规则看规模）
     function empAt(q: any, y: any, n: any, cs: any, p: any) { const L = q.emp; if (L === undefined)
         return n >= H.EMPN && cs >= 5 && liegeAt(p, y) < 0; if (!L)
@@ -1299,7 +1584,7 @@ declare const G: any;
         const keys = [...m.keys()].sort((a: any, b: any) => b.length - a.length).map((x: any) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
         preRe = keys.length ? { re: new RegExp(keys.join('|'), 'g'), map: m } : null;
     }
-    function unpre(s: any) { if (!s || !tlApp.noPrefix || !H)
+    function unpre(s:string) { if (deep()||!s || !tlApp.noPrefix || !H)
         return s; if (preFor !== H)
         buildPre(); return preRe ? String(s).replace(preRe.re, (x: any) => preRe.map.get(x) || x) : s; }
     function polNameEntry(p: any, y: any) { const L = H.polities[p].names; let entry: any = L[0]; for (const x of L) {
@@ -1315,27 +1600,30 @@ declare const G: any;
     function polName(p: any, y: any, n: any) { return unpre(polName0(p, y, n)); }
     // 松散政体：looseUntil 起出现城邑、诸部归一，成为有都城的国家
     const looseAtY = (q: any, y: any) => q.creationCurrent && y >= q.creationCurrent.year ? q.creationCurrent.loose : q.loose && !(q.looseUntil !== undefined && q.looseUntil !== null && y >= q.looseUntil) ? q.loose : null;
-    function polName0(p: any, y: any, n: any) {
+    function polName0(p:number,y:number,n:number) {
+        if(deep())return polNameEntry(p,y)[1];
         const q = H.polities[p];
         if (q.creationCurrent && y >= q.creationCurrent.year)
             return q.creationCurrent.name;
         const short = polNameEntry(p, y)[1], T = polTitlesAt(p, y);
         if (isRebel(p, y))
             return q.rebelName;
+        const term = G.AdminSys.subjectAt(q, y);
+        if (term?.protectorate && liegeAt(p, y) >= 0) return G.AdminSys.frontierName(short, term);
         {
             const lo = looseAtY(q, y);
             if (lo === 'tribal' || lo === 'primitive')
                 return short + (T[lo] || (lo === 'tribal' ? '部落联盟' : '诸部'));
         }
-        if (q.republic)
+        if (govAt(p,y)?.[2]==='republic')
             return short + T.republic;
         if (q.theo !== undefined && q.theo !== null && y >= q.theo)
             return short + T.theo;
         const c = capAt(p, y), cs = c ? stageAt(c[2], y) : 3;
-        const f = empAt(q, y, n, cs, p) ? 'empire' : nomadQ(q) && !(q.settled !== undefined && q.settled !== null && y >= q.settled) ? (cs >= 3 || looseAtY(q, y) === 'nomadic' ? 'nomad' : 'chief') : n <= 2 && cs <= 3 ? 'city' : liegeAt(p, y) >= 0 && cs >= 3 && n > 2 && T.vassal ? 'vassal' : cs <= 2 ? 'chief' : 'kingdom';
+        const f = empAt(q, y, n, cs, p) ? 'empire' : nomadAtY(q, y) ? (cs >= 3 || looseAtY(q, y) === 'nomadic' ? 'nomad' : 'chief') : n <= 2 && cs <= 3 ? 'city' : liegeAt(p, y) >= 0 && cs >= 3 && T.vassal ? 'vassal' : cs <= 2 ? 'chief' : 'kingdom';
         if (f === 'kingdom' && T.duchy && !(q.king !== undefined && q.king !== null && y >= q.king))
             return short + T.duchy;
-        if (f === 'empire' && T.nomadEmpire && nomadQ(q) && !(q.settled !== undefined && q.settled !== null && y >= q.settled))
+        if (f === 'empire' && T.nomadEmpire && nomadAtY(q, y))
             return short + T.nomadEmpire;
         return short + T[f];
     } // 国号与统治文化都取所选年份；附庸不称帝

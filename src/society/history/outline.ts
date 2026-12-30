@@ -208,7 +208,7 @@
     }
     // 把平滑后的区块多边形光栅化到全分辨率（像素中心采样，evenodd；共用的边界两侧判定一致），再按陆地遮罩裁齐、补齐海岸小缝
     function rasterize(O: any, nR: number, FW: number, FH: number, landF: any) {
-        const idx = new Uint16Array(FW * FH), P = O.ringPts, xs: any = [];
+        const idx = nR < 65535 ? new Uint16Array(FW * FH) : new Uint32Array(FW * FH), P = O.ringPts, xs: number[] = [];
         for (let r = 1; r <= nR; r++) {
             const k0 = O.regionRings[r], k1 = O.regionRings[r + 1];
             if (k1 <= k0)
@@ -248,7 +248,7 @@
                 }
                 if (xs.length < 2)
                     continue;
-                xs.sort((p: any, q: any) => p - q);
+                xs.sort((p, q) => p - q);
                 for (let m = 0; m + 1 < xs.length; m += 2) {
                     const xa = Math.ceil(xs[m] - 0.5), xb = Math.ceil(xs[m + 1] - 0.5);
                     const row = py * FW;

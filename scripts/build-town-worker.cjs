@@ -25,16 +25,16 @@ const convertedOutputs = [
   "creek-spans.js", "creek-roads.js", "wharf-roads.js", "berth-clearance.js", "harbor-basin.js",
   "wharf-layout.js", "harbor-fleet.js", "harbor.js", "walled-district.js", "bridgehead-ward.js",
   "landform.js", "daughter-city.js", "natural-bridge-land.js", "climate-settlement.js",
-  "capital-estate.js", "skeleton.js", "fort-wards.js", "original-palace.js", "civic.js",
-  "bank-housing.js", "detail.js", "site.js", "harbor-access.js", "validate.js", "worker-entry.js",
+  "capital-estate.js", "landmark-plan.js", "landmark-sections.js", "landmark-terrain.js", "skeleton.js", "fort-wards.js", "original-palace.js", "civic.js",
+  "bank-housing.js", "deep-terraces.js", "reef-lanes.js", "valley-housing.js", "detail.js", "site.js", "harbor-access.js", "validate.js", "worker-entry.js",
 ];
 
 // 全部已转 TS 城图模块（含顶部 3 个已转 TS 的机构/水桥模块 + 62 个转换输出）统一走当前城镇批戳（与 town-view.js BUILD 同步）。
-const TOWN_STAMP = "1711-town10";
+const TOWN_STAMP = "180010";
 const lines = [
   `importScripts("institution-placement.js?build=${TOWN_STAMP}", "institution-grounds.js?build=${TOWN_STAMP}", "bridge-water.js?build=${TOWN_STAMP}");`,
-  'importScripts("../data/wonders.js?build=1711perf1", "civic-prefabs.js?build=1703r1");',
-  'importScripts("../core/ancient-uplands.js?build=1711perf1", "tree-ground.js?build=1703r1", "fort-courts.js?build=1703r1", "region-biomes.js?build=1703r1", "region-naturals.js?build=1703r1", "region-landscape.js?build=1703r1", "region-texture.js?build=1703r1");',
+  'importScripts("../data/wonders.js?build=180010", "civic-prefabs.js?build=180010");',
+  'importScripts("../core/noise-core.js?build=180010", "../core/ancient-uplands.js?build=180010", "tree-ground.js?build=180010", "fort-courts.js?build=180010", "region-biomes.js?build=180010", "region-naturals.js?build=180010", "region-landscape.js?build=180010", "region-texture.js?build=180010");',
 ];
 // 每行约 10 个文件，照拓扑序分行输出（换行不改变加载顺序）。
 for (let i = 0; i < convertedOutputs.length; i += 10) {

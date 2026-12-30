@@ -103,7 +103,7 @@
         h.cities.forEach((c: any, id: any) => { if (c.idx >= 0)
             cityIdx.set(c.idx, id); });
         for (const e of h.military?.effects || [])
-            for (const r of new Set<any>(e.regions || []))
+            for (const r of new Set<number>(e.regions || []))
                 if (effects[r])
                     effects[r].push(e);
         // Only explicitly located historical events qualify as local exposure.
@@ -111,7 +111,10 @@
             const e = h.events[i];
             if (!['plague', 'disaster', 'ruin'].includes(e.kind) || !effects[e.r])
                 continue;
-            effects[e.r].push({ id: 'history-event-' + i, kind: e.kind, startYear: e.time, endYear: e.time, regions: [e.r], severity: .25, source: 'events', text: e.text });
+            const regions: number[] = e.kind === 'plague' && e.regions?.length ? e.regions : [e.r];
+            const effect = { id: 'history-event-' + i, kind: e.kind, startYear: e.time, endYear: e.time,
+                regions, severity: .25, source: 'events', text: e.text };
+            for (const r of regions) effects[r]?.push(effect);
         }
         // Keep route records intact, but split their graph edges where another
         // road terminates at an inserted vertex. A city is a terminal, not a

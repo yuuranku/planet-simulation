@@ -2,11 +2,12 @@
 // 圈内待转片段提供的全局，拼装时清理
 // 注入脚本提供的全局
 declare const DBGF: any;
-  var now = () : any => typeof performance !== "undefined" ? performance.now() : Date.now();
+  var now = (): number => typeof performance !== "undefined" ? performance.now() : Date.now();
   // 同一套地表作用于城、关塞、奇观、工程和胜景。坡度、等高线和用地都读取修改后的高程。
-  const magicGroundNames = ["","大漩涡","永燃火原","霜魂冰原","结晶荒原","古灵森林","虚空裂隙","魔瘴沼泽","禁魔区"];
+  const magicGroundNames = ["","大漩涡","永燃火原","霜魂冰原","结晶荒原","古灵森林","虚空裂隙","魔瘴沼泽","禁魔区",
+    "雾海山脉","吞雨沙海","长春谷地","雷鸣高原"];
   // 霜魂冰原取本地高程的下坡方向，平坦处由霜风决定冰舌朝向。与自然冰川共用剖面。
-  function frostValley(input: any, angle: any, seed: any) : any{
+  function frostValley(input: TownSiteInput & { fine: TownFineTerrain }, angle: number, seed: number) {
     const { n, half }=input.frame, { dem }=input.fine;
     let east=0, south=0, count=0;
     for (let j=1;j<n-1;j+=3) for (let i=1;i<n-1;i+=3) {
@@ -51,7 +52,7 @@ declare const DBGF: any;
       const layers=glacier*(8-5*margin+4*fall+3*g.moraine-4*crack);
       return {relief:Math.max(0,17-16*u+12*head+layers+rim),cut:crack};
     }
-    return {section,ice,moraine,blue};
+    return {section,ice,moraine,blue,heading};
   }
   function siteRift(input: any) : any{
     const site=input.city.naturalSite;
@@ -67,8 +68,9 @@ declare const DBGF: any;
     const ca = Math.cos(angle), sa = Math.sin(angle);
     const landmark = input.city.naturalSite?.proto, atSite = landmark?.startsWith("magic-");
     const [eyeX,eyeY] = src.eye || [0,0];
+    const twist=(src.spin || 1)*(17+2.75*ca);
     const zone = new Uint8Array(dem.length), power = new Uint8Array(dem.length), seam = new Uint8Array(dem.length);
-    const counts = new Float64Array(9);
+    const counts = new Float64Array(magicGroundNames.length);
     const rift=siteRift(input);
     const frost = landmark==="magic-frost" && src.zone.includes(3) ? frostValley(input,angle,seed) : null;
     const fault: any = src.zone.includes(2) ? new Float32Array(dem.length) : null;
@@ -94,7 +96,7 @@ declare const DBGF: any;
         // 只向下刻蚀海床，保持自由水面和海岸。远离真正涡眼的窗口只出现外围浪带。
         const dx = x-eyeX, dy = y-eyeY, r = Math.hypot(dx,dy)/half;
         const theta=Math.atan2(dy,dx)+angle;
-        const phase=theta*5+(src.spin || 1)*Math.log1p(7*r)*(17+2.75*ca)+1.37*bend+.47*grain+.11*fleck;
+        const phase=theta*5+twist*Math.log1p(7*r)+1.37*bend+.47*grain+.11*fleck;
         const strand=.5+.5*Math.cos(phase*2+theta+fold*3);
         const spiral = Math.pow(.5+.5*Math.sin(phase),4)*(.61+.39*strand);
         const drop = intensity*(180*bell(r/.24)+34*spiral)*lfStep(5,115,-wd[k]);
@@ -148,6 +150,23 @@ declare const DBGF: any;
             cut = 1-lfStep(.04,.24,broken);
             relief = 8*fold+3*grain+2*ridge-3.8*cut;
             break;
+          // 世界高程已含山脉、沙海、谷地和高原。城图只刻画百米尺度的脊沟与坡脚。
+          case 9:
+            cut = lfStep(.04,.54,broken);
+            relief = 16*(1-cut)+4*grain+2*fleck;
+            break;
+          case 10:
+            cut = 1-lfStep(.025,.27,broken);
+            relief = (14*ridge*ridge-4)*(.63+.33*fold)+1.6*grain-4*cut;
+            break;
+          case 11:
+            cut = 1-lfStep(.06,.56,broken);
+            relief = 2*grain+1.4*fold-7*cut;
+            break;
+          case 12:
+            cut = 1-lfStep(.025,.24,broken);
+            relief = 10-14*cut+2*grain+fleck;
+            break;
         }
         // 避让世界河床、溪线、岸滩与城心。仅在未被占用的坡面上发生显著起伏。
         const bank = Math.min(wd[k], cd[k]);
@@ -167,7 +186,11 @@ declare const DBGF: any;
     if (!dominant) return;
     f.realm = {zone,power,seam,dominant,eyeX,eyeY,share:counts[dominant]/(255*dem.length)};
     if (counts[2]) f.realm.fault=fault;
-    if (frost) f.realm.frost=frost;
+    if (landmark==="magic-maelstrom") f.realm.current={eyeX,eyeY,angle,twist};
+    if (frost) {
+      f.realm.frost=frost;
+      input._siteStyle={proto:landmark,heading:frost.heading};
+    }
     const read = fineSampler(input);
     input.wetland = input.wetland.slice();
     for (let j=0; j<n; ++j) for (let i=0; i<n; ++i) {
@@ -177,10 +200,10 @@ declare const DBGF: any;
       input.elevation[q]=read(dem,x,y);
       const h=power[k]/255;
       if (zone[k]===7) input.wetland[q]=Math.max(input.wetland[q],h*(.5+.5*seam[k]/255));
-      else if (zone[k]===2 || zone[k]===3 || zone[k]===8) input.wetland[q]*=1-h;
+      else if (zone[k]===2 || zone[k]===3 || zone[k]===8 || zone[k]===10) input.wetland[q]*=1-h;
     }
   }
-  function magicCover(site: any,x: any,y: any) : any{
+  function magicCover(site: MagicTownSite,x: number,y: number): number {
     const { nf, cf, realm } = site.fine;
     const k = clamp(Math.round((y+site.half)/cf),0,nf-1)*nf+clamp(Math.round((x+site.half)/cf),0,nf-1);
     const h=realm.power[k]/255, seam=realm.seam[k]/255;
@@ -192,14 +215,54 @@ declare const DBGF: any;
       case 6: return h*seam>.09 || h>.84 ? COVER['rock'] : 0;
       case 7: return h*(.48+.73*seam)>.46 ? COVER['marsh'] : 0;
       case 8: return h*(.83+.45*seam)>.65 ? COVER['barren'] : 0;
+      case 10: // 河岸和泉眼保留本地的绿洲植被。
+        return h*(.9+.34*seam)>.39 && site.freshWaterDistance(x,y)>115 ? COVER['barren'] : 0;
+      case 9:
+      case 11:
+      case 12: {
+        const z=realm.zone[k], {veg,snowLineM}=site.input.climate;
+        if (z===12 && h*seam>.54) return COVER['rock'];
+        if (site.fine.dem[k]>snowLineM-500) return 0;
+        // 云林在背风坡连片，春谷保留谷底农地，雷原仅在沟缘形成疏林。
+        const shelter=z===9 ? .65+.54*seam : z===11 ? .69*(1-seam) : 1-Math.abs(2*seam-1);
+        return h*veg*shelter>.37 ? COVER['forest'] : 0;
+      }
       default: return 0;
     }
   }
   // 深层使用本层的岩台、矿脊、流速和对外交通方向，不读取地表陆海掩膜。
-  function deepDensity(city: any) : any{
-    return 12000 + 27000*lfStep(1000,16500,city.population);
+  function deepDensity(city: {population: number}): number {
+    // Cliff cores, scree and access lanes leave about two thirds of the
+    // catchment for dwellings. Use the same catchment for relief and streets.
+    const usable=city.population<500 ? 1 : .69;
+    return usable*(12000 + 27000*lfStep(1000,16500,city.population));
   }
-  function sculptDeepCity(input: any) : any{
+  type DeepFooting = {x:number; y:number; r:number};
+
+  // 从主舱向相邻缓坡逐舱延伸。先确定能连通的基址，分地后再按真实街坊外缘封顶。
+  function domeFootings(count:number, radius:number, phase:number, seed:number,
+                        bed:(x:number,y:number)=>number): DeepFooting[] {
+    if(!count)return [];
+    const roll=rng(hash32(seed,"chambers")), unit=radius/Math.sqrt(count);
+    const rooms=[{x:0,y:0,r:unit*1.32}];
+    const cs=Math.cos(phase), sn=Math.sin(phase), width=roll.range(.5,1);
+    while(rooms.length<count) {
+      const r=unit*roll.range(1.03,1.39);
+      let best=Infinity, next=rooms[0];
+      for(const prev of rooms)for(let j=0;j<12;j++) {
+        const a=phase+(j+roll())*Math.PI/6, step=(prev.r+r)*roll.range(.72,.88);
+        const x=prev.x+step*Math.cos(a), y=prev.y+step*Math.sin(a);
+        const overlap=Math.max(...rooms.map(q=>1-Math.hypot(x-q.x,y-q.y)/(q.r+r)));
+        const across=(cs*y-sn*x)/width;
+        const score=Math.hypot(cs*x+sn*y,across)/radius+7*overlap**2+
+          Math.abs(bed(x,y)-bed(prev.x,prev.y))*.085+roll()*.45;
+        if(score<best){best=score;next={x,y,r};}
+      }
+      rooms.push(next);
+    }
+    return rooms;
+  }
+  function sculptDeepCity(input: any): void {
     const d=input.city.deep, f=input.fine;
     if(!d || f.deep) return;
     const {half,n,cell}=input.frame, {nf,cf,dem,kind,depth,wd}=f, read=fineSampler(input);
@@ -207,23 +270,15 @@ declare const DBGF: any;
     const seed=hash32(d.seed,d.kind,"bed"), noise=noise2(seed), R=rng(seed);
     const phase=d.directions[0]??R()*Math.PI*2, cs=Math.cos(phase),sn=Math.sin(phase);
     const radius=clamp(Math.sqrt(input.city.population/deepDensity(input.city)/Math.PI)*1000,96,half*.48);
-    const shells: any[]=[], count=sealed ? d.domes : 0;
-    if(count) {
-      const core=count>=5||count===1;
-      if(core)shells.push({x:0,y:0,r:radius*(count===1?1.32:.55)});
-      const ring=count-shells.length, offset=ring===2 ? .56:ring===3 ? .69:ring===4 ? .77:.91;
-      for(let i=0;i<ring;i++){
-        const angle=phase+i*Math.PI*2/ring;
-        shells.push({x:Math.cos(angle)*radius*offset,y:Math.sin(angle)*radius*offset,r:radius*1.29/Math.sqrt(count)});
-      }
-    }
+    const town=!input.city.wonderSite;
+    const shells=domeFootings(sealed ? d.domes : 0,radius,phase,seed,(x,y)=>read(dem,x,y));
     const ridge=new Uint8Array(dem.length), food=new Uint8Array(dem.length), glow=new Uint8Array(dem.length);
-    const reserve=new Uint8Array(dem.length), pillars: any[]=[];
+    const reserve=new Uint8Array(dem.length), pillars: DeepFooting[]=[];
     if(cave) {
       const number=d.geology===3 ? 28 : d.geology===2 ? 21 : 15;
       for(let i=0;i<number;i++) {
         const angle=phase+Math.PI*2*(i+R()*.62)/number, dist=radius*(.68+R()*.86);
-        if(d.directions.some((a: any)=>Math.cos(angle-a)>.984)) continue;
+        if(d.directions.some((a: number)=>Math.cos(angle-a)>.984)) continue;
         pillars.push({x:Math.cos(angle)*dist,y:Math.sin(angle)*dist,r:clamp(radius*(.04+.095*R()),28,132)});
       }
     }
@@ -247,8 +302,12 @@ declare const DBGF: any;
       const x=i*cf-half,y=j*cf-half,r=Math.hypot(x,y);
       const a=x*cs+y*sn,b=y*cs-x*sn;
       const cloud=noise(a/320,b/287), band=noise(a/153+11,b/81),grain=noise(x/31,y/36+8);
-      const outside=lfStep(radius*.7,radius*1.73+135,r), clear=lfStep(4,48,wd[k]);
-      let stone: any, bloom: any, height: any;
+      // 顺层理留出弯曲的缓坡，侧缘的岩舌和礁湾可以深入街区。坡度和寻路共用这片地形。
+      const across=b+radius*(.29*cloud+.14*band);
+      const reach=town ? Math.hypot(.75*a,across*(1.18+d.flow*.005)) : r;
+      const outside=town ? lfStep(.31*radius,1.42*radius+76,reach) : lfStep(radius*.7,radius*1.73+135,r);
+      const clear=lfStep(4,48,wd[k]);
+      let stone:number, bloom:number, height:number;
       // 宽阔台地与低槽由同一组倾斜岩层分出。大尺度褶皱限定轮廓，局部风化只切削崖缘。
       const bedding=noise((a+51*cloud+9*band)/576+3.4,(b+48*cloud)/344-6.2)+.24*cloud+.12*band+.027*grain;
       if(cave) {
@@ -265,7 +324,7 @@ declare const DBGF: any;
         bloom=lfStep(.1,.75,cloud-.44*band+.68*grain+.4*coral);
         height=(.12+outside)*(24*stone+3*cloud+band*(.9+tide)-channel*(9+8*abyss));
         if(sealed) {
-          // 穹基削平海床，穹室间的辐射通廊保留通路。
+          // 仅削平相接舱室的基础，舱外仍保留礁脊和水道。
           let min=Infinity;
           for(const q of shells)min=Math.min(min,Math.hypot(x-q.x,y-q.y)-q.r);
           const away=lfStep(-15,46,min);
@@ -289,42 +348,64 @@ declare const DBGF: any;
     input.landform.notes=[cave?"承顶岩柱之间挖出街巷，地热与渗水滋养菌田。":sealed?"海床上的穹室共用密封进出口，通廊沿本层航路展开。":"潮流在海床刻出波纹，居民依礁台营建。"];
     if(cave) input.landform.kind=input.rivers.length?"river":input.waterKind.includes(2)?"estuary":"valley";
   }
-  // 穹基先定选址，封顶时用落成街坊回算穹室中心及半径。开放礁城只设外部护泡。
-  function cityBubbles(deep: any,blocks: any,roads: any) : any{
-    if(deep.cave || !blocks.length)return [];
-    const groups=(deep.sealed?deep.shells:[{x:0,y:0}]).map(({x,y}: any): any =>({x,y,lots:[]}));
-    for(const b of blocks){
-      const [x,y]=centroidOf(b.poly);
-      let best: any,dist=Infinity;
+  // 密闭城市按穹基分配整块用地，封顶时对所有顶点留出净空。
+  function cityBubbles(
+    deep: { cave: boolean; sealed: boolean; shells: readonly { x: number; y: number }[] },
+    blocks: readonly { poly: ArrayLike<number>; terrace?: TerraceWard }[],
+    roads: readonly { pts: Float32Array; w: number }[],
+    precincts: readonly { ring: ArrayLike<number> }[]
+  ) {
+    type Lot = { x: number; y: number; poly: ArrayLike<number>; terrace?: TerraceWard };
+    type Room = { x: number; y: number; lots: Lot[] };
+    type Bubble = { x: number; y: number; r: number; gates: number[] };
+    const bubbles: Bubble[]=[];
+    if(deep.cave || !deep.sealed || !deep.shells.length)return bubbles;
+    const groups: Room[]=deep.shells.map(({x,y})=>({x,y,lots:[]}));
+    function assignLot(poly: ArrayLike<number>, terrace?: TerraceWard) {
+      const [x,y]=centroidOf(poly);
+      let best=groups[0],dist=Infinity;
       for(const g of groups){
         const l=(g.x-x)**2+(g.y-y)**2;
         if(l<dist){best=g;dist=l;}
       }
-      best.lots.push({x,y,poly:b.poly});
+      best.lots.push({x,y,poly,...(terrace && {terrace})});
     }
+    for(const b of blocks)assignLot(b.poly,b.terrace);
+    // 院内的街坊已在分地时移除。整座庭院归入一室，邻舱的弧线不能穿过它。
+    for(const p of precincts)assignLot(p.ring);
     // 没有街坊的预留舱改由最靠近它的已建街区分担。
     for(const g of groups)if(!g.lots.length){
-      let src: any,index: any,d=Infinity;
-      for(const p of groups)if(p.lots.length>1)p.lots.forEach(({x,y}: any,i: any): any =>{
+      let src: Room|undefined,index=0,d=Infinity;
+      for(const p of groups)if(p.lots.length>1)for(const [i,{x,y}] of p.lots.entries()){
         const l=(g.x-x)**2+(g.y-y)**2;
         if(l<d){d=l;src=p;index=i;}
-      });
+      }
       if(src)g.lots.push(src.lots.splice(index,1)[0]);
     }
-    const bubbles: any[]=[];
     for(const {lots} of groups){
       if(!lots.length)continue;
       let l=Infinity,t=Infinity,r=-Infinity,b=-Infinity;
       for(const {poly} of lots)for(let i=0;i<poly.length;i+=2){
         l=Math.min(l,poly[i]);r=Math.max(r,poly[i]);t=Math.min(t,poly[i+1]);b=Math.max(b,poly[i+1]);
       }
-      const q={x:(l+r)/2,y:(t+b)/2,r:0,gates:[]};
+      const q: Bubble={x:(l+r)/2,y:(t+b)/2,r:0,gates:[]};
       for(const {poly} of lots)for(let i=0;i<poly.length;i+=2)
         q.r=Math.max(q.r,Math.hypot(q.x-poly[i],q.y-poly[i+1]));
-      q.r+=deep.sealed?16:28;
+      q.r+=16;
+      // The rim has to clear the uppermost occupied spur at maximum relief.
+      for(const {terrace} of lots) if(terrace) {
+        const floor=Math.min(...terrace.rocks.map(rock=>rock.rings[0][0].z));
+        const cover=(p:TerracePoint,span:number,h:number)=>{
+          q.r=Math.max(q.r,Math.hypot(Math.hypot(p.x-q.x,p.y-q.y)+span,(2*(p.z-floor)+h)/.56));
+        };
+        for(const h of terrace.homes) cover(h,Math.hypot(h.width,h.depth)/2,19);
+        for(const rock of terrace.rocks) for(const p of rock.rings[rock.rings.length-1]) cover(p,1,1);
+        for(const link of terrace.links) {cover(link.a,2,5);cover(link.b,2,5);}
+      }
       bubbles.push(q);
     }
     // 外层通道只在道路真正穿过泡壁处开口。相邻舱室共用的内墙不设外闸。
+    const gates: [number,number][]=[];
     for(const q of bubbles)for(const {pts:[x,y,u,v]} of roads){
       const dx=u-x,dy=v-y,ax=x-q.x,ay=y-q.y,a=dx*dx+dy*dy;
       const b=dx*ax+dy*ay,k=b*b-a*(ax*ax+ay*ay-q.r*q.r);
@@ -332,43 +413,126 @@ declare const DBGF: any;
       for(const s of [(-b-Math.sqrt(k))/a,(-b+Math.sqrt(k))/a]){
         if(s<0||s>1)continue;
         const gx=x+s*dx,gy=y+s*dy;
-        if(bubbles.some((o: any): any=>o!==q && (gx-o.x)**2+(gy-o.y)**2<(o.r+7)**2))continue;
-        const angle=Math.atan2(gy-q.y,gx-q.x);
-        if(!q.gates.some((t: any): any=>Math.cos(t-angle)>Math.cos(16/q.r)))q.gates.push(angle);
+        // 沿道路向舱外跨过交点一毫米，分清共弦端点的真实外出口和舱间通道。
+        const step=Math.sign((gx-q.x)*dx+(gy-q.y)*dy)*.001/Math.sqrt(a);
+        const ox=gx+step*dx,oy=gy+step*dy;
+        if(bubbles.some(o=>o!==q && (ox-o.x)**2+(oy-o.y)**2<o.r**2))continue;
+        if(gates.some(([px,py])=>(gx-px)**2+(gy-py)**2<16**2))continue;
+        gates.push([gx,gy]);
+        q.gates.push(Math.atan2(gy-q.y,gx-q.x));
       }
     }
     return bubbles;
   }
   // 与地表林木一样，按高程材质和水分播种。留出街坊、道路、菌床与防护泡的净空。
-  function deepLandscape(site: any,blocks: any,roads: any,fields: any,seed: any): any{
-    const deep=site.fine.deep,half=site.half;
-    const bubbles=cityBubbles(deep,blocks,roads);
-    const n=Math.min(961,Math.ceil(2*half/6)+1),step=2*half/(n-1),mask=new Uint8Array(n*n);
-    for(const b of blocks)rasterPoly(mask,n,step,half,b.poly,1);
-    for(const road of roads)(rasterLine as any)(mask,n,step,half,...road.pts,road.w/2+2,1);
-    const {pts,off,tone}=fields;
-    for(let i=0;i<tone.length;i++)
-      rasterPoly(mask,n,step,half,pts.subarray(2*off[i],i+1<off.length?2*off[i+1]:pts.length),1);
-    const dist=lfDist(mask,n,n,step),rnd=rng(hash32(seed,"colonies")),noise=noise2(hash32(seed,"patches"));
-    const spacing=Math.max(15,half/168),colonies: any[]=[];
-    for(let j=-half+20;j<half-20;j+=spacing)for(let i=-half+20;i<half-20;i+=spacing){
-      const x=i+spacing*rnd(),y=j+spacing*rnd();
-      if(x>half-20||y>half-20)continue;
-      const ridge=site.fbil(deep.ridge,x,y)/255, wet=site.fbil(deep.food,x,y)/255;
-      const bloom=site.fbil(deep.glow,x,y)/255;
-      const patch=noise(x/134,y/134)+.6*noise(x/47,y/47);
-      const growth=.52*patch+.36*bloom+.21*wet+.13*ridge;
-      if(rnd()>.04+clamp(growth-.18,0,.88))continue;
-      const r=(6+9*rnd())*(.8+.54*clamp(growth,0,1));
-      const cell=Math.round((x+half)/step)+n*Math.round((y+half)/step);
-      if(dist[cell]<r+step||site.wet(x,y,r+2)||bubbles.some((q: any): any=>(q.x-x)**2+(q.y-y)**2<(q.r+r+5)**2))continue;
-      const local=noise(x/89+7,y/94-5)+rnd()*.46;
-      // 同一材质的石柱、矿簇、丛生植被、菌伞或桌状珊瑚、海绵或菌环、枝状群落。
-      const kind=ridge>.30 ? (bloom>.5?1:0) : wet>.61 && local<.65 ? 2 :
-        local<-.16 ? 0 : local<.19 ? 3 : local<.55 ? 5 : bloom>.58 ? 4 : 1;
-      colonies.push(x,y,r,kind*6+rnd.int(6));
+  function deepLandscape(
+    site: DeepTownSite, blocks: Parameters<typeof cityBubbles>[1], roads: Parameters<typeof cityBubbles>[2],
+    fields: { pts: Float32Array; off: Uint32Array; tone: Uint8Array }, seed: number,
+    precincts: { ring: ArrayLike<number>; bounds: ArrayLike<number>; mode: string }[],
+    defenses: readonly ArrayLike<number>[] = []
+  ) {
+    const deep=site.fine.deep;
+    const half=site.half,bubbles=cityBubbles(deep,blocks,roads,precincts);
+    const spacing=Math.max(14,half/140),colonies: number[]=[];
+    // 用实际地界量净空。窄巷与地块尖角不再被固定宽度的整片留白吞掉。
+    type Boundary = { poly: number[]; street: boolean; bounds: ReturnType<typeof bbox> } |
+      { ax: number; ay: number; bx: number; by: number; r: number };
+    const limits=new Grid<Boundary>(48);
+    const margin=24, verge=160;
+    function reserve(path: ArrayLike<number>,street: boolean) {
+      const poly=Array.from(path),bounds=bbox(poly),[l,t,r,b]=bounds;
+      const pad=street ? verge+Math.SQRT2*spacing : margin;
+      limits.insertBox({poly,street,bounds},l-pad,t-pad,r+pad,b+pad);
     }
-    return {cave:deep.cave,sealed:deep.sealed,shells:deep.sealed?bubbles:[],shield:deep.sealed?null:bubbles[0],colonies:Float32Array.from(colonies)};
+    function line(ax: number,ay: number,bx: number,by: number,r: number) {
+      const pad=margin+r;
+      limits.insertBox({ax,ay,bx,by,r},Math.min(ax,bx)-pad,Math.min(ay,by)-pad,Math.max(ax,bx)+pad,Math.max(ay,by)+pad);
+    }
+    for(const b of blocks)reserve(b.poly,true);
+    for(const {pts,w} of roads)for(let i=2;i<pts.length;i+=2)line(pts[i-2],pts[i-1],pts[i],pts[i+1],w/2+2);
+    for(const s of defenses)line(s[0],s[1],s[2],s[3],s[4]+3);
+    const {pts,off,tone}=fields;
+    for(let i=0;i<tone.length;i++)reserve(pts.subarray(2*off[i],i+1<off.length?2*off[i+1]:pts.length),false);
+    const rnd=rng(hash32(seed,"colonies")),noise=noise2(hash32(seed,"patches"));
+    const rock=(x: number,y: number)=>site.fbil(deep.ridge,x,y)/255;
+    function grow(x: number,y: number,take: number,size: number,shade: number,near: Boundary[],small: boolean) {
+      const border=Math.max(Math.abs(x),Math.abs(y));
+      const edge=Math.max(border,.86*Math.hypot(.94*x,y))/half;
+      const reach=1-lfStep(.61+.085*noise(x/296+1,y/249),.978,edge);
+      if(take>=.90*reach||bubbles.some(q=>(q.x-x)**2+(q.y-y)**2<q.r**2))return;
+      let room=Infinity,street=Infinity;
+      for(const q of near){
+        if("poly" in q){
+          const p=q.poly,[l,t,r,b]=q.bounds;
+          const pad=q.street ? Math.max(margin,Math.min(street,small ? verge:58)) : margin;
+          if(x<l-pad||x>r+pad||y<t-pad||y>b+pad)continue;
+          if(x>=l&&x<=r&&y>=t&&y<=b&&pointInPoly(x,y,p))return;
+          let d=Infinity;
+          for(let j=0,k=p.length-2;j<p.length;k=j,j+=2)
+            d=Math.min(d,distPtSeg(x,y,p[k],p[k+1],p[j],p[j+1]));
+          if(q.street)street=Math.min(street,d);
+          room=Math.min(room,d-2);
+        }else room=Math.min(room,distPtSeg(x,y,q.ax,q.ay,q.bx,q.by)-q.r);
+        if(room<1.5)return;
+      }
+      const ridge=rock(x,y),food=site.fbil(deep.food,x,y)/255,bloom=site.fbil(deep.glow,x,y)/255;
+      const lip=lfStep(.04,.46,Math.hypot(rock(x+14,y)-rock(x-14,y),rock(x,y+14)-rock(x,y-14)));
+      const patch=noise(x/134,y/137)+.47*noise(x/47,y/53),local=noise(x/81+7,y/94-5);
+      const bed=clamp(ridge+.54*lip,0,1);
+      let kind: number,r: number;
+      if(small){
+        // 街坊近旁用碎礁、海扇和水草缝合小块空地。群落沿基岩分段生长，保留开口。
+        const shelf=noise(x/65+3,y/43)+.56*noise(x/19,y/27+1);
+        const cover=1-lfStep(28,verge-35+35*clamp(patch,-1,1),street);
+        if(take>=reach*cover*clamp(.28+.18*food+.1*bed+.59*shelf,0,.86))return;
+        r=(2.6+6.4*size)*(.52+.48*lfStep(2,24,room))*reach;
+        const seam=noise(x/44-4,y/58)+.22*local;
+        if(deep.cave)kind=bloom+.4*bed>.84&&seam>.03 ? 5 : seam<-.24 ? 0 : food>.5&&seam>.41 ? 4:2;
+        else kind=seam<-.45 ? 0 : seam>.42 ? 5 : seam+.28*bed>.16 ? 4:2;
+      }else{
+        // 洞穴晶脉随矿化岩层出露，蕨与菌伞偏向潮湿谷底。礁台外缘长枝珊瑚，
+        // 台顶铺展桌珊瑚，营养丰富的凹地由海草与海绵占据。
+        const growth=deep.cave ? .46*bloom*(.34+.66*bed)+.42*food*(1-.7*bed)+.12*bed
+          : .47*bed*(.6+.4*bloom)+.42*food*(1-.6*bed);
+        const fringe=lfStep(3,58,street);
+        const opening=.45+.55*lfStep(2,margin-2,room);
+        if(take>=reach*(.45+.55*fringe)*opening*clamp(.065+growth+.37*patch,0,.90))return;
+        r=(7+11*size)*(.76+.54*growth)*(.36+.64*reach)*(.36+.64*fringe);
+        if(deep.cave){
+          const vein=bloom+.26*bed+.17*local;
+          if(vein>.74 && (bed>.22||food<.55)){
+            kind=bed>.55&&vein+.23*noise(x/72,y/42-6)>1.10 ? 1:5;
+            r*=kind===1 ? .91:.84;
+          }
+          else if(bed>.47+.17*local||food+.18*local<.32)kind=0;
+          else if(local<.15||food<.43)kind=2;
+          else kind=bloom>.36 ? 3:4;
+        }else if(lip+.32*ridge+.15*local>.48)kind=5;
+        else if(bed+.16*local>.29)kind=bloom+.25*food<.22 ? 0:ridge>.6 ? 1:3;
+        else if(food+.15*local<.29)kind=0;
+        else kind=local>.25+.22*food ? 4:2;
+      }
+      r=Math.min(room,half-border,r);
+      if(r<1.5||site.wet(x,y,r+2))return;
+      if(bubbles.some(q=>(q.x-x)**2+(q.y-y)**2<(q.r+r+5)**2))return;
+      // 色带沿同一片岩脉或海床延伸，仅在邻色间轻微变化。平面和三维共用四元组。
+      const hue=.5+.46*noise(x/222+3,y/197)+.14*local+.12*(shade-.5);
+      const variant=kind*6+clamp(Math.floor(hue*6),0,5);
+      if(wonderClear(precincts,x,y,x,y,r))colonies.push(x,y,r,variant);
+    }
+    // 大群落与路旁小丛分别抽样，局部添建街坊不重排远处的珊瑚和晶簇。
+    const rows=Math.round(spacing/8),cell=spacing/rows;
+    for(let j=-half;j<half;j+=spacing)for(let i=-half;i<half;i+=spacing){
+      const x=i+spacing*rnd(),y=j+spacing*rnd(),near=limits.query(x,y,x,y,[]);
+      grow(x,y,rnd(),rnd(),rnd(),near,false);
+      if(!near.some(q=>"poly" in q && q.street))continue;
+      const scatter=rng(hash32(seed,"verge",i,j));
+      for(let v=0;v<rows;v++)for(let u=0;u<rows;u++){
+        const a=i+cell*(u+scatter()),b=j+cell*(v+scatter());
+        grow(a,b,scatter(),scatter(),scatter(),limits.query(a,b,a,b,[]),true);
+      }
+    }
+    return {cave:deep.cave,sealed:deep.sealed,shells:bubbles,colonies:Float32Array.from(colonies)};
   }
   // 将同一组根脊交给高程、街路代价、地表材质与木纹线。岩台沿环海内壁的切线展开。
   function sculptAncientGround(input: any) : any{
@@ -649,7 +813,24 @@ declare const DBGF: any;
       if (node2 !== b) g.pushEdge(node2, b, g.ew[e], g.ecls[e], false);
     }
   }
-  function trimDeadEnds(g: any) : any{
+  // 地形给出相差 90° 的四个可选方向。把既有街道的走向也计入四倍角平均，
+  // 使过渡处沿原来的走向逐段转弯，避免两条同样合适的轴之间突然折返。
+  function streetHeading(incoming: number, field: number, inertia: number): number {
+    const turn = 4 * (field - incoming);
+    return incoming + Math.atan2(Math.sin(turn), inertia + Math.cos(turn)) / 4;
+  }
+  // 小于约 41° 时两街之间很难容下一排完整的临街宅地。
+  const minStreetAngle = 0.72;
+  // 支路吸附要复核实际连线两端，不能把靠近路口的丁字街吸成锐角五岔口。
+  function canMeetStreet(g: InstanceType<typeof RoadGraph>, a: number, b: number): boolean {
+    if (a === b || g.degree(a) >= 4 || g.degree(b) >= 4 || !g.degree(b)) return false;
+    if (g.adj[b].every(e => g.ebridge[e])) return false;
+    const vx = g.x[b] - g.x[a], vy = g.y[b] - g.y[a];
+    if (Math.hypot(vx, vy) < 12 || g.minAngleAt(a, vx, vy) < minStreetAngle || g.minAngleAt(b, -vx, -vy) < minStreetAngle) return false;
+    const hit = g.firstHit(a, g.x[b], g.y[b]);
+    return !hit || Math.hypot(hit.x - g.x[b], hit.y - g.y[b]) < 0.05;
+  }
+  function trimDeadEnds(g: InstanceType<typeof RoadGraph>): void {
     const ends: any[] = [];
     for (let n = 0; n < g.nodeCount; n++) {
       if (g.degree(n) === 1) ends.push(n);
@@ -886,7 +1067,14 @@ declare const DBGF: any;
     fine.ley={paths,points,degree:angles.length};
     fine.mineral=strata;
   }
-  function refineSiteTerrain(input: any, meta: any) : any{
+  // 原急流可能已被地形编辑移除。没有实测河段时按普通临水圣域选址，不开凿闸槽或铺设纤道。
+  function hasLockReach(meta: {
+    proto: string; entryHeading?: number; drop?: number; upstreamWidth?: number; downstreamWidth?: number;
+  }): boolean {
+    return meta?.proto === "magic-flightlocks" && Number.isFinite(meta.entryHeading) &&
+      [meta.drop, meta.upstreamWidth, meta.downstreamWidth].every(v => v !== undefined && Number.isFinite(v) && v > 0);
+  }
+  function refineSiteTerrain(input: any, meta: any): void {
     const fine = input.fine, { nf: n, cf: cell, dem, depth, kind } = fine;
     const { half } = input.frame, id = meta.proto === "magic-fall" ? "nat-waterfall" : meta.proto, natural = meta.geoMeta;
     const heading = natural?.heading ?? meta.heading ?? meta.entryHeading ?? 0;
@@ -894,13 +1082,13 @@ declare const DBGF: any;
     const noise = noise2(seed), warp = noise2(hash32(seed, "warp")), read = fineSampler(input);
     const datum = read(dem, 0, 0), h = half;
     const sea = kind.includes(1), dry = kind.includes(0);
-    const distortion = (x: any, y: any) : any => fbm(warp, x / 510 + 4.2, y / 510 - 7.7, 3);
-    const ridged = (x: any, y: any) : any => {
-      const ridge = (a: any, b: any) : any => 1 - Math.hypot(noise(a, b), 0.13);
+    const distortion = (x: number, y: number): number => fbm(warp, x / 510 + 4.2, y / 510 - 7.7, 3);
+    const ridged = (x: number, y: number): number => {
+      const ridge = (a: number, b: number): number => 1 - Math.hypot(noise(a, b), 0.13);
       return 0.67 * ridge(x, y) ** 2 + 0.24 * ridge(x * 2.1 + 7, y * 2.1) ** 2 + 0.09 * ridge(x * 4.3, y * 4.3 - 8) ** 2 - 0.5;
     };
-    const edgeFade = (x: any, y: any) : any => (1 - lfStep(h * 0.77, h, Math.abs(x))) * (1 - lfStep(h * 0.77, h, Math.abs(y)));
-    const visit = (angle: any, fn: any) : any => {
+    const edgeFade = (x: number, y: number): number => (1 - lfStep(h * 0.77, h, Math.abs(x))) * (1 - lfStep(h * 0.77, h, Math.abs(y)));
+    const visit = (angle: number, fn: (k: number, a: number, b: number, x: number, y: number) => void): void => {
       const basis = siteBasis(angle);
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
         const x = i * cell - h, y = j * cell - h;
@@ -908,7 +1096,7 @@ declare const DBGF: any;
       }
     };
     let edited = false, waterChanged = false;
-    function flood(k: any, z: any, level: any, type: any) : any{
+    function flood(k: number, z: number, level: number, type: number): void {
       const old = kind[k];
       dem[k] = z;
       depth[k] = level - z;
@@ -927,7 +1115,44 @@ declare const DBGF: any;
       });
     };
     const nearRiver = siteRiverLine(input.rivers, h * 0.68);
-    if (id==="magic-crater") {
+    if (meta.siteMode === "landmark-ground") {
+      const strata = LandmarkTerrain.sculpt(fine, {
+        id, form: LandmarkPlan.seed(meta.worldSeed, meta.id), half, siteHalf:meta.siteHalf, heading,
+        seaHeading: natural.seaHeading
+      });
+      fine.strata = strata;
+      input._siteStyle = { proto:id, heading:strata.site.heading };
+      edited = waterChanged = true;
+    } else if (hasLockReach(meta)) {
+      input.rivers=[LandmarkTerrain.lockReach(fine,datum+Math.max(0,read(depth,0,0)),meta)];
+      edited=waterChanged=true;
+    } else if (input.city.deep && input.city.wonderSite) {
+      // Cut a shallow bench into the same rock field as the surrounding town.
+      // Only the landing can project across the edge of the underground lake.
+      const quay=id==="cave-quay",radius=meta.compoundRadius;
+      const lip=Math.min(meta.size.d*1.32,radius*1.36)*.303;
+      const banks = quay ? null : LandmarkTerrain.rockBanks(fine, meta);
+      edited=true; waterChanged=quay;
+      visit(heading,(k,v,u,x,y)=>{
+        const fringe=noise(x/116,y/116), r=Math.hypot(v,u);
+        const cut=1-lfStep(.94*radius,1.68*radius+21*fringe,r);
+        if (cut>0) {
+          const base=datum+.004*u-.005*v+.61*noise(x/63,y/63);
+          dem[k]+=(base-dem[k])*cut;
+          fine.deep.ridge[k]*=1-.93*cut;
+        }
+        if (banks) return banks(k, u, v, x, y, edgeFade(x, y));
+        const bend=lfStep(radius*.72,radius*1.38,Math.abs(u));
+        const bank=lip+4*noise(u/91,3)+bend*(34*fringe+57*Math.sin(u/154));
+        const far=bank+202+49*Math.sin(u/121)+47*fringe;
+        const water=Math.min(v-bank,far-v);
+        if (water<=-32) return;
+        const bed=datum-.64-Math.min(12,water*.208);
+        dem[k]+=(bed-dem[k])*lfStep(-32,-8,water);
+        depth[k]=datum-.64-dem[k];
+        kind[k]=depth[k]>0?2:0;
+      });
+    } else if (id==="magic-crater") {
       drySculpt(heading,(a: any,b: any) : any => {
         const r=Math.hypot(a,b*.93)/h;
         return 66*bell((r-.37)/.073) - 72*bell(r/.29) + 9*ridged(a/120,b/150);
@@ -997,7 +1222,7 @@ declare const DBGF: any;
       const step=clamp(slope/5,2.6,13), lips: any[]=[];
       for(let u=rand.range(76,108);u<355;u+=rand.range(51,86))
         lips.push({u,drop:step*rand.range(.7,1.2),gap:rand.range(-.53,.53),arc:rand.range(.12,.38)});
-      input._siteStyle={proto:id,cx,cy};
+      input._siteStyle={proto:id,cx,cy,heading:angle};
       const B=siteBasis(angle);
       visit(0,(k: any,_a: any,_b: any,x: any,y: any): any =>{
         const dx=x-cx,dy=y-cy;
@@ -1136,9 +1361,10 @@ declare const DBGF: any;
       const side = (r: any, a: any) : any => {
         if (!r.spread) return main(a);
         const parent = r.parent ? side(reaches[r.parent],a) : main(a);
-        const t = lfStep(r.start, shore + h*.035, a);
-        const sweep = 114 * fbm(noise, a/250, 4 + r.spread*17, 3) + 33*Math.sin(a/101+11*r.spread);
-        return mixNumber(parent, main(a) + h*r.spread + sweep, t);
+        // Leave the parent tangentially, then fan out through independent tidal bends.
+        const t = lfStep(r.start, shore + h*.30, a);
+        const sweep = 83*fbm(noise,a/350,4+r.spread*17,3)+31*Math.sin(a/165+11*r.spread);
+        return mixNumber(parent, mouthMid + h*r.spread*1.18 + sweep, t);
       };
       const widthAt = (r: any, a: any) : any => r.width * mixNumber(1, r.spread ? 0.72 : 0.44, lfStep(-h * 0.47, shore, a)) *
         (0.92 + 0.24 * noise(a / 165, 19 + r.spread * 4));
@@ -1154,12 +1380,15 @@ declare const DBGF: any;
         const wx = a + 113 * distortion(a, b), wy = b + 87 * distortion(b, a + 820);
         // 岸线由入海方向、各汊口的堆积扇与潮沟决定，不沿局部画布四边混合海底高程。
         const lateral = (b - mouthMid) / h;
-        const lobes = .10 * Math.cos(12*lateral + .7) + .042 * Math.sin(28*lateral + wx/310);
+        const lobes = .135*Math.cos(12*lateral+.7)+.056*Math.sin(28*lateral+wx/310)
+          +.044*noise(wx/121,wy/178);
         const coast = shore - a + h * (lobes - .33*lateral*lateral) +
           184 * fbm(noise, wx / 385, wy / 402, 4) + 29 * noise(wx / 94, wy / 102);
         const inland = lfStep(75, h*.88, coast);
         const intertidal = bell((coast+20)/104);
-        const bars = 4.6*fbm(noise,wx/83,wy/151,3) + 2.3*noise(wx/44,wy/80);
+        const barAxis = coast+45*noise(wx/280,wy/360);
+        const bars = 4*fbm(noise,wx/124,wy/192,3)+1.7*noise(wx/65,wy/110)
+          + 6*bell((barAxis+64)/29)*lfStep(-.28,.28,noise(wx/159,wy/222));
         const flats = 17*Math.tanh(coast/206)+2.8*ridged(wx/155,wy/190)+intertidal*bars;
         const z = flats + inland * clamp(dem[k] - datum, -5, 22) * .55;
         let level = seaLevel(a), type = 3;
@@ -1199,7 +1428,8 @@ declare const DBGF: any;
         const outer=bell((cross-.23-.053*Math.sin(5*u/h))/.105)*(1-.88*passage);
         const inner=bell((cross+.26+.10*Math.sin(4*u/h))/.15)*(.62+.30*Math.sin(7*u/h+.45));
         const patch=clamp(.77+.32*noise(u/140,v/86)+.14*noise(u/54,v/47),.28,1.16);
-        const shoal=clamp((outer+inner)*patch,0,1);
+        const cays=bell((cross-.04+.07*noise(u/330,v/266))/.12)*lfStep(.08,.59,noise(u/222,v/109));
+        const shoal=clamp((outer+inner+.83*cays)*patch,0,1);
         const shelfDepth=48-30*seaShelf-17*shoal+4*noise(u/150,v/130);
         const z=mixNumber(dem[k],Math.max(dem[k],-Math.max(.6,shelfDepth)),fade);
         flood(k, z, 0, 1);
@@ -1207,7 +1437,7 @@ declare const DBGF: any;
           reefs.push(x, y, (11 + 13 * shoal) * fade);
         }
       });
-      input._siteStyle={proto:id};
+      input._siteStyle={proto:id,heading};
       fine.coast = { ...fine.coast, reefs: Float32Array.from(reefs) };
     } else if (id === "nat-strait" || COAST_WORKS.has(id) || meta.roadPolicy === "water") {
       const strait = id === "nat-strait", waterWonder = meta.roadPolicy === "water";
@@ -1225,10 +1455,11 @@ declare const DBGF: any;
       if (strait || !nativeBank) {
         edited = true;
         const angle = strait ? heading : natural?.seaHeading ?? heading;
+        const throat = clamp(natural?.widthM / 2 || 100, h*.085, h*.18);
+        if (strait) input._siteStyle={proto:id,heading,throat};
         visit(angle, (k: any, a: any, b: any, _x: any, _y: any) : any => {
           const u = a + 150 * distortion(a, b), v = b + 120 * distortion(b + 820, a);
           const bend = 105 * fbm(noise, v / 440, u / 640, 4) + 24 * noise(v / 135 + 7, u / 168);
-          const throat = clamp(natural?.widthM / 2 || 100, h*.085, h*.18);
           const headland = h*.27*lfStep(0,h*.74,Math.abs(u + (v>0?h*.11:-h*.08)));
           const bank = strait ? Math.abs(v + bend + h*.087*Math.sin(u/(h*.34))) - throat - headland : -u + bend + h*.09;
           const apron = strait ? 68 : id === "work-polder" ? 25 : 49;
@@ -1329,37 +1560,46 @@ declare const DBGF: any;
         input.rivers=[shaped,...input.rivers.filter((r: any): any=>r!==nearRiver?.river)];
       }
       const canyon = id === "nat-canyon", waterfall = id === "nat-waterfall";
-      const widthAt = (s: any): any => riverW * (1 + 0.15 * noise((s - off) / 205, 9.1));
+      const widthAt = (s: number): number => riverW * (1 + 0.15 * noise((s - off) / 205, 9.1));
       if (!dam && (!native || canyon || waterfall || canal || plank)) {
         edited = true;
         const reach = canyon || waterfall ? h * 1.45 : plank ? h * 0.95 : Math.min(h * 0.66, Math.max(riverW * 2.6, 230));
         const drop = clamp(natural?.reliefM || (plank ? 155 : 130), 65, 260);
         const fallsFrame = waterfall && siteBasis(input._waterfall.heading);
-        if (waterfall) input._siteStyle = {proto:id, baseZ:naturalLevel};
+        if (waterfall) input._siteStyle = {proto:id, baseZ:naturalLevel, heading:input._waterfall.heading, relief:drop};
         if (plank) input._siteStyle = {proto:id, baseZ:naturalLevel};
-        if (canyon) input._siteStyle = { proto: "nat-canyon", baseZ: naturalLevel, relief: drop };
+        if (canyon) input._siteStyle = { proto: "nat-canyon", baseZ: naturalLevel, relief: drop, heading };
         if (plank) input._plankRiver = { line, off, widthAt, riverW };
-        visit(heading, (k: any, _a: any, _b: any, x: any, y: any) : any => {
+        visit(heading, (k, _a, _b, x, y) => {
           if (kind[k] === 1 || kind[k] === 2) return;
           const q = line.near(x, y, reach);
           if (!q && !canyon && !waterfall) return;
           const bankWiggle = 1 + 0.13 * fbm(noise, x / 128, y / 145, 3);
           if (canyon) {
-            // 真正的大峡谷：整幅画布均为辽阔起伏的沉积岩高原，主河道从画布一端深切下蚀贯通至另一端（绝无 edgeFade 虎头蛇尾！）
+            // 真正的大峡谷：以周边世界高原为基准向下深切河谷（-0.72*drop），
+            // 两岸峡谷肩部温和抬升并向远离河道处平滑回归世界高原，彻底消除方形台座硬边。
             const qFull = q || line.near(x, y, h * 2.8);
             const dist = qFull ? qFull.d : h * 1.5;
             const bank = (qFull ? widthAt(qFull.s) : riverW) * 0.5 * bankWiggle;
             const wallSpan = Math.max(155, Math.min(265, riverW * 2.2));
-            const rawDist = dist + 28 * fbm(noise, x / 140, y / 140, 3) + 12 * noise(x / 52, y / 52);
+            const joint = .42 - Math.abs(noise((_a + .46 * _b) / 106, (_b - .24 * _a) / 183));
+            const rawDist = dist + 32 * fbm(noise, x / 154, y / 175, 3) + 26 * joint;
             const norm = clamp((rawDist - bank * 0.95) / wallSpan, 0, 1);
-            // 3 级清晰沉积岩阶梯绝壁
-            const stepped = norm * 0.62 + (Math.floor(norm * 3) + lfStep(0.16, 0.84, (norm * 3) % 1)) / 3 * 0.38;
-            const sideGully = Math.max(0, ridged(x / 195 + 3.1, y / 195 - 2.4) - 0.18) * 32 * lfStep(0.25, 0.85, norm);
-            const plateau = drop * 1.05 * stepped + (18 + 26 * ridged(x / 230, y / 230)) * lfStep(0.18, 0.75, norm) - sideGully;
-            const level = naturalLevel - (qFull ? (qFull.s - off) * 0.0012 : 0);
-            const bed = level + 5.2 * Math.tanh((dist - bank) / Math.max(8, bank * 0.45));
-            const zTarget = dist <= bank * 1.15 ? bed : level + 5.5 + plateau;
-            const z = mixNumber(dem[k] + plateau * 0.55, zTarget, 0.86);
+            // Hard beds weather at different rates. Recess the softer upper
+            // wall into the plateau where side valleys meet the river.
+            const slip = noise(_a / 275 + 4, _b / 287);
+            const sideGully = Math.max(0, 1 - Math.abs(.38 * joint + slip) * 4.7);
+            const stepped = .41 * norm + .22 * lfStep(.16, .32, norm + .093 * joint)
+                          + .37 * lfStep(.48, .79, norm + .095 * slip - .14 * sideGully);
+            const canyonDepth = Math.min(drop * 0.72, Math.max(48, naturalLevel - 14));
+            const rimLift = drop * 0.28 * bell((rawDist - bank - wallSpan * 1.15) / (h * 0.42)) * edgeFade(x, y);
+            const level = naturalLevel - canyonDepth - (qFull ? (qFull.s - off) * 0.0012 : 0);
+            const bed = level + 4.8 * Math.tanh((dist - bank) / Math.max(8, bank * 0.45));
+            const shoulders = 14 + 28 * joint + 12 * ridged(x / 230, y / 230) - 36 * sideGully;
+            const wallRise = (canyonDepth + rimLift) * stepped + shoulders * lfStep(.18, .75, norm) * edgeFade(x, y);
+            const plateauOuter = lfStep(wallSpan * 0.9, wallSpan * 2.2, rawDist - bank);
+            const zCanyon = dist <= bank * 1.15 ? bed : level + 5.2 + wallRise;
+            const z = dist <= bank * 1.15 ? bed : mixNumber(zCanyon, dem[k] + rimLift * 0.75, plateauOuter * 0.78);
             if (dist <= bank + cell * 0.8) flood(k, Math.min(z, bed), level, 3);
             else {
               dem[k] = Math.max(level + 1.5, z);
@@ -1377,14 +1617,14 @@ declare const DBGF: any;
             const bank=(riverW*.5+Math.max(0,108-riverW*.5)*bell(along/212))*
               (1+.052*fbm(noise,x/118,y/126,3)) + 29*bell((along-72)/106);
             const shoulder=Math.max(0,q.d-bank), distance=lfStep(0,225,shoulder);
-            const shelter=1-lfStep(15,390+45*noise(x/201,y/187),shoulder);
+            const shelter=1-lfStep(45,Math.max(550,h*.64)+94*noise(x/355,y/298),shoulder);
             if(!shelter) return;
-            const shelf=position+distance*(42*noise(x/164,y/160)+18*noise(x/71,y/80));
+            const shelf=position+distance*(84*noise(x/345,y/380)+26*noise(x/133,y/137));
             const upper=1-lfStep(-12-distance*105,48+distance*128,shelf);
-            const shift=drop*(upper-.43)*(1-lfStep(95,590,Math.abs(along)));
+            const shift=drop*(upper-.43)*(1-lfStep(.42*h,1.45*h,Math.abs(along)));
             const level=naturalLevel-along*.002+shift;
             const bed=level+(7+riverW*.018)*Math.tanh((q.d-bank)/Math.max(9,bank*.29));
-            const bluff=(40+19*noise(x/95,y/87))*lfStep(0,60,shoulder)*bell((position-51)/155);
+            const bluff=(33+16*noise(x/151,y/123))*lfStep(0,60,shoulder)*bell((shelf-51)/193);
             const plain=dem[k]+(shift+bluff)*shelter;
             const z=mixNumber(plain,bed,1-lfStep(0,49,shoulder));
             if(q.d<=bank+cell || kind[k]===3 && shoulder<64) flood(k,z,level,3);
@@ -1486,13 +1726,15 @@ declare const DBGF: any;
       input.wonderCitySeat=[0,0];
     } else if (id === "nat-oasis") {
       edited = true;
-      input._siteStyle = {proto:id,baseZ:datum};
+      input._siteStyle = {proto:id,baseZ:datum,heading};
       visit(heading, (k: any,a: any,b: any,x: any,y: any) : any => {
         if(kind[k] === 1) return;
         const u = a + 45*distortion(a,b), v = b+32*distortion(b+601,a);
         const spine = 70*Math.sin(u/(h*.21)) + 36*noise(u/140,2.9);
         const radius = Math.hypot(u/(h*.57),(v-spine)/(h*(.145+.038*Math.cos(4*u/h))));
-        const dunes = Math.pow(.5+.5*Math.cos(v/44+u/105+2*distortion(a,b)),3)*29;
+        const drift = v/64+u/182+2.5*noise(a/540,b/370);
+        const dunes = (18+11*noise(u/470,v/410))*Math.pow(.5+.5*Math.cos(drift+.45*Math.sin(drift)),2)
+          + 7*bell((v/h-.46-.19*noise(a/670,11))/.15);
         const shore = 12*Math.tanh((radius-1)*1.4)+2.8*noise(u/98,v/70);
         const z = mixNumber(datum-6+shore, dem[k]+dunes, lfStep(1.06,2.65,radius));
         if(radius < 2.65) flood(k,z,datum-6,2);
@@ -1501,99 +1743,175 @@ declare const DBGF: any;
     } else if (id === "nat-summit" || id === "nat-volcano" || id === "nat-mesa" || id === "nat-rift") {
       edited = true;
       const lift = clamp((natural.reliefM || 260) * 1.05, 260, 480);
+      const random = rng(seed), azimuth = heading + random.range(-1.2, 1.2);
+      // Join seeded heights by planes. Oblique joints keep a long, hard edge
+      // where smooth noise would turn every folded slope into a rounded mound.
+      const rock = (x: number, y: number): number => {
+        const u=x+.43*y, i=Math.floor(u), j=Math.floor(y), a=u-i, b=y-j;
+        const east=noise(i+1,j), north=noise(i,j+1);
+        return a+b<1 ? noise(i,j)*(1-a-b)+east*a+north*b
+          : noise(i+1,j+1)*(a+b-1)+east*(1-b)+north*(1-a);
+      };
       if (id === "nat-volcano") {
-        // 巨型活火山：连绵火山山脉基座 + 5 条放射状熔岩岭脊 + 寄生次峰 + 复合层状主火山锥 + 深陷破火山口（绝非平地孤峰！）
-        const craterR = clamp(h * 0.125, 105, 145);
-        const rimR = craterR * 1.25;
-        let peakZ = datum + 380;
-        visit(heading, (k: any, a: any, b: any, _x: any, _y: any) : any => {
-          if (kind[k]) return;
-          const wetFade = lfStep(0, 78, fine.wd[k]);
-          const u = a + 92 * distortion(a, b), v = b + 84 * distortion(b + 720, a - 290);
-          const r = Math.hypot(u, v), ang = Math.atan2(v, u);
-          // 贯通画布的连绵火山岭带 + 放射状熔岩岭脉与寄生次峰
-          const rangeRidge = (78 + 52 * ridged(u / 310, v / 290)) * bell((v + 120 * fbm(noise, u / 480, 2.3, 3)) / (h * 0.56));
-          const spokes = (0.5 + 0.5 * Math.cos(ang * 5 + 1.4 * fbm(noise, u / 260, v / 260, 2))) * 68 * lfStep(rimR * 0.9, rimR * 2.2, r) * (1 - lfStep(h * 0.65, h * 1.15, r));
-          const satPeak1 = 155 * bell(Math.hypot(u + h * 0.48, v - h * 0.34) / (h * 0.28)) * (0.72 + 0.45 * ridged(u / 170, v / 170));
-          const satPeak2 = 128 * bell(Math.hypot(u - h * 0.52, v + h * 0.38) / (h * 0.25)) * (0.72 + 0.45 * ridged(u / 160 + 4, v / 160));
-          // 主火山锥 + 放射侵蚀冲沟 + 锯齿破碎火山口缘（用多尺度噪声打破正圆黑胶唱片！）+ 深陷破火山口
-          const gully = Math.sin(ang * 11 + 2.1 * fbm(noise, u / 130, v / 130, 2)) * 18 * lfStep(rimR, rimR * 2.8, r) * (1 - lfStep(h * 0.55, h * 0.95, r));
-          const coneR = Math.hypot(a + 58 * distortion(a, b) + 18 * fbm(noise, a / 95, b / 95, 3), b + 54 * distortion(b + 410, a - 180) + 18 * fbm(noise, a / 95 + 4.7, b / 95 - 2.9, 3));
-          const craterJitter = 1 + 0.24 * fbm(noise, Math.cos(ang) * 2.4 + 3.1, Math.sin(ang) * 2.4 - 1.7, 3) + 0.11 * ridged(a / 110, b / 110);
-          const locCraterR = craterR * craterJitter, locRimR = rimR * craterJitter;
-          const cone = (365 + 78 * ridged(u / 185, v / 185)) * Math.pow(Math.max(0, 1 - coneR / (h * 0.88)), 1.38);
-          const rimLift = (44 + 22 * ridged(a / 88, b / 88)) * bell((coneR - locRimR) / (craterR * 0.44));
-          const craterCut = 225 * (1 - lfStep(locCraterR * 0.55, locRimR * 1.06, coneR));
-          const addZ = (rangeRidge + spokes + satPeak1 + satPeak2 + cone + gully + rimLift - craterCut) * wetFade;
-          dem[k] += addZ;
-          if (dem[k] > peakZ) peakZ = dem[k];
+        const craterR = h * random.range(.114, .175), rimR = craterR * 1.22;
+        const height = lift * random.range(1.02, 1.44), slope = random.range(1.08, 1.86);
+        const spread = random.range(.78, 1.12), breach = random.range(-Math.PI, Math.PI);
+        const flutes = 7 + random.int(8), shear = random.range(-.8,.8);
+        const satellites = Array.from({length: 1 + random.int(3)}, (_, j) => {
+          const theta = breach + 2.4 * j + random.range(-.55,.55), d = h * random.range(.44,.68);
+          return { x:d*Math.cos(theta), y:d*Math.sin(theta), r:h*random.range(.13,.27), z:height*random.range(.21,.46) };
         });
-        input._siteStyle = { proto: "nat-volcano", baseZ: datum, peakZ, craterR, rimR };
-      } else if (id === "nat-summit") {
+        // Store the surveyed distance to the broken rim, so the hot vent and basalt follow the same caldera.
+        const vent = new Float32Array(n*n).fill(2);
         let peakZ = datum;
-        // Shared saddles connect the summit, subsidiary peaks and descending arêtes.
-        const ridges = [
-          [-.73,-.25,.15,-.43,-.14,.63],[-.43,-.14,.63,-.22,-.06,.56],[-.22,-.06,.56,-.055,-.015,1.10],
-          [-.055,-.015,1.10,.12,.11,.65],[.12,.11,.65,.37,.19,.81],[.37,.19,.81,.69,.40,.21],
-          [-.055,-.015,1.10,-.17,.19,.66],[-.17,.19,.66,-.39,.46,.25],[-.39,.46,.25,-.47,.68,.08],
-          [-.055,-.015,1.10,.025,-.24,.56],[.025,-.24,.56,.21,-.57,.18],
-          [-.43,-.14,.63,-.38,-.43,.23],[.37,.19,.81,.46,-.18,.36],[.46,-.18,.36,.63,-.44,.12]
-        ].map(([x,y,z,X,Y,Z]: any): any =>({x,y,z,dx:X-x,dy:Y-y,dz:Z-z,l:(X-x)**2+(Y-y)**2}));
-        visit(heading,(k: any,a: any,b: any,x: any,y: any): any =>{
-          if(kind[k]) return;
-          const u=a/h+.055*distortion(a,b)+.008*noise(a/75,b/63), v=b/h+.053*distortion(b+377,a)+.008*noise(a/82+3,b/67);
-          let crest=0;
-          for(const arm of ridges){
-            const t=clamp(((u-arm.x)*arm.dx+(v-arm.y)*arm.dy)/arm.l,0,1);
-            const off=Math.hypot(u-arm.x-t*arm.dx,v-arm.y-t*arm.dy);
-            const z=arm.z+t*arm.dz;
-            const spine=z*Math.exp(-off/(.082+.13*z));
-            const dv=spine-crest, blend=Math.max(0,.043-Math.abs(dv));
-            crest=Math.max(crest,spine)+blend*blend/.172;
+        visit(azimuth, (k,a,b,x,y) => {
+          if (kind[k]) return;
+          const warp = lfStep(0, h*.57, Math.hypot(a,b));
+          const u = a + (29+92*warp)*distortion(a,b), v = b/spread + (24+89*warp)*distortion(b+720,a-290);
+          const r = Math.hypot(u,v), ang = Math.atan2(v,u);
+          const rise = Math.max(0, 1-r/(h*.93));
+          const wave = noise(u/166+4,v/151) + .35*noise(u/62,v/66);
+          const ray=ang+shear*r/h+.038*wave;
+          const seam=Math.abs(rock(flutes*.39*Math.cos(ray)+3,flutes*.39*Math.sin(ray)));
+          const trench=Math.max(0,.79-seam*1.93);
+          const flank = lfStep(rimR, rimR+135, r) * (1-lfStep(h*.54,h*.87,r));
+          const base = (68+54*ridged(u/340,v/240))*bell((v+135*noise(u/424,3))/(h*.52));
+          let shoulders = 0;
+          for (const p of satellites) shoulders += p.z * bell(Math.hypot(u-p.x, v-p.y)/p.r);
+          const cone = height * rise**slope + (29*wave - 32*trench)*flank;
+          const rim = r/(rimR*(1+.14*noise(u/128,v/95)+.07*noise(u/50+6,v/55)));
+          vent[k] = rim;
+          const cut = lfStep(.65,.99,Math.cos(ang-breach));
+          const lip = (91+26*wave-113*cut)*bell((rim-1)/.27);
+          const hollow = height*.34*(1-lfStep(.42,.98,rim));
+          const crust = 21*(.38-Math.abs(rock(u/104,v/89)))+6*rock((u-v)/61,(v+.44*u)/59);
+          const tongue = bell((Math.sin(ang-breach)+.13*wave)/.29)*Math.max(0,Math.cos(ang-breach));
+          const z = base+shoulders+cone+lip-hollow+crust+height*.13*flank*tongue;
+          const floor = datum+height*.54+3*noise(a/38,b/45);
+          const relief = mixNumber(floor, dem[k]+z, lfStep(.28,.53,rim));
+          dem[k] = mixNumber(dem[k], relief, edgeFade(x,y)*lfStep(0,78,fine.wd[k]));
+          peakZ = Math.max(peakZ,dem[k]);
+        });
+        input._siteStyle = {proto:id, baseZ:datum, peakZ, rimR, vent, heading:azimuth, breach, height};
+      } else if (id === "nat-summit") {
+        // A folded main divide with secondary peaks across saddles. Spurs leave actual points on the divide.
+        type Peak = {x:number; y:number; z:number};
+        const ridges: {from:Peak; dx:number; dy:number; dz:number; length:number}[] = [];
+        function link(from:Peak, x:number, y:number, z:number): Peak {
+          const dx=x-from.x, dy=y-from.y, length=Math.hypot(dx,dy);
+          ridges.push({from,dx:dx/length,dy:dy/length,dz:z-from.z,length});
+          return {x,y,z};
+        }
+        const top = {x:random.range(-.1,.1), y:random.range(-.1,.1), z:1.31};
+        for (const side of [-1,1]) {
+          const saddle = link(top, side*random.range(.14,.26), random.range(-.16,.16), random.range(.35,.51));
+          const peak = link(saddle, side*random.range(.31,.52), random.range(-.25,.25), random.range(.92,1.12));
+          link(peak,side*random.range(.67,.85),peak.y+random.range(-.24,.24),.13);
+          for (const sign of [-1,1]) {
+            if (random.chance(.16)) continue;
+            const p = random.chance(.52) ? peak : saddle;
+            const shoulder = link(p,p.x+random.range(-.11,.11),p.y+sign*random.range(.14,.24),p.z*random.range(.55,.84));
+            link(shoulder,shoulder.x+random.range(-.17,.17),shoulder.y+sign*random.range(.14,.3),.08);
           }
-          const foot=.22*bell(Math.hypot(u/.86,v/.65));
-          const field=fbm(noise,a/185+1,b/128,3);
-          const rib=1-Math.min(1,Math.abs(field)*2.2);
-          const texture=(15*noise(a/195,b/144)+5*noise(a/64+4,b/58)+22*rib*rib)*(.35+.8*crest);
-          dem[k]+=(lift*(1.58*crest+foot)+texture)*lfStep(0,78,fine.wd[k])*edgeFade(x,y);
-          peakZ=Math.max(peakZ,dem[k]);
+        }
+        for (const sign of [-1,1]) {
+          const shoulder = link(top,top.x+random.range(-.13,.13),sign*random.range(.18,.32),random.range(.38,.74));
+          link(shoulder,shoulder.x+random.range(-.22,.22),sign*random.range(.48,.75),.16);
+        }
+        const width = random.range(.96,1.13), scale = lift*random.range(1.01,1.31);
+        visit(azimuth,(k,a,b) => {
+          if (kind[k]) return;
+          const u = a/h+.071*distortion(a,b)+.022*rock(a/117,b/138);
+          const v = b/h+.079*distortion(b+377,a)+.025*rock(a/143+3,b/113);
+          let crest = 0;
+          for (const arm of ridges) {
+            const du = u-arm.from.x, dv = v-arm.from.y;
+            const along = du*arm.dx+dv*arm.dy, t = clamp(along/arm.length,0,1);
+            const over = Math.max(0,-along,along-arm.length);
+            const across = Math.abs(du*arm.dy-dv*arm.dx);
+            const off = Math.max(across+.37*over,over+.31*across);
+            const z = arm.from.z+t*arm.dz, spine = z*Math.max(0,1-off/(width*(.236+.184*z)))**1.46;
+            const blend = Math.max(0,.066-Math.abs(spine-crest));
+            crest = Math.max(crest,spine)+blend*blend/.264;
+          }
+          const foothills = .19*bell(Math.hypot(u/.9,v/.65));
+          const ribs = .41-Math.abs(rock(a/158+u,b/103+v));
+          // A sharp intersection of three faces above the main divide, with
+          // two glacial bowls hollowing the flanks between its spurs.
+          const dx = u-top.x, dy = v-top.y;
+          const horn = Math.max(0,1-Math.max(5*dx-3*dy,-6*dx-4*dy,7*dy+dx));
+          const bowl = bell((dx+.21)/.11)*bell((dy-.26)/.19)
+                     + bell((dx-.24)/.13)*bell((dy+.23)/.18);
+          const ledge = .37-Math.abs(rock((a-.47*b)/94+v,b/168+u));
+          const folds = 22*noise(a/210,b/175)+47*ribs+24*ledge+11*rock(a/59,b/61);
+          const margin = 1-lfStep(.63,1,Math.hypot(a,b)/h);
+          dem[k] += (scale*(crest+foothills+.15*horn-.16*bowl)+folds*(.46+crest))*lfStep(0,78,fine.wd[k])*margin;
         });
-        input._siteStyle={proto:id,baseZ:datum,peakZ};
+        // Snow fills small hollows. Match the scale of the regional slopes without
+        // rounding the whole divide or moving the water line.
+        let snow: Float32Array = dem;
+        for (let stride=1; stride*cell<=25; stride*=2) snow = blur(snow,n,stride);
+        let peakZ = datum;
+        for (let k = 0; k < dem.length; k++) if (!kind[k]) {
+          const fade = edgeFade((k%n)*cell-h,Math.floor(k/n)*cell-h);
+          const fill = snow[k]>dem[k] ? .71-.55*lfStep(.18,.89,(dem[k]-datum)/scale) : .087;
+          dem[k] += fill * (snow[k] - dem[k]) * fade * lfStep(18,80,fine.wd[k]);
+          peakZ = Math.max(peakZ,dem[k]);
+        }
+        input._siteStyle = {proto:id,baseZ:datum,peakZ,heading:azimuth};
       } else if (id === "nat-mesa") {
-        const topElev=clamp(lift*.85,210,310);
-        visit(heading,(k: any,a: any,b: any,x: any,y: any): any =>{
-          if(kind[k]) return;
-          const u=a/h+.047*distortion(a,b), v=b/h+.047*distortion(b+431,a);
-          // A jointed cap with two coves, a projecting prow and a detached butte.
-          const r=Math.pow(Math.pow(Math.abs((u+.055)/.59),3.6)+Math.pow(Math.abs((v-.09*u)/.37),3.6),1/3.6);
-          const notch=.32*bell((u+.10)/.093)*lfStep(.03,.32,v) + .24*bell((u-.24)/.076)*lfStep(.04,.31,-v);
-          const lip=(1-r-notch)*.37+.014*noise(a/73,b/81);
-          const butte=(1-Math.hypot((u-.79)/.092,(v+.255)/.13))*.11;
-          const edge=Math.max(lip,butte), outlier=butte>lip;
-          const mantle=.28*lfStep(-.22,.016,edge);
-          const bench=.19*lfStep(-.088,-.055,edge);
-          const face=.41*lfStep(-.029,.005,edge), cap=.12*lfStep(.005,.017,edge);
-          const relief=topElev*(outlier?.73:1);
-          const wash=bell((v-.02-.09*Math.sin(5*u)-.045*Math.sin(12*u))/.038)*lfStep(-.52,.42,u);
-          const top=datum+relief+13*u+6*noise(a/131,b/141)-8*wash;
-          const rise=relief*(mantle+bench+face+cap);
-          const z=mixNumber(dem[k]+rise,top,lfStep(.016,.062,edge));
-          dem[k]=mixNumber(dem[k],z,edgeFade(x,y)*lfStep(0,65,fine.wd[k]));
+        const topElev = clamp(lift*random.range(.75,1.08),205,350);
+        const rx = random.range(.41,.62), ry = random.range(.26,.46), shape = random.range(2.2,4.7);
+        const skew = random.range(-.35,.35), tilt = random.range(-18,18);
+        const cuts = Array.from({length: 3+random.int(4)}, (_,i) => ({
+          x:random.range(-.85,.85)*rx, sign:i%2 ? 1 : -1, width:random.range(.034,.12), depth:random.range(.1,.48)
+        }));
+        const buttes = Array.from({length: 1+random.int(3)}, (_,i) => {
+          const t = 2.4*i+azimuth*2+random.range(-.65,.65);
+          return {x:(rx+.21)*Math.cos(t), y:(ry+.23)*Math.sin(t), rx:random.range(.054,.123),
+            ry:random.range(.06,.16), scale:random.range(.36,.86)};
         });
-        input._siteStyle={proto:id,baseZ:datum,topZ:datum+topElev};
+        // Overlapping talus aprons meet at the higher surface, even when the butte is lower.
+        function benchHeight(edge:number, ledge:number, relief:number, base:number, top:number): number {
+          const bench = .18*lfStep(-.1,-.064,edge+ledge);
+          const mantle = .29*lfStep(-.24,.02,edge), wall = .41*lfStep(-.034,.008,edge);
+          const cap = .12*lfStep(.008,.02,edge);
+          return mixNumber(base+relief*(mantle+bench+wall+cap),top+relief,lfStep(.012,.074,edge));
+        }
+        visit(azimuth, (k,a,b,x,y) => {
+          if (kind[k]) return;
+          const u = a/h+.087*distortion(a,b), v = b/h+.105*distortion(b+431,a)-skew*u;
+          let edge = 1-(Math.abs(u/rx)**shape+Math.abs(v/ry)**shape)**(1/shape);
+          for (const q of cuts) edge -= q.depth*bell((u-q.x)/q.width)*lfStep(0,.72,q.sign*v/ry);
+          const cracks = rock(a/61,b/84)+.33*rock((b-a)/43,a/38);
+          const joint = .031*rock(a/117,b/131)+.009*cracks;
+          const ledge = .019*noise(a/146,b/127);
+          const wash = bell((v-.09*Math.sin(5*u)-.05*Math.sin(13*u))/.037);
+          const top = datum+tilt*u+7*noise(a/107,b/121)+2*cracks-9*wash;
+          let z = benchHeight(edge*ry+joint,ledge,topElev,dem[k],top);
+          for (const q of buttes) {
+            const lip = (1-Math.hypot((u-q.x)/q.rx,(v-q.y)/q.ry))*.105+joint;
+            if (lip>-.24) z = Math.max(z,benchHeight(lip,ledge,topElev*q.scale,dem[k],top));
+          }
+          dem[k] = mixNumber(dem[k],z,edgeFade(x,y)*lfStep(0,65,fine.wd[k]));
+        });
+        input._siteStyle = {proto:id,baseZ:datum,topZ:datum+topElev,heading:azimuth,skew};
       } else {
-        visit(heading,(k: any,a: any,b: any,_x: any,_y: any): any =>{
+        visit(heading,(k,a,b,x,y)=>{
           if(kind[k])return;
           const u=a/h,phase=noise(5,9),axis=h*(.085*Math.sin(3.7*u+phase)+.055*Math.sin(6*u));
           const v=(b-axis)/h;
           const gully=bell((u+.28+.44*v)/.14)+.7*bell((u-.53-.32*v)/.11);
-          const left=-.17-.08*Math.sin(4*u+.2)-.11*gully;
-          const right=.23+.07*Math.cos(3*u-1)+.13*gully;
-          const low=lfStep(left-.14,left+.085,v)*(1-lfStep(right-.11,right+.27,v));
+          const spur=rock((a+.24*b)/142,b/257)+.31*rock(a/61,(b-a)/98);
+          const left=-.17-.08*Math.sin(4*u+.2)-.11*gully+.048*spur;
+          const right=.23+.07*Math.cos(3*u-1)+.13*gully+.032*spur;
+          const foot=.63*lfStep(-.085,-.016,v-left)+.37*lfStep(-.03,.115,v-left-.027*spur);
+          const low=foot*(1-.38*lfStep(-.117,.072,v-right)-.62*lfStep(.064,.182,v-right+.032*spur));
           const toe=(24+12*noise(a/145,b/170))*bell((v-right+.06)/.21);
-          dem[k]+=(-lift*.56*low+toe+18*noise(a/270,b/220))*lfStep(0,82,fine.wd[k]);
+          const wall=bell((v-left)/.132)+bell((v-right-.09)/.154);
+          dem[k]+=(-lift*.56*low+toe+18*noise(a/270,b/220)+26*spur*wall)*lfStep(0,82,fine.wd[k])*edgeFade(x,y);
         });
-        input._siteStyle = { proto: "nat-rift", baseZ: datum, relief: lift };
+        input._siteStyle = { proto: "nat-rift", baseZ: datum, relief: lift, heading, phase:noise(5,9) };
       }
     } else if (id === "work-tunnel" || RIDGE_WORKS.has(id)) {
       const tunnel = id === "work-tunnel", ang = acrossFrame(heading), basis = siteBasis(ang);
@@ -1639,7 +1957,7 @@ declare const DBGF: any;
     }
     if (waterChanged) siteWaterDistances(fine);
     // 三角洲已有连续的分汊、潮滩与河床，再套用海岸侵蚀会在河口形成断坎。
-    if (id !== "nat-delta" && !sea && fine.kind.includes(1) && fine.kind.includes(0)) {
+    if (id !== "nat-delta" && !fine.strata && !sea && fine.kind.includes(1) && fine.kind.includes(0)) {
       const level = fine.depth.map((d: any, k: any) : any => kind[k] ? d + dem[k] : -1e9);
       fine.coast = dressCoast(input, { nf: n, cf: cell, dem, kind, level }, [], seed, 0, input.landform.rough) || fine.coast;
       for (let k = 0; k < dem.length; k++) if (level[k] > -1e8 || kind[k]) {
@@ -1657,10 +1975,10 @@ declare const DBGF: any;
       input.elevation[k] = read(dem, x, y);
       input.land[k] = fine.wd[q];
       input.waterKind[k] = kind[q];
-      if ((id === "nat-oasis" || id === "city-oasis" || id === "magic-spring" || id === "magic-isle") && kind[q] === 2) input.freshLake[k] = 1;
+      if ((id === "nat-sinkholes" || id === "nat-travertine" || id === "magic-skywater" || id === "nat-oasis" || id === "city-oasis" || id === "magic-spring" || id === "magic-isle") && kind[q] === 2) input.freshLake[k] = 1;
       if (input._siteStyle?.proto === "nat-glacier") input.freshLake[k]=0;
       if (kind[q] || input._siteStyle?.proto === "nat-glacier") input.wetland[k] = 0;
-      else if (id === "nat-delta" || id === "work-marsh-drain") {
+      else if (id === "nat-delta" || id === "nat-mangrove" || id === "work-marsh-drain") {
         const moisture = (1 - lfStep(18, 135, fine.wd[q])) * (0.58 + 0.38 * noise(x / 113, y / 141));
         input.wetland[k] = Math.max(input.wetland[k], moisture);
       }
@@ -1668,13 +1986,14 @@ declare const DBGF: any;
     // 关键物理铁律：高程/水体雕刻后，必须按最终真实高程场重算严格遵循重力的溪流水文（杜绝水往高山流、溪穿 200m 绝壁顶！）
     recomputeSiteHydro(input, meta);
   }
-  function recomputeSiteHydro(input: any, meta: any) : any{
+  function recomputeSiteHydro(input: any, meta: any): void {
     const f = input.frame, n = f.n, N = n * n, cell = f.cell, half = f.half;
     const fine = input.fine, nf = fine.nf, cfx = fine.cf, NF = nf * nf;
     const E = input.elevation, wk = input.waterKind;
     const id = meta?.proto || "";
     // 坝区按实际河网和蓄水范围布水，微型取景窗口的边缘不构成上游汇水区。
-    const noCreeks = id === "work-dam" || id === "nat-reef" || id === "nat-delta" ||
+    // 地下暗河与海底按所属层布水，不能从地表降水再生成穿过码头的支溪。
+    const noCreeks = !!input.city.deep || !!input.fine.strata || hasLockReach(meta) || id === "work-dam" || id === "nat-reef" || id === "nat-delta" ||
         id === "magic-ember" || id === "magic-frost" || id === "nat-waterfall" || id === "magic-fall" ||
         input._siteStyle?.proto === "nat-glacier" ||
         (input.city.naturalSite && !input.rivers.length);
@@ -1870,13 +2189,16 @@ declare const DBGF: any;
   }
   function shapeSiteLand(input: any, want: any, meta: any) : any{
     const shaped = shapeLand(input, want);
+    // The regional rock field comes first. Reversing these operations can
+    // regrow supporting pillars inside a quay or in a natural waterfall.
+    if (shaped.city.deep) sculptDeepCity(shaped);
     refineSiteTerrain(shaped, meta);
     if(meta.proto==="fort-sea")shaped.fortIslet=fortIslet(shaped,meta);
     return shaped;
   }
   // Site roads terminate only at a matching structure or at the frame.
-  function frameRoadEnds(pts: any, half: any) : any{
-    const out: any[] = [];
+  function frameRoadEnds(pts: ArrayLike<number>, half: number): [number, number][] {
+    const out: [number, number][] = [];
     for (let i = 2; i < pts.length; i += 2) {
       const ax = pts[i - 2], ay = pts[i - 1], dx = pts[i] - ax, dy = pts[i + 1] - ay;
       for (const side of [-half, half]) for (const vertical of [true, false]) {
@@ -1885,7 +2207,7 @@ declare const DBGF: any;
         const t = (side - (vertical ? ax : ay)) / v;
         if (t < 0 || t > 1) continue;
         const x = vertical ? side : ax + dx * t, y = vertical ? ay + dy * t : side;
-        if (Math.max(Math.abs(x), Math.abs(y)) <= half + 0.01 && !out.some((p: any): any => Math.hypot(p[0] - x, p[1] - y) < 1))
+        if (Math.max(Math.abs(x), Math.abs(y)) <= half + 0.01 && !out.some(p => Math.hypot(p[0] - x, p[1] - y) < 1))
           out.push([x, y]);
       }
     }
@@ -2211,9 +2533,12 @@ declare const DBGF: any;
     for (let i = 2; i < p.length; i += 2) {
       const a = p.slice(i - 2, i), b = p.slice(i, i + 2);
       const ends = frameRoadEnds([...a, ...b], half)
-        .sort((u: any, v: any) : any => Math.hypot(u[0] - a[0], u[1] - a[1]) - Math.hypot(v[0] - a[0], v[1] - a[1]));
-      if (!run.length && ends.length) run.push(...ends.shift());
-      if (!run.length) continue;
+        .sort((u, v) => Math.hypot(u[0] - a[0], u[1] - a[1]) - Math.hypot(v[0] - a[0], v[1] - a[1]));
+      if (!run.length) {
+        const start = ends.shift();
+        if (!start) continue;
+        run.push(...start);
+      }
       if ((inside as any)(...b)) run.push(...b);
       else if (ends.length) {
         run.push(...ends[0]);
@@ -2234,6 +2559,11 @@ declare const DBGF: any;
     const radius = kind === "wonder" ? meta.compoundRadius : kind === "natural" ? Math.min(300, half * 0.28) : Math.min(215, half * 0.26);
     const heading = meta.entryHeading ?? meta.geoMeta?.heading ?? meta.heading ?? 0;
     const plan: any = { kind, cx: 0, cy: 0, heading, portal: null, front: null, roadPolicy: policy, radius }, roads: any[] = [];
+    if (meta.siteMode === "landmark-ground") {
+      plan.heading = site.fine.strata.site.heading;
+      plan.radius = meta.siteHalf * .55;
+      return { plan, roads };
+    }
     if (meta.siteMode === "magic-ground" && id !== "magic-fall") {
       if(id==="magic-spring" && site.input._siteStyle){
         plan.cx=site.input._siteStyle.cx;
@@ -2305,6 +2635,54 @@ declare const DBGF: any;
         }
         if (1 > cursor) (emitSeg as any)(...ptAt(cursor), bx, by, false);
       }
+    }
+    if (hasLockReach(meta)) {
+      const frame = siteBasis(heading);
+      plan.front = frame.point(1,0);
+      if (meta.now !== "lost") {
+        // The towpaths lead into the gap between the lock gallery and the
+        // warehouses. Follow the downstream bend after clearing the walls.
+        const channelWidth = Math.min(meta.size.w * 1.32, radius * 1.36);
+        const end = Math.min(meta.size.d * 1.32, radius * 1.36) * .39;
+        for (const sign of [-1,1]) {
+          const bank = sign * channelWidth * .298;
+          const count = meta.now === "ruin" ? 11 : Math.floor((half - end - 14) / 13);
+          const trail: number[][] = [];
+          for (let i=0; i<=Math.ceil(end / 6); i++) {
+            const u = sign * end * (i / Math.ceil(end / 6) * 2 - 1);
+            trail.push(frame.point(u, bank));
+          }
+          for (let i=0; i<count; i++) {
+            const u = sign * (end + 13 + i * 13);
+            const shift = channelWidth * .166 + 21 * Math.sin(i * .412) + 11 * Math.sin(i * .56 + heading);
+            const pt = frame.point(u, bank + sign * shift * lfStep(0, 6, i));
+            if (site.fbil(site.fine.wd, pt[0], pt[1]) < 12 || site.slopeAt(pt[0], pt[1]) > .31) break;
+            trail.push(pt);
+          }
+          pushRoadPath(trail, 2);
+        }
+      }
+      return { plan, roads };
+    }
+    if(kind==="wonder" && site.input.city.deep){
+      // Short access road runs back to the gallery. Landing steps face the
+      // water, so their connecting street arrives from the inland side.
+      const reach=Math.min(meta.size.d*1.32,radius*1.36), quay=id==="cave-quay";
+      const basis=siteBasis(heading);
+      plan.front=basis.point(1,0);
+      if(policy!=="none"){
+        // The quay is entered from the landward side behind the hoist. Its
+        // approach ends on the plot boundary, clear of the hoist foundation.
+        const sign=quay?-1:1, approach=reach*(quay?.5:.44);
+        const path=Array.from({length:40},(_,i)=>{
+          const t=i/39;
+          const along=(half-4-approach)*t;
+          const shift=Math.min(1,along/153)*(46*Math.sin(along/84+heading)+19*Math.cos(along/38-heading));
+          return basis.point(sign*((1-t)*approach+t*(half-4)),shift);
+        });
+        pushRoadPath(path,2);
+      }
+      return {plan,roads};
     }
     if(kind==="city") {
       // 门道沿实际外路接入树干。选择近旁两根之间的低地，最后一段垂直穿过树壁。
@@ -2442,11 +2820,14 @@ declare const DBGF: any;
       });
       const points = ends.map((d: any): any=>[ux*d,uy*d]);
       const router=makeSiteRouter(site, params, width);
-      const approaches=points.map((pt: any,i: any): any =>router.toEdge(pt,heading+(i?0:Math.PI),Math.abs(ux)>Math.abs(uy)?0:1));
+      const approaches=points.map((pt: any,i: any): any =>router.toEdge(pt,heading+(i?0:Math.PI),Math.abs(ux)>Math.abs(uy)?0:1)).filter(Boolean);
       for (const path of approaches) pushRoadPath(path,0);
       pushRoadPath(points,0,true);
       geo.causeway={heading,ends};
-      geo.corridorPts=Float32Array.from([...approaches[0],...approaches[1].reverse()].flat());
+      const a0 = Array.isArray(approaches[0]) ? approaches[0] : [];
+      const a1 = Array.isArray(approaches[1]) ? approaches[1].slice().reverse() : [];
+      const corridorPts = [...a0, ...a1].flat();
+      if (corridorPts.length >= 4) geo.corridorPts = Float32Array.from(corridorPts);
       plan.radius=(ends[1]-ends[0])*.67;
       return {plan,roads};
     }
@@ -2958,10 +3339,14 @@ declare const DBGF: any;
             furrows.push(...prev,x,y);
             // 沿台面累积长度分户，短埂顺局部坡降跨过一级田面。
             if(part===.52 && (next-=Math.hypot(x-prev[0],y-prev[1]))<=0) {
-              const gx=(z[k+1]-z[k-1])/(2*cell), gy=(z[k+n]-z[k-n])/(2*cell);
-              const slope=Math.hypot(gx,gy), scale=Math.min(35,interval*.53/slope)/slope;
-              bunds.push(x-gx*scale,y-gy*scale,x+gx*scale,y+gy*scale);
-              next=76+split()*117;
+              const ku=Math.max(1,Math.min(n-2,Math.round(u))), kv=Math.max(1,Math.min(n-2,Math.round(v))), kk=kv*n+ku;
+              const gx=(z[kk+1]-z[kk-1])/(2*cell), gy=(z[kk+n]-z[kk-n])/(2*cell);
+              const slope=Math.hypot(gx,gy);
+              if(slope>1e-4) {
+                const scale=Math.min(35,interval*.53/slope)/slope;
+                bunds.push(x-gx*scale,y-gy*scale,x+gx*scale,y+gy*scale);
+                next=76+split()*117;
+              }
             }
           }
           prev=inside?[x,y]:null;
@@ -3455,7 +3840,10 @@ declare const DBGF: any;
       const z = site.groundAt(x, y);
       // 垂直自然带谱与地质禁林判定：火山上部与火山口内、高山雪线/裸岩带、方山绝壁禁树禁绿草！
       let rockyZone = false, noTreeZone = style?.proto === "nat-glacier";
-      if (style?.proto === "nat-volcano") {
+      if (fine.strata && site.fbil(fine.strata.weight,x,y) > .43) {
+        noTreeZone = !["magic-belfry","nat-pinnacles"].includes(meta.proto);
+        rockyZone = !["nat-mangrove","magic-tidemeadow","magic-mistflowers","magic-veil"].includes(meta.proto);
+      } else if (style?.proto === "nat-volcano") {
         const rel = z - style.baseZ;
         const r = Math.hypot(x, y);
         if (r < style.rimR * 1.55 || rel > 105 || slope > 0.30) { rockyZone = true; noTreeZone = true; }
@@ -3554,7 +3942,7 @@ declare const DBGF: any;
   }
   function cragHachures(site: any,style: any,seed: any) : any{
     if(site.fine?.realm?.frost)return frostHachures(site,seed);
-    if(!style || !["nat-summit","nat-mesa","nat-glacier","nat-waterfall"].includes(style.proto))return null;
+    if(!style || !["nat-summit","nat-volcano","nat-mesa","nat-glacier","nat-waterfall"].includes(style.proto))return null;
     const rng2=rng(hash32(seed,"crag-engraving")), ink: any[]=[], chalk: any[]=[], half=site.half,step=half/92;
     const z=(x: any,y: any): any =>site.groundAt(x,y), spacing=Math.max(4,site.fine.cf);
     for(let j=-half+step;j<half-step;j+=step)for(let i=-half+step;i<half-step;i+=step){
@@ -3601,25 +3989,29 @@ declare const DBGF: any;
       }
       siteGeo.spring=Float32Array.from(points);
     }
+    if (site.fine.strata) siteGeo.topography=site.fine.strata.site;
+    if(kind==="wonder" && input.city.deep) {
+      siteGeo.topography=LandmarkTerrain.fringe(site.fine,meta,plan.heading,input.city.deep.kind==="cave");
+    }
     if (site.fine.ley) siteGeo.ley=site.fine.ley;
     if (site.fine.isles) siteGeo.isles = site.fine.isles;
     if (kind === "natural" && site.fine.realm && ["magic-crystal","magic-ember","magic-miasma"].includes(meta.proto)) {
       const { nf,cf,realm,wd,cd } = site.fine;
-      const rnd=rng(hash32(p.seed,"outcrop")), points: any[]=[];
+      const rnd=rng(hash32(p.seed,"outcrop")), points: number[]=[];
       for(let j=12;j<nf-12;j+=14) for(let i=12;i<nf-12;i+=14) {
         const q=(j+rnd.int(14))*nf+i+rnd.int(14);
         if (wd[q]<18 || cd[q]<10 || realm.seam[q]<138 || realm.power[q]<90) continue;
         points.push((q%nf)*cf-site.half,Math.floor(q/nf)*cf-site.half,realm.seam[q]/255);
       }
       siteGeo.outcrops=Float32Array.from(points);
-      if(meta.proto==="magic-ember"){
-        const vents: any[]=[],used=new Set(),d=site.half*.119;
+      if(meta.proto==="magic-ember" && realm.fault){
+        const vents: number[]=[],used=new Set<string>(),d=site.half*.119;
         for(let i=0;i<points.length;i+=3){
           const x=points[i],y=points[i+1],cell=Math.floor(x/d)+':'+Math.floor(y/d);
           if(used.has(cell)||rnd()>.105)continue;
           const k=Math.round((y+site.half)/cf)*nf+Math.round((x+site.half)/cf);
           const r=Math.min(wd[k]*.63,cd[k]*.65,10+23*rnd()**2);
-          if(r<9 || k<nf || k>=realm.fault.length-nf)continue;
+          if(r<9 || k<nf || k>=realm.fault.length-nf || realm.zone[k]!==2)continue;
           const F=realm.fault;
           const theta=Math.atan2(F[k+nf]-F[k-nf],F[k+1]-F[k-1])+Math.PI*.5;
           vents.push(x,y,r,theta);used.add(cell);
@@ -4417,7 +4809,7 @@ const water=site.fbil(site.fine.cd,x,y);
         if(size<typical*2.28 || size>R*R*.44)continue;
         const [u,v]=centroid(poly);
         if(!active(u,v) || site.fbil(wd,u,v)<2)continue;
-        const cut=streetAcross({poly,nodes,area:size},g,(x: any,y: any,a: any,b: any): any =>segOK(x,y,a,b,margin,3),typical);
+        const cut=streetAcross({poly,nodes,area:size},g,(x,y,a,b)=>segOK(x,y,a,b,margin,3),typical,lane);
         if(!cut)continue;
         const {a,b}=cut,from=g.locate(a.x,a.y,.15);
         if(g.addSegment(from,b.x,b.y,lane,2,false,.15)!==from)split++;
@@ -4609,8 +5001,23 @@ const water=site.fbil(site.fine.cd,x,y);
     return {...info,x,y,lot,angle,through:!!exit,tracks,bridges,access:[...at(0,-side*22),...at(0,-side*offset)]};
   }
   // 以实际沿街边定门轴。按进深挑选标准院落，转角和狭地保留给正常分户。
-  function streetCourts(blocks: any,site: any,roads: any,center: any,radius: any) : any{
+  interface CourtRoad {
+    pts: ArrayLike<number>;
+    bridge?: unknown;
+    cls: number;
+    w: number;
+  }
+  function streetCourts(blocks: any,site: any,roads: CourtRoad[],center: readonly number[],radius: number) {
     const [mx,my]=center, lots: any[]=[];
+    // Index the same 24 m search boxes as the frontage test. Querying one cell
+    // preserves insertion order, including the original tie break at intersections.
+    const streets = new Grid<CourtRoad>(64), nearby: CourtRoad[] = [];
+    for (const rd of roads) {
+      if (rd.bridge) continue;
+      const p=rd.pts;
+      streets.insertBox(rd, Math.min(p[0],p[2])-24, Math.min(p[1],p[3])-24,
+        Math.max(p[0],p[2])+24, Math.max(p[1],p[3])+24);
+    }
     for(const b of blocks) {
       if (b.kind!==BLOCK_KIND.res || b.role || b.village || b.assembly || b.stronghold || b.estateMember ||
           b.wharfEdge!==undefined || b.riverFrontage || b.wonderQuarter || b.area<460)continue;
@@ -4625,16 +5032,17 @@ const water=site.fbil(site.fine.cd,x,y);
         if(len<17)continue;
         const ux=-vx/len,uy=-vy/len,nx=-uy,ny=ux;
         const fx=p[i]+vx*.5,fy=p[i+1]+vy*.5;
-        let street: any,reach=Infinity;
-        for(const rd of roads) {
-          const [a,b0,c,d]=rd.pts;
-          if(rd.bridge || fx<Math.min(a,c)-24 || fx>Math.max(a,c)+24 || fy<Math.min(b0,d)-24 || fy>Math.max(b0,d)+24)continue;
+        let street: CourtRoad | undefined,reach=Infinity;
+        nearby.length=0;
+        for(const rd of streets.query(fx,fy,fx,fy,nearby)) {
+          const a=rd.pts[0],b0=rd.pts[1],c=rd.pts[2],d=rd.pts[3];
+          if(fx<Math.min(a,c)-24 || fx>Math.max(a,c)+24 || fy<Math.min(b0,d)-24 || fy>Math.max(b0,d)+24)continue;
           const hit=segX(fx,fy,fx+nx*24,fy+ny*24,a,b0,c,d);
           if(!hit || hit[0]*24>=reach || Math.abs((c-a)*ux+(d-b0)*uy)<Math.hypot(c-a,d-b0)*.85)continue;
           street=rd;reach=hit[0]*24;
         }
         if(!street)continue;
-        const at=(u: any,v: any): any =>[fx+ux*u-nx*v,fy+uy*u-ny*v];
+        const at=(u: number,v: number): [number,number] =>[fx+ux*u-nx*v,fy+uy*u-ny*v];
         const sizes=[[38,32],[32,36],[31,26],[25,29],[25,21],[20,24],[21,17],[16,20],[16,15],[13,16],[12,11],[9,10],[7,8]];
         for(const [w,d] of sizes) {
           if(w*2+2>len)continue;
@@ -4655,9 +5063,11 @@ const water=site.fbil(site.fine.cd,x,y);
   function planDeepCourts(city: any,site: any,blocks: any,center: any,radius: any,labels: any,roads: any) : any{
     const d=city.deep, cave=d.kind==="cave";
     const lots=streetCourts(blocks,site,roads,center,radius), seen=new Set();
+    const fishery=/贝|蚌/.test(d.source) ? "采贝行会" : /鱼/.test(d.source) ? "渔获行会" :
+      /藻|海带/.test(d.source) ? "采藻作坊" : "水产工坊";
     const courts=cave?[["vault","承顶柱院"],["cistern",d.heat>65?"热泉浴堂":"蓄水窟院"],["beds","菌种窖"]]:
-      d.aquatic?[["reef","珊瑚议庭"],["beds",d.source==="采贝渔业"?"采贝行会":"采藻作坊"]]:
-      [["seal","穹顶气闸"],["pump","调压泵房"],["beds",d.source==="采贝渔业"?"采贝行会":"采藻作坊"]];
+      d.aquatic?[["reef","珊瑚议庭"],["beds",fishery]]:
+      [["seal","穹顶气闸"],["pump","调压泵房"],["beds",fishery]];
     for(const [kind,text] of courts) {
       let pick: any,quality=-Infinity;
       for(const q of lots) {
@@ -4908,6 +5318,13 @@ const water=site.fbil(site.fine.cd,x,y);
     planParams(p, CP);
     const small=CP.smallScale;
     p.smallScale=small;
+    // 冬居和毡帐以独栋为主。按低密度给最初的居民留出宅地，扩城后沿用原有密度。
+    // 石屋可容纳更多楼面。百人以下的聚落已经逐户分配，不扩大城镇范围。
+    if (input.city.population >= 100 && (p.tradition === "arctic" || CP.regime === "nomad")) {
+      const density = CP.regime === "nomad" || p.axes.material === "wood" ? 4400 : 6600;
+      const residents = Math.min(input.city.population, 2000);
+      p.builtArea += residents * Math.max(0, 1e6 / density - 1e6 / p.density);
+    }
     if (small) {
       p.wArterial*=1-.28*small;
       p.wStreet*=1-.30*small;
@@ -4947,14 +5364,16 @@ const water=site.fbil(site.fine.cd,x,y);
     if(input.city.formerCapital) { p.wArterial*=1.42; p.wStreet*=1.08; }
     if(input.city.deep) {
       const d=input.city.deep, cave=d.kind==="cave";
-      p.palette=cave ? ["#c58854","#96674e","#a88265","#c4a07d","#ac7a59","#7a5851"] :
-        ["#609fa9","#658699","#cfb17e","#87b4bd","#56969c","#d7876d"];
-      p.contourWeight*=cave?1.65:1.1;
-      p.radialWeight*=cave ? .64:1.65;
-      p.gridWeight*=cave ? .4:.82;
-      p.wArterial*=cave ? .78:1.23;
-      p.wLane*=cave ? .76:1.15;
-      p.jitter*=cave?1.46:.65;
+      p.palette=cave ? ["#b17048","#6b7870","#95654b","#b99e75","#79564d","#96836f"] :
+        ["#b86b51","#87795e","#d1b689","#699489","#657978","#9f6658"];
+      p.contourWeight*=cave?1.65:1.52;
+      p.radialWeight*=cave ? .64 : d.aquatic ? .85 : .48;
+      p.gridWeight*=.38;
+      p.wArterial*=cave ? .78:1.03;
+      p.wLane*=cave ? .76:.91;
+      p.jitter=Math.max(p.jitter,cave ? .48 : .54);
+      p.patchScale=clamp(Math.sqrt(p.builtArea)*.32,160,390);
+      p.patchWeight=cave ? .68 : .82;
     }
     const magicKind=input.city.magicCity?.key;
     const form = magicKind==="cloud" ? "city-floating" : input.city.wonderCity?.proto;
@@ -5032,6 +5451,28 @@ const water=site.fbil(site.fine.cd,x,y);
       }
     }
     const builtR = Math.sqrt(p.builtArea / Math.PI);
+    // 实际城址及手选形制不变。普通城镇在可建范围内改换街市重心与扩张方向。
+    const city = input.city;
+    const growth = (!want.plan || want.plan === "auto") && !want.center && !city.lib.plan?.custom &&
+      !city.wonderCity && !city.formerCapital && !city.magicCity && !city.oasis &&
+      !city.refuge && !city.fort && !city.ancientPort && !input.navigation && city.population >= 100 &&
+      !(CP.kind === "capital" && CP.wall === "none" && !city.deep) &&
+      !["fort", "pass"].includes(CP.kind) && !["nomad", "tribal", "primitive"].includes(CP.regime) &&
+      (city.deep || input.roads.length || variant)
+      ? townGrowth(site, input.roads, p.seed, variant || 0, builtR, p.maxSlope) : undefined;
+    if (growth) {
+      if (growth.form === "long") {
+        p.blockLen *= 1.18;
+        p.blockDepth *= .88;
+        p.arterialWeight *= 1.5;
+      } else if (growth.form === "compact") {
+        p.blockLen *= .87;
+        p.gridWeight *= 1.45;
+      } else if (growth.form === "fan") {
+        p.radialWeight += .65;
+        p.radialFade = builtR;
+      } else p.patchWeight += .34;
+    }
     const climateCosts = settlementCosts(site, builtR);
     const island = settlementIsland(site, p.maxSlope);
     site.cityIsland = island?.mask;
@@ -5052,7 +5493,8 @@ const water=site.fbil(site.fine.cd,x,y);
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
         const k = j * n + i, x = site.X(i), y = site.Y(j), d = Math.hypot(x, y);
         if (d > r || island && !island.mask[k] || site.land[k] <= 0 || site.riverD[k] < p.floodBand || site.snowAt(x, y) || onCreek(x,y)) continue;
-        let s = d / r + site.slope[k] * 10 + (climateCosts ? 2.4 * climateCosts[k] : 0);
+        const focus = growth ? Math.hypot(x - growth.shift*Math.cos(growth.main), y - growth.shift*Math.sin(growth.main)) : d;
+        let s = focus / r + site.slope[k] * 10 + (climateCosts ? 2.4 * climateCosts[k] : 0);
         if (site.shoreD[k] < p.shoreBuffer * 2) s += 2;
         if (riverCity) s += Math.abs(Math.min(Math.max(0, site.riverD[k]), 4e3) - rWant) / 320;
         else if (axes.terrain === "river" || axes.terrain === "estuary") {
@@ -5248,7 +5690,8 @@ const water=site.fbil(site.fine.cd,x,y);
     {
       const SR = rng(hash32(p.seed, "outline"));
       let a1 = SR() * Math.PI;
-      if (input.roads.length) {
+      if (growth) a1 = growth.main;
+      else if (input.roads.length) {
         const r0 = input.roads[0].pts;
         let bi = 2, bd = Infinity;
         for (let i = 2; i < r0.length; i += 2) {
@@ -5264,7 +5707,12 @@ const water=site.fbil(site.fine.cd,x,y);
       for (let k = 0; k < N; k++) {
         if (!isFinite(dist[k])) continue;
         const th = Math.atan2(site.Y(k / n | 0) - M[1], site.X(k % n) - M[0]);
-        dist[k] *= 1 - e1 * Math.cos(2 * (th - a1)) + e2 * Math.cos(3 * th + a2) + e3 * Math.cos(5 * th + a3);
+        let stretch = e1 * Math.cos(2 * (th - a1));
+        if (growth?.form === "long") stretch = .46 * Math.cos(2 * (th - a1));
+        if (growth?.form === "compact") stretch *= .22;
+        if (growth?.form === "offset") stretch = stretch * .55 + .26 * Math.cos(th - a1 - growth.side * .8);
+        if (growth?.form === "fan") stretch = .38 * Math.max(0, Math.cos(th - a1), Math.cos(th - growth.second)) ** 4;
+        dist[k] *= 1 - stretch + e2 * Math.cos(3 * th + a2) + e3 * Math.cos(5 * th + a3);
       }
     }
     const urbanRaw = new Float32Array(N);
@@ -5410,21 +5858,40 @@ const water=site.fbil(site.fine.cd,x,y);
     }
     if (CP.cross) notes.push(fort && fort.wall !== "open" ? "\u57CE\u5899\u8DE8\u6CB3\u800C\u7B51\uFF1A\u4E24\u5CB8\u540C\u5728\u57CE\u5185\uFF0C\u8FC7\u6CB3\u5904\u8BBE\u6C34\u95E8\u3002" : "\u57CE\u533A\u8DE8\u6CB3\uFF1A\u4E24\u5CB8\u90FD\u662F\u8857\u5E02\uFF0C\u6865\u628A\u4E24\u5CB8\u8FDE\u8D77\u6765\u3002");
     lap("urban");
+    // Exposed bedrock precedes every street. Route the coarse network and test
+    // the final surveyed segments against the same outcrops.
+    const beds: RockBed[] = site.fine?.deep && city.deep && city.population>=500 &&
+        !city.heritage && !city.fort && !city.treeCity
+      ? reserveRockBeds(site,city.deep.seed,M,builtR,urbanAt,
+          (x,y) => fort && fort.wall!=="open" ? fort.dWall(x,y,200) : Infinity) : [];
+    let precincts = [...beds] as ReturnType<typeof reserveWonderPrecincts>;
     const g: any = new RoadGraph(1.5);
+    const clearStreet = (ax:number,ay:number,bx:number,by:number,margin:number) =>
+      wonderClear(precincts, ax, ay, bx, by, margin);
+    if (beds.length) g.roadClear = clearStreet;
+    const rockMask = beds.length ? new Uint8Array(N) : null;
+    if (rockMask) for (const {ring,bounds:[l,t,r,b]} of beds) {
+      const pad = p.wArterial/2+cell*.24;
+      for(let j=Math.max(0,Math.floor((t-pad+half)/cell)); j<n && site.Y(j)<=b+pad; j++)
+        for(let i=Math.max(0,Math.floor((l-pad+half)/cell)); i<n && site.X(i)<=r+pad; i++) {
+          const x=site.X(i), y=site.Y(j);
+          if(distPolySeg(ring,x,y,x,y)<pad)rockMask[j*n+i]=1;
+        }
+    }
     const edgeS = half - cell * 2;
     const outlets = /* @__PURE__ */ new Map();
     const inRouteFrame = (x: any, y: any) : any => Math.max(Math.abs(x), Math.abs(y)) <= edgeS + 0.01;
     const canExit = (x: any, y: any) : any => frameOutlet(site, x, y, 0, 0, p.wArterial) !== null;
-    const planExit = (pts: any, start: any, w: any) : any => {
+    const planExit = (pts: ArrayLike<number>, start: boolean, w: number, crossings?: [number, number][]) => {
       const i = start ? 0 : pts.length - 2, step = start ? 2 : -2;
       let j = i + step;
       while (j + step >= 0 && j + step < pts.length && Math.hypot(pts[i] - pts[j], pts[i + 1] - pts[j + 1]) < cell * 0.65) j += step;
-      return frameOutlet(site, pts[i], pts[i + 1], pts[i] - pts[j], pts[i + 1] - pts[j + 1], w);
+      return frameOutlet(site, pts[i], pts[i + 1], pts[i] - pts[j], pts[i + 1] - pts[j + 1], w, crossings);
     };
     let gates: any[] = [];
     const clsOf: any = { trunk: 0, regional: 1, local: 2 };
     for (const r of input.roads) {
-      const P2 = r.pts, c0 = clsOf[r.cls];
+      const P2 = r.pts, c0 = clsOf[r.cls], crossings = frameRoadEnds(P2, half);
       let entered = false;
       for (let i = 2; i < P2.length; i += 2) {
         const ax = P2[i - 2], ay = P2[i - 1], bx = P2[i], by = P2[i + 1];
@@ -5433,7 +5900,7 @@ const water=site.fbil(site.fine.cd,x,y);
           if (da > 0 === db > 0) continue;
           const tt = da / (da - db), x = ax + (bx - ax) * tt, y = ay + (by - ay) * tt;
           if (Math.abs(x) <= edgeS + 1e-6 && Math.abs(y) <= edgeS + 1e-6) {
-            gates.push({ x, y, cls: c0 });
+            gates.push({ x, y, cls: c0, crossings });
             entered = true;
           }
         }
@@ -5454,20 +5921,29 @@ const water=site.fbil(site.fine.cd,x,y);
         }
       }
     }
-    gates.sort((a: any, b: any) : any => a.cls - b.cls || Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x));
+    // 实测路口先占位，擦过窗口的远路只用于补充缺少来路的方向。
+    const measured = (gate: { crossings?: number[][] }) => !!gate.crossings?.length;
+    gates.sort((a, b) => Number(measured(b)) - Number(measured(a)) || a.cls - b.cls || Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x));
     const merged: any[] = [];
     for (const gt of gates) {
       const a = Math.atan2(gt.y, gt.x);
-      if (merged.some((m: any) : any => Math.abs(angDiff(Math.atan2(m.y, m.x), a)) < 0.26)) continue;
+      // 两条实测来路可能同向进城，不能因方向相近就抹掉其中一条。
+      if (merged.some(m => !gt.derived && !m.derived
+        ? Math.hypot(m.x - gt.x, m.y - gt.y) < (measured(gt) ? 1 : cell * 0.7)
+        : Math.abs(angDiff(Math.atan2(m.y, m.x), a)) < 0.26)) continue;
       merged.push(gt);
     }
-    gates = merged.slice(0, 8);
+    gates = merged.slice(0, Math.max(8, merged.filter(measured).length));
     const costA = buildCost(site, p, false);
+    // 只有实际穿过图框的世界道路可修多孔桥。保留本地道路、城墙和各材料的单跨限制。
+    const bridgeReach = Math.min(360, p.maxBridgeSpan * 6);
+    const riverCells: [number, number][] = [];
     for (let k = 0; k < N; k++) {
-      if (!inRouteFrame(site.X(k % n), site.Y(Math.floor(k / n)))) costA[k] = Infinity;
+      if (rockMask?.[k] || !inRouteFrame(site.X(k % n), site.Y(Math.floor(k / n)))) costA[k] = Infinity;
       if (!isFinite(costA[k])) continue;
       if (site.riverD[k] < Math.max(cell * 0.75, 4)) {
         const w = site.riverWidthAt(site.X(k % n), site.Y(k / n | 0));
+        if (w > p.maxBridgeSpan && w <= bridgeReach) riverCells.push([k, costA[k] + 18 + w * .25]);
         costA[k] = w > p.maxBridgeSpan ? Infinity : costA[k] + 18 + w * 0.25;
       } else if (site.riverD[k] < p.floodBand) costA[k] += 0.6;
     }
@@ -5603,6 +6079,7 @@ const water=site.fbil(site.fine.cd,x,y);
       if (bi !== 1) order.splice(1, 0, order.splice(bi, 1)[0]);
     }
     const routes: any[] = [], entries: any[] = [], worldBridgeSpans: any[] = [];
+    const pierHeights = new Map<number, number>();
     let failedGates = 0;
     let routed = 0;
     for (const gi of order) {
@@ -5664,38 +6141,98 @@ const water=site.fbil(site.fine.cd,x,y);
         if (p1 && p2) path = p1.concat(p2.slice(1));
       }
       if (!path) path = astar(n, costA, gk, goal, 0.32);
-      if (!path) {
-        failedGates++;
-        continue;
+      const roadPoints = (cells: number[]): number[] => {
+        const raw = [gt.x, gt.y];
+        for (const k of cells.slice(1, -1)) raw.push(site.X(k % n), site.Y(Math.floor(k / n)));
+        raw.push(...tail);
+        return raw;
+      };
+      let raw = path ? roadPoints(path) : [], pieces = path && routePieces(site, raw, bridges, p);
+      // 湖湾、泉眼和细窄水道可能穿过粗网格的对角线。对真实来路按实际岸线重寻陆路。
+      if (!pieces && path && !gt.derived) {
+        const dry = astar(n, costA, gk, goal, 0.32, N, (from, to) =>
+          site.segDry(site.X(from % n), site.Y(Math.floor(from / n)),
+            site.X(to % n), site.Y(Math.floor(to / n)), 2, 3));
+        if (dry) {
+          path = dry;
+          raw = roadPoints(dry);
+          pieces = routePieces(site, raw, bridges, p);
+        }
       }
-      for (const k of path) costA[k] = Math.max(0.3, costA[k] * (fort && !fort.inside(site.X(k % n), site.Y(k / n | 0)) ? 0.85 : 0.35));
-      const raw = [gt.x, gt.y];
-      for (let q = 1; q < path.length - 1; q++) raw.push(site.X(path[q] % n), site.Y(path[q] / n | 0));
-      raw.push(...tail);
-      const pieces = routePieces(site, raw, bridges, p);
+      if (!pieces && measured(gt) && site.rivers.length) {
+        const destination = tail;
+        // 先在同岸找已通往市区的桥头，避免几条来路各架一座并排长桥。
+        for (const span of worldBridgeSpans) {
+          for (const i of [0, 2]) {
+            const x = span[i], y = span[i + 1];
+            const approach = astar(n, costA, gk, site.idx(x, y), .32);
+            if (!approach) continue;
+            tail = [x, y];
+            raw = roadPoints(approach);
+            pieces = routePieces(site, raw, bridges, p);
+            if (pieces) { path = approach; break; }
+          }
+          if (pieces) break;
+        }
+        if (!pieces) {
+          tail = destination;
+          const costs = costA.slice();
+          for (const [k, cost] of riverCells) {
+            if (fixedFortApproach) {
+              const x = site.X(k % n), y = site.Y(Math.floor(k / n));
+              if (fort.inside(x, y) || fort.dWall(x, y, cell) < cell) continue;
+            }
+            costs[k] = cost;
+          }
+          path = astar(n, costs, gk, goal, .32);
+          if (path) {
+            raw = roadPoints(path);
+            pieces = routePieces(site, raw, bridges, { maxBridgeSpan: bridgeReach });
+          }
+        }
+      }
       if (!pieces) {
         failedGates++;
         continue;
       }
+      for (const k of path) costA[k] = Math.max(0.3, costA[k] * (fort && !fort.inside(site.X(k % n), site.Y(k / n | 0)) ? 0.85 : 0.35));
       const w0 = p.wArterial * (gt.cls === 0 ? 1.1 : gt.cls === 1 ? 1 : 0.85);
       let node2 = g.locate(gt.x, gt.y, 2);
       g.nodeKeep[node2] = 2;
       const roadWidth = Math.max(4, w0 * 0.55);
-      outlets.set(node2, { target: planExit(raw, true, roadWidth), width: roadWidth, cls: 0 });
+      outlets.set(node2, { target: planExit(raw, true, roadWidth, gt.crossings), width: roadWidth, cls: 0 });
       routes.push({ a: Math.atan2(gt.y - M[1], gt.x - M[0]), pts: raw });
+      const marketRoads = beds.length && !fixedFortApproach && routed > 1 ? connectedNodes(g, marketNode) : null;
       for (const pc of pieces) {
         if (pc.bridge) {
           if (!gt.derived) worldBridgeSpans.push(pc.pts);
           const a = g.locate(pc.pts[0], pc.pts[1], 2);
           if (a !== node2) node2 = g.addSegment(node2, pc.pts[0], pc.pts[1], w0, 0);
-          node2 = g.addSegment(node2, pc.pts[2], pc.pts[3], Math.max(5, w0 * 0.8), 0, true, 2);
+          const spans = Math.ceil(Math.hypot(pc.pts[2] - pc.pts[0], pc.pts[3] - pc.pts[1]) / p.maxBridgeSpan);
+          for (let i = 1; i <= spans; i++) {
+            const x = pc.pts[0] + (pc.pts[2] - pc.pts[0]) * i / spans;
+            const y = pc.pts[1] + (pc.pts[3] - pc.pts[1]) * i / spans;
+            node2 = g.addSegment(node2, x, y, Math.max(5, w0 * 0.8), 0, true, i === spans ? 2 : .01);
+            if (i < spans) {
+              // 桥面高程取自两岸，水中桥墩不能按河床标高绘成下坡。
+              const za = site.groundAt(pc.pts[0], pc.pts[1]), zb = site.groundAt(pc.pts[2], pc.pts[3]);
+              pierHeights.set(node2, za + (zb - za) * i / spans);
+            }
+          }
           g.nodeKeep[node2] = 1;
           g.nodeKeep[a] = 1;
           continue;
         }
-        const pts = smoothPiece(site, pc.pts, cell);
+        const pts = smoothPiece(site, pc.pts, cell, beds, p.wArterial/2);
         for (let q = 2; q < pts.length; q += 2) {
           const mx = (pts[q - 2] + pts[q]) / 2, my = (pts[q - 1] + pts[q + 1]) / 2, inU = urbanAt(mx, my) > 0.3;
+          // 几条进城路挤进同一谷口时，接上通往市集的老路即可。
+          if (marketRoads && inU && pc === pieces[pieces.length - 1] && (!fort || fort.inside(mx, my))) {
+            const join = g.nearestNode(pts[q], pts[q + 1], w0 + 2, node2);
+            if (marketRoads.has(join) && canMeetStreet(g, node2, join) &&
+                site.segDry(g.x[node2], g.y[node2], g.x[join], g.y[join], w0/2, 3) &&
+                g.link(node2, join, w0, 0, false) >= 0) break;
+          }
           node2 = g.addSegment(node2, pts[q], pts[q + 1], inU ? w0 : Math.max(4, w0 * 0.55), 0, false, q === pts.length - 2 ? 2 : 1);
         }
       }
@@ -5726,7 +6263,7 @@ const water=site.fbil(site.fine.cd,x,y);
           g.nodeKeep[a] = 1;
           continue;
         }
-        const pts = smoothPiece(site, pc.pts, cell);
+        const pts = smoothPiece(site, pc.pts, cell, beds, p.wArterial/2);
         for (let q = 2; q < pts.length; q += 2) node2 = g.addSegment(node2, pts[q], pts[q + 1], p.wArterial, 0, false, q === pts.length - 2 ? 3 : 1);
       }
       routes.push({ a: Math.atan2(raw[1] - M[1], raw[0] - M[0]), pts: raw });
@@ -5809,7 +6346,7 @@ const water=site.fbil(site.fine.cd,x,y);
     }
     const planned = !!(fort && fort.frame && (CP.plan === "axial" || CP.plan === "grid") && !CP.planLight);
     let innerW: any = null;
-    let estate: any = null, precincts: any[] = [];
+    let estate: any = null;
     const moatClear = moatClearance(fort?.moats || []);
     const clearOfMoat = (ax: any, ay: any, bx: any, by: any, buf: any) : any => moatClear(ax, ay, bx, by, buf) && wonderClear(precincts, ax, ay, bx, by, buf);
     const reservedClear = (ax: any, ay: any, bx: any, by: any, buf: any) : any => estateClear(estate, ax, ay, bx, by, buf) && wonderClear(precincts, ax, ay, bx, by, buf);
@@ -5882,7 +6419,8 @@ const water=site.fbil(site.fine.cd,x,y);
     const nzD = noise2(hash32(p.seed, "blocksize"));
     const blockScale = (x: any, y: any) : any => (0.78 + 0.5 * wealthAt(x, y)) * (0.9 + 0.35 * nzD(x / 600, y / 600));
     innerW = buildInnerWall({ site, p, CP, M, input, dist, mainMask }, fort, g);
-    if (routes.length >= 3 && !(fort && fort.frame) && input.city.population > 6e3) {
+    // 岩带两侧的绕行街已承担横向连通，不再叠加横切谷地的环路。
+    if (!beds.length && routes.length >= 3 && !(fort && fort.frame) && input.city.population > 6e3) {
       const rs = routes.slice().sort((a: any, b: any) : any => a.a - b.a), rr = builtR * 0.58;
       const ptAt = (P2: any) : any => {
         for (let i = 0; i < P2.length; i += 2) if (Math.hypot(P2[i] - M[0], P2[i + 1] - M[1]) <= rr) return [P2[i], P2[i + 1]];
@@ -5927,7 +6465,7 @@ const water=site.fbil(site.fine.cd,x,y);
             g.nodeKeep[node2] = 1;
             continue;
           }
-          const pts = smoothPiece(site, pc.pts, cell);
+          const pts = smoothPiece(site, pc.pts, cell, beds, p.wArterial/2);
           for (let q = 2; q < pts.length; q += 2) {
             if (!site.segDry(pts[q - 2], pts[q - 1], pts[q], pts[q + 1], 1, 3)) {
               node2 = g.locate(pts[q], pts[q + 1], 3);
@@ -5941,7 +6479,17 @@ const water=site.fbil(site.fine.cd,x,y);
       if (made) notes.push(`\u57CE\u5185\u5927\u8DEF\u6210\u7F51\uFF1A${made} \u6761\u6A2A\u8857\u628A\u76F8\u90BB\u7684\u8FDB\u57CE\u5927\u8DEF\u8FDE\u8D77\u6765\u3002`);
     }
     {
-      let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity, riv = false;
+      const fine = site.fine;
+      // 沿实测海岸和河槽取等距线。保留湖畔与小池原有道路，不围绕每片水洼筑街。
+      const sea = fine.kind.includes(1);
+      const rdAt = (x: number, y: number): number => {
+        const river = Math.min(site.riverDist(x, y, 300), fine.cd ? site.fbil(fine.cd, x, y) : Infinity);
+        if (!sea) return river;
+        const shore = site.fbil(fine.wd, x, y);
+        if (fine.lakeDistance && site.fbil(fine.lakeDistance, x, y) <= Math.abs(shore) + fine.cf) return river;
+        return Math.min(river, shore);
+      };
+      let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity, waterfront = false;
       for (let k = 0; k < N; k++) {
         if (urban[k] < 0.4) continue;
         const x = site.X(k % n), y = site.Y(k / n | 0);
@@ -5949,9 +6497,9 @@ const water=site.fbil(site.fine.cd,x,y);
         bx1 = Math.max(bx1, x);
         by0 = Math.min(by0, y);
         by1 = Math.max(by1, y);
-        if (site.riverD[k] < 60 || site.fine?.cd && site.fbil(site.fine.cd, x, y) < 60 + cell / 2) riv = true;
+        if (rdAt(x, y) < 60 + cell / 2) waterfront = true;
       }
-      if (riv && isFinite(bx0)) {
+      if (waterfront && isFinite(bx0)) {
         bx0 -= 60;
         by0 -= 60;
         bx1 += 60;
@@ -5960,7 +6508,6 @@ const water=site.fbil(site.fine.cd,x,y);
         let step = 8;
         if (S / step > 900) step = S / 900;
         const m = Math.ceil(S / step) + 1, V = new Float32Array(m * m);
-        const rdAt = (x: any, y: any) : any => Math.min(site.riverDist(x, y, 300), site.fine?.cd ? site.fbil(site.fine.cd, x, y) : Infinity);
         for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) V[j * m + i] = rdAt(bx0 + i * step, by0 + j * step);
         const level = p.wStreet / 2 + (p.quayKind === "quay" ? 5 : 8);
         let quayLen = 0;
@@ -6009,7 +6556,7 @@ const water=site.fbil(site.fine.cd,x,y);
             i = j;
           }
         }
-        if (quayLen > 100) notes.push(`\u6EE8\u6CB3\u8857\uFF1A\u6CBF\u6CB3\u5CB8\u4FEE\u4E86 ${(quayLen / 1e3).toFixed(1)} \u516C\u91CC\u7684\u6CB3\u8857\uFF0C\u8857\u5DF7\u987A\u7740\u6CB3\u5CB8\u6392\u5F00\u3002`);
+        if (quayLen > 100) notes.push(`滨水街沿岸线延伸 ${(quayLen / 1e3).toFixed(1)} 公里，街巷顺着水岸排开。`);
       }
     }
     // 滨水街可能早于市集支路生成。先从市集接上最近的可达街段，再预留沿街的奇观用地。
@@ -6031,12 +6578,12 @@ const water=site.fbil(site.fine.cd,x,y);
         g.nodeKeep[join]=1;
       }
     }
-    precincts = reserveWonderPrecincts({ CP, input, site, p, M, builtR, urbanAt, axisAng, marketNode }, g, fort, innerW, estate);
+    precincts = reserveWonderPrecincts({ CP, input, site, p, M, builtR, urbanAt, axisAng, marketNode, precincts }, g, fort, innerW, estate);
     const wonderReplacedSeat = precincts.some((pr: any): any => pr.replacedSeat);
     if (!wonderReplacedSeat && CP.regime !== "nomad") estate = reserveCapitalEstate({ CP, input, site, p, M, builtR, urbanAt, precincts }, g, fort, innerW);
     const former=reserveOldCapital({input,p,site,M,builtR},g,fort,innerW,estate,precincts);
     if(former)precincts.push(former);
-    if (precincts.length) g.roadClear = (ax: any, ay: any, bx: any, by: any, margin: any) : any => wonderClear(precincts, ax, ay, bx, by, margin);
+    if (precincts.length) g.roadClear = clearStreet;
     if (drawPlannedDistricts) drawPlannedDistricts(precincts);
     const estateRouteClear = (pts: any, margin: any) : any => {
       if (!estate && !precincts.length) return true;
@@ -6059,13 +6606,20 @@ const water=site.fbil(site.fine.cd,x,y);
     lap("arterials");
     const gridAng = p.cardinal > 0.5 ? 0 : mainAxisAngle(g, M);
     const nzP = noise2(hash32(p.seed, "patch"));
-    const field = (x: any, y: any) : any => {
+    const field = (x:number, y:number): number => {
       let C = 0, S = 0;
-      const add = (a: any, w: any) : any => {
+      const add = (a:number, w:number) => {
         C += Math.cos(4 * a) * w;
         S += Math.sin(4 * a) * w;
       };
       add(gridAng, p.gridWeight);
+      if(city.deep) {
+        // 用街坊尺度的等高线带动整条街转弯，避免跟随单个石块的坡面反复摆动。
+        const step=p.blockDepth*.76;
+        const u=site.elevAt(x+step,y)-site.elevAt(x-step,y);
+        const v=site.elevAt(x,y+step)-site.elevAt(x,y-step);
+        add(Math.atan2(v,u),Math.min(1.6,Math.hypot(u,v)*.45));
+      }
       const dm = Math.hypot(x - M[0], y - M[1]);
       add(Math.atan2(y - M[1], x - M[0]), p.radialWeight * Math.min(1, dm / 120) * (p.radialFade ? Math.exp(-dm / p.radialFade) : 1));
       if (p.patchWeight) add(Math.PI * nzP(x / p.patchScale, y / p.patchScale), p.patchWeight);
@@ -6080,25 +6634,19 @@ const water=site.fbil(site.fine.cd,x,y);
       if (ae) add(ae[0], p.arterialWeight * Math.exp(-ae[1] / 110));
       return Math.atan2(S, C) / 4 + p.jitter * (Math.PI / 7) * nz(x / 380, y / 380);
     };
-    const snapDir = (x: any, y: any, want2: any) : any => {
-      const th = field(x, y);
-      let best = want2, bd = Infinity;
-      for (let k = 0; k < 4; k++) {
-        const a = th + k * Math.PI / 2, d = Math.abs(angDiff(a, want2));
-        if (d < bd) {
-          bd = d;
-          best = a;
-        }
-      }
-      return bd < 0.75 ? best : want2;
-    };
-    if (input.city.population>=100 && !fort && !input.navigation && !["nomad", "primitive"].includes(CP.regime)) {
-      const approach=small ? (nearestArterialAngle as any)(g,...M,Math.min(120,builtR*.48)) : null;
-      marketStreets(g, marketNode, approach?.[0] ?? gridAng, p, builtR, site, urbanAt, segOK);
+    const inertia = CP.plan === "maze" ? 1.04 : CP.plan === "organic" ? 1.15 : 1.3;
+    const L = beds.length ? Math.min(p.blockLen,56) : p.blockLen;
+    const D = beds.length ? Math.min(p.blockDepth,39) : p.blockDepth;
+    const snapDir = beds.length ? rockStreetHeading(site, beds, D) :
+      (x: number, y: number, heading: number): number => streetHeading(heading, field(x, y), inertia);
+    if (!beds.length && input.city.population>=100 && !fort && !input.navigation && !["nomad", "primitive"].includes(CP.regime)) {
+      const approach = small && !growth ? nearestArterialAngle(g, M[0], M[1], Math.min(120, builtR*.48)) : null;
+      marketStreets(g, marketNode, growth?.main ?? approach?.[0] ?? gridAng, p, builtR, site, urbanAt, segOK, growth);
     }
-    const heap: any[] = [];
+    type StreetProposal = {x:number; y:number; n:number; ang:number; kind:number; gen:number; pri:number; seq:number};
+    const heap: StreetProposal[] = [];
     let seq = 0;
-    const hpush = (q: any) : any => {
+    const hpush = (q: StreetProposal): void => {
       heap.push(q);
       let c = heap.length - 1;
       while (c > 0) {
@@ -6108,8 +6656,8 @@ const water=site.fbil(site.fine.cd,x,y);
         c = pp;
       }
     };
-    const hpop = () : any => {
-      const top = heap[0], last = heap.pop();
+    const hpop = (): StreetProposal => {
+      const top = heap[0], last = heap.pop()!;
       if (heap.length) {
         heap[0] = last;
         let c = 0;
@@ -6125,11 +6673,11 @@ const water=site.fbil(site.fine.cd,x,y);
       }
       return top;
     };
-    function less(a: any, b: any) : any{
+    function less(a: StreetProposal, b: StreetProposal): boolean {
       return a.pri < b.pri || a.pri === b.pri && a.seq < b.seq;
     }
     const RJ = { urban: 0, ang: 0, reach: 0, hit: 0, sep: 0 };
-    const propose = (x: any, y: any, nn: any, ang: any, kind: any, gen: any) : any => {
+    const propose = (x: number, y: number, nn: number, ang: number, kind: number, gen: number): void => {
       if (urbanAt(x, y) < 0.45) {
         RJ.urban++;
         return;
@@ -6138,7 +6686,25 @@ const water=site.fbil(site.fine.cd,x,y);
       if (small && distance>builtR*(1.22-.54*small) && gen>0 && !bridgeLand?.[site.idx(x,y)]) return;
       hpush({ x, y, n: nn, ang, kind, gen, pri: distance+gen*(35+small*45),seq:seq++ });
     };
-    const L = p.blockLen, D = p.blockDepth, wS = p.wStreet, wL = p.wLane;
+    if (beds.length) {
+      // 市场也从现有来路向两翼生长，不在谷底预铺封闭的矩形街坊。
+      const x=g.x[marketNode], y=g.y[marketNode];
+      const axis=nearestArterialAngle(g,x,y,L)?.[0] ?? growth?.main ?? gridAng;
+      for (const turn of [Math.PI/2,-Math.PI/2,0,Math.PI])
+        propose(x,y,marketNode,snapDir(x,y,axis+turn),0,0);
+      const first=g.nodeCount;
+      joinRockLanes(g,beds,p.wLane,marketNode,segOK);
+      // At a gallery foot there is often room only for a short, bending lane.
+      // Continue from its ends instead of requiring a full block-length frontage.
+      for(let node=first;node<g.nodeCount;node++)if(g.nodeKeep[node] && g.degree(node)===1){
+        const edge=g.adj[node].find((e:number)=>g.alive[e]);
+        const other=g.other(edge,node);
+        const heading=Math.atan2(g.y[node]-g.y[other],g.x[node]-g.x[other]);
+        for(const turn of [0,Math.PI/2,-Math.PI/2])
+          propose(g.x[node],g.y[node],node,snapDir(g.x[node],g.y[node],heading+turn),1,0);
+      }
+    }
+    const wS = p.wStreet, wL = p.wLane;
     for (let e = 0; e < g.ea.length; e++) {
       if (!g.alive[e] || g.ebridge[e]) continue;
       if (small && g.ecls[e]>0 && !fort && (hash32(p.seed,"back-street",e)&7)<Math.min(4,Math.round(small*11))) continue;
@@ -6195,7 +6761,7 @@ const water=site.fbil(site.fine.cd,x,y);
         const near = g.nearestNode(q.x, q.y, 6);
         s = near >= 0 ? near : g.locate(q.x, q.y, 0.6);
       }
-      if (g.minAngleAt(s, dx, dy) < 0.55) {
+      if (g.degree(s) >= 4 || g.minAngleAt(s, dx, dy) < minStreetAngle) {
         rejected++;
         RJ.ang++;
         continue;
@@ -6215,7 +6781,7 @@ const water=site.fbil(site.fine.cd,x,y);
       const hit = g.firstHit(s, ex, ey);
       if (hit) {
         const e = hit.e, ea = g.ea[e], eb = g.eb[e], edx = g.x[eb] - g.x[ea], edy = g.y[eb] - g.y[ea], el = Math.hypot(edx, edy) || 1;
-        if (Math.acos(Math.min(1, Math.abs((edx * dx + edy * dy) / el))) < 0.55 || hit.t * reach < 12) {
+        if (g.ebridge[e] || Math.acos(Math.min(1, Math.abs((edx * dx + edy * dy) / el))) < minStreetAngle || hit.t * reach < 12) {
           rejected++;
           RJ.hit++;
           continue;
@@ -6223,30 +6789,28 @@ const water=site.fbil(site.fine.cd,x,y);
         ex = hit.x;
         ey = hit.y;
         connected = true;
-        for (const nd of [ea, eb]) if (Math.hypot(g.x[nd] - ex, g.y[nd] - ey) < Math.min(14, L * 0.16)) {
-          const h2 = g.firstHit(s, g.x[nd], g.y[nd]);
-          if ((!h2 || Math.hypot(h2.x - g.x[nd], h2.y - g.y[nd]) < 0.05) && segOK(sx, sy, g.x[nd], g.y[nd], w / 2 + 1.5, 4)) {
+        const nd = Math.hypot(g.x[ea] - ex, g.y[ea] - ey) < el / 2 ? ea : eb;
+        const gap = Math.hypot(g.x[nd] - ex, g.y[nd] - ey);
+        if (gap < Math.min(14, L * 0.16)) {
+          if (canMeetStreet(g, s, nd) && segOK(sx, sy, g.x[nd], g.y[nd], w / 2 + 1.5, 4)) {
             endNode = nd;
             ex = g.x[nd];
             ey = g.y[nd];
+          } else if (g.degree(nd) >= 3 && gap < w + 2) {
+            rejected++;
+            RJ.hit++;
+            continue;
           }
-          break;
         }
       } else {
         const rN = Math.min(L, D) * 0.36;
         let best = -1, bd = rN;
-        const cand: any[] = [];
+        const cand: number[] = [];
         g.nmark++;
         g.ng.query(ex - rN, ey - rN, ex + rN, ey + rN, cand, g.nstamp, g.nmark);
         for (const nd of cand) {
-          if (nd === s || !g.degree(nd) || g.degree(nd)>=4 || g.adj[nd].some((e: any): any=>g.alive[e] && g.ebridge[e] && g.degree(nd)<2)) continue;
           const d = Math.hypot(g.x[nd] - ex, g.y[nd] - ey);
-          if (d >= bd) continue;
-          const vx = g.x[nd] - sx, vy = g.y[nd] - sy, vl = Math.hypot(vx, vy);
-          if (vl < 15) continue;
-          if (g.minAngleAt(s, vx, vy) < 0.55 || g.minAngleAt(nd, -vx, -vy) < 0.55) continue;
-          const h2 = g.firstHit(s, g.x[nd], g.y[nd]);
-          if (h2 && Math.hypot(h2.x - g.x[nd], h2.y - g.y[nd]) > 0.05) continue;
+          if (d >= bd || !canMeetStreet(g, s, nd)) continue;
           if (!segOK(sx, sy, g.x[nd], g.y[nd], w / 2 + 1.5, 5)) continue;
           best = nd;
           bd = d;
@@ -6268,7 +6832,8 @@ const water=site.fbil(site.fine.cd,x,y);
             const qx = g.x[a] + (g.x[b] - g.x[a]) * tq, qy = g.y[a] + (g.y[b] - g.y[a]) * tq, vx = qx - sx, vy = qy - sy, vl = Math.hypot(vx, vy);
             if (vl < 15) continue;
             const edx = g.x[b] - g.x[a], edy = g.y[b] - g.y[a], el = Math.hypot(edx, edy) || 1;
-            if (Math.acos(Math.min(1, Math.abs((edx * vx + edy * vy) / (el * vl)))) < 0.6 || g.minAngleAt(s, vx, vy) < 0.55) continue;
+            if (Math.acos(Math.min(1, Math.abs((edx * vx + edy * vy) / (el * vl)))) < minStreetAngle || g.minAngleAt(s, vx, vy) < minStreetAngle) continue;
+            if ((tq * el < w + 2 && g.degree(a) >= 3) || ((1 - tq) * el < w + 2 && g.degree(b) >= 3)) continue;
             const h2 = g.firstHit(s, qx, qy, e);
             if (h2) continue;
             if (!segOK(sx, sy, qx, qy, w / 2 + 1.5, 5)) continue;
@@ -6325,10 +6890,17 @@ const water=site.fbil(site.fine.cd,x,y);
         const o = g.other(e, nd), dx = g.x[nd] - g.x[o], dy = g.y[nd] - g.y[o], dl = Math.hypot(dx, dy) || 1;
         const reachL = D * 0.75, tx = g.x[nd] + dx / dl * reachL, ty = g.y[nd] + dy / dl * reachL;
         const hit = g.firstHit(nd, tx, ty);
-        if (hit && pass < 6) {
+        if (hit && pass < 6 && !g.ebridge[hit.e]) {
           const ea = g.ea[hit.e], eb = g.eb[hit.e], edx = g.x[eb] - g.x[ea], edy = g.y[eb] - g.y[ea], el = Math.hypot(edx, edy) || 1;
-          if (Math.acos(Math.min(1, Math.abs((edx * dx + edy * dy) / (el * dl)))) > 0.55 && segOK(g.x[nd], g.y[nd], hit.x, hit.y, g.ew[e] / 2 + 1.5, 4) && urbanAt(hit.x, hit.y) > 0.2) {
-            g.addSegment(nd, hit.x, hit.y, g.ew[e], g.ecls[e], false, 0.5);
+          // A final dangling street follows the same junction rules as a growing branch.
+          const near = g.nearestNode(hit.x, hit.y, g.ew[e] + 2, nd);
+          const merge = near >= 0 && g.degree(near) >= 3;
+          const x = merge ? g.x[near] : hit.x, y = merge ? g.y[near] : hit.y;
+          const fits = merge ? canMeetStreet(g, nd, near) :
+            Math.abs(edx * dy - edy * dx) / (el * dl) >= Math.sin(minStreetAngle);
+          if (fits && segOK(g.x[nd], g.y[nd], x, y, g.ew[e] / 2 + 1.5, 4) && urbanAt(x, y) > 0.2) {
+            if (merge) g.link(nd, near, g.ew[e], g.ecls[e], false);
+            else g.addSegment(nd, x, y, g.ew[e], g.ecls[e], false, 0.5);
             joined++;
             changed = true;
             continue;
@@ -6398,7 +6970,7 @@ const water=site.fbil(site.fine.cd,x,y);
           raw.push(g.x[best.v], g.y[best.v]);
           const pieces = routePieces(site, raw, bridges, p);
           if (!pieces) continue;
-          const roads2 = pieces.map((pc: any) : any => pc.bridge ? pc : { ...pc, pts: smoothPiece(site, pc.pts, cell) });
+          const roads2 = pieces.map((pc: any) : any => pc.bridge ? pc : { ...pc, pts: smoothPiece(site, pc.pts, cell, beds, p.wArterial/2) });
           if (!roads2.every((pc: any) : any => estateRouteClear(pc.pts, p.wArterial / 2 + 1))) continue;
           let node2 = best.u;
           for (const pc of roads2) {
@@ -6454,7 +7026,7 @@ const water=site.fbil(site.fine.cd,x,y);
           raw.push(gl.x, gl.y);
           const pieces = routePieces(site, raw, bridges, p);
           if (!pieces) continue;
-          const roads2 = pieces.map((pc: any) : any => pc.bridge ? pc : { ...pc, pts: smoothPiece(site, pc.pts, cell) });
+          const roads2 = pieces.map((pc: any) : any => pc.bridge ? pc : { ...pc, pts: smoothPiece(site, pc.pts, cell, beds, p.wArterial/2) });
           if (!roads2.every((pc: any) : any => estateRouteClear(pc.pts, p.wArterial / 2 + 1))) continue;
           let node2 = startNode;
           for (const pc of roads2) {
@@ -6662,7 +7234,10 @@ const water=site.fbil(site.fine.cd,x,y);
       void merged;
     }
     lap("prune");
-    if (small<.55 && walled && !planned && CP.kind !== "fort" && CP.kind !== "pass") completeWalledDistrict(fort, g, site, p, segOK);
+    if (!planned && CP.kind !== "fort" && CP.kind !== "pass" && !input.navigation &&
+        !["nomad", "primitive", "tribal"].includes(CP.regime) && !["arctic", "steppe", "sylvan"].includes(axes.culture)) {
+      completeDistrictStreets(walled ? fort : null, g, site, p, segOK, urbanAt);
+    }
     if (fort && fort.wall !== "open" && fort.gates.length) {
       const moatW0 = fort.moats.length ? fort.moats.reduce((m2: any, mo: any) : any => Math.max(m2, mo.w || 0), 0) : 0;
       const buf = CP.wallW / 2 + (moatW0 ? 14 + moatW0 + 8 : 10);
@@ -6701,7 +7276,7 @@ const water=site.fbil(site.fine.cd,x,y);
       for (let k = 0; k < N; k++) {
         const x = site.X(k % n), y = site.Y(k / n | 0);
         const dw = fort.inside(x, y) ? 0 : fort.dWall(x, y, buf + 120);
-        if (dw < buf || !inRouteFrame(x, y)) {
+        if (rockMask?.[k] || dw < buf || !inRouteFrame(x, y)) {
           costG[k] = Infinity;
           wallBand[k] = 1;
           continue;
@@ -6827,6 +7402,10 @@ const water=site.fbil(site.fine.cd,x,y);
         }
         g.nodeKeep[node2] = 2;
         const w0 = p.wStreet * 1.25;
+        // 跨河城门的出城节点可能已在对岸，直接续接桥头，避免从桥头铺陆路折回河中。
+        if (beds.length && pieces[1]?.bridge &&
+            Math.hypot(g.x[node2] - pieces[1].pts[2], g.y[node2] - pieces[1].pts[3]) < 0.05)
+          pieces = pieces.slice(2);
         for (const pc of pieces) {
           if (pc.bridge) {
             const a = g.locate(pc.pts[0], pc.pts[1], 2);
@@ -6835,7 +7414,7 @@ const water=site.fbil(site.fine.cd,x,y);
             g.nodeKeep[node2] = 1;
             continue;
           }
-          const pts = !gt.fixed && pc === pieces[0] && pc.pts.length >= 6 ? [pc.pts[0], pc.pts[1], ...smoothPiece(site, pc.pts.slice(2), cell)] : smoothPiece(site, pc.pts, cell);
+          const pts = !gt.fixed && pc === pieces[0] && pc.pts.length >= 6 ? [pc.pts[0], pc.pts[1], ...smoothPiece(site, pc.pts.slice(2), cell, beds, p.wArterial/2)] : smoothPiece(site, pc.pts, cell, beds, p.wArterial/2);
           for (let q = 2; q < pts.length; q += 2) node2 = g.addSegment(node2, pts[q], pts[q + 1], w0, 1, false, q === pts.length - 2 ? 3 : 1);
         }
         g.nodeKeep[node2] = 2;
@@ -6859,55 +7438,66 @@ const water=site.fbil(site.fine.cd,x,y);
       for (const d of HB.docks) docks.push(d);
       notes.push(`\u6E2F\u53E3\uFF1A\u6CBF${HB.waterKind === 1 ? "\u6D77" : HB.waterKind === 2 ? "\u6E56" : "\u6CB3"}\u5CB8\u7B51\u7801\u5934\u5CB8\u58C1${HB.lights.length ? "\u3001\u9632\u6CE2\u5824\u4E0E\u706F\u5854" : ""}\uFF0C\u5171 ${HB.docks.filter((d: any) : any => d.kind === "pier").length} \u5EA7\u6808\u6865\u3002`);
     } else HB = null;
-    if (!HB && (input.city.ancientPort || axes.terrain === "estuary" || axes.terrain === "river" || an.riverW >= 28 && an.riverNear < builtR * 1.5)) {
+    const portWater = portWaterKind(input.city.type);
+    if (!HB && (portWater || input.city.ancientPort || axes.terrain === "estuary" || axes.terrain === "river" || an.riverW >= 28 && an.riverNear < builtR * 1.5)) {
       const creekAtLanding = creekWater(site, 3.5);
-      const want2 = Math.min(10, 2 + Math.round(Math.sqrt(input.city.population / 4e3)));
-      const cands: any[] = [];
-      for (let nd = 0; nd < g.nodeCount; nd++) {
+      const want2 = portWater ? 1 : Math.min(10, 2 + Math.round(Math.sqrt(input.city.population / 4e3)));
+      // 小渔港可有一段出镇的短路，码头本身仍须靠近市心，避免沿远郊干道逐水设港。
+      const approachLimit = portWater ? 800 : 90;
+      const cands: {nd: number; d: number; angle?: number}[] = portWater ? portLandingCandidates(site, g, marketNode, M, approachLimit) : [];
+      if (!portWater) for (let nd = 0; nd < g.nodeCount; nd++) {
         if (!g.degree(nd)) continue;
         const x = g.x[nd], y = g.y[nd];
         if (urbanAt(x, y) < 0.3) continue;
         const sd = Math.min(site.bil(site.shoreD, x, y), Math.max(0, site.riverDist(x, y, 300)));
         if (sd < 70) cands.push({ nd, d: Math.hypot(x - M[0], y - M[1]) });
       }
-      cands.sort((a: any, b: any) : any => a.d - b.d || a.nd - b.nd);
+      cands.sort((a, b) => a.d - b.d || a.nd - b.nd);
       const roots: any[] = [];
       for (const cd of cands) {
         if (docks.length >= want2) break;
         const x0 = g.x[cd.nd], y0 = g.y[cd.nd];
-        let ga = gradAngle(site, x0, y0);
+        const ga = cd.angle ?? gradAngle(site, x0, y0);
         if (ga === null) continue;
         const dx = -Math.cos(ga), dy = -Math.sin(ga);
         let entry = -1;
-        for (let d = 2; d < 90; d += 1.5) if (site.wet(x0 + dx * d, y0 + dy * d)) {
+        for (let d = 2; d < approachLimit; d += 1.5) if (site.wet(x0 + dx * d, y0 + dy * d)) {
           entry = d;
           break;
         }
         if (entry < 0) continue;
-        const rx = x0 + dx * (entry - 3), ry = y0 + dy * (entry - 3);
+        const setback = portWater ? 5 : 3;
+        const rx = x0 + dx * (entry - setback), ry = y0 + dy * (entry - setback);
         if (creekAtLanding?.(rx, ry) || !clearOfMoat(x0, y0, rx, ry, 3) || roots.some((r: any) : any => Math.hypot(r[0] - rx, r[1] - ry) < 45)) continue;
         if (builtBridges.some((b: any) : any => distPtSeg(rx, ry, b.a[0], b.a[1], b.b[0], b.b[1]) < 40)) continue;
         const wx = x0 + dx * (entry + 4), wy = y0 + dy * (entry + 4);
-        if (site.waterKindAt(wx, wy) === 4) continue;
+        const kind = site.waterKindAt(wx, wy);
+        if (kind === 4 || portWater && kind !== portWater) continue;
         const onRiver = !site.seaAt(wx, wy);
         if (onRiver && site.riverDist(wx, wy, 100) > Math.max(4, site.fine?.cf || 0)) continue;
         const rw = onRiver ? site.riverWidthAt(x0 + dx * (entry + 4), y0 + dy * (entry + 4)) : 0;
         if (onRiver && rw < 28) continue;
-        const reach = berthReach(site, rx + dx * 3, ry + dy * 3, dx, dy);
-        const desired = onRiver ? Math.min(rw * 0.3, 26) : (p.quayKind === "quay" ? 34 : 58) * (0.8 + 0.4 * R());
+        const reach = berthReach(site, rx + dx * setback, ry + dy * setback, dx, dy);
+        const desired = portWater ? 12 + Math.min(12, Math.sqrt(input.city.population) * 0.35)
+          : onRiver ? Math.min(rw * 0.3, 26) : (p.quayKind === "quay" ? 34 : 58) * (0.8 + 0.4 * R());
         const len = Math.min(desired, reach);
-        if (len < 4) continue;
-        const wd = p.quayKind === "quay" ? onRiver ? 9 : 14 : 5;
-        const ex2 = rx + dx * (len + 3), ey2 = ry + dy * (len + 3);
+        if (len < (portWater ? 9 : 4)) continue;
+        const wd = portWater ? 5 : p.quayKind === "quay" ? onRiver ? 9 : 14 : 5;
+        const ex2 = rx + dx * (len + setback), ey2 = ry + dy * (len + setback);
+        const nx = -dy * wd / 2, ny = dx * wd / 2;
+        // 栈桥根部两角必须在岸上，外端整宽入水，不能借取景边界外的水面。
+        if (portWater && (Math.hypot(ex2 - M[0], ey2 - M[1]) > 900 ||
+          Math.max(Math.abs(ex2), Math.abs(ey2)) + wd / 2 >= half ||
+          site.waterKindAt(ex2, ey2) !== portWater || site.wet(rx + nx, ry + ny) || site.wet(rx - nx, ry - ny) ||
+          !site.wet(ex2 + nx, ey2 + ny) || !site.wet(ex2 - nx, ey2 - ny))) continue;
         let open = true;
         for (let d = 6; d <= len + 18; d += 3) if (!site.wet(rx + dx * d, ry + dy * d)) {
           open = false;
           break;
         }
         if (!open) continue;
-        const nx = -dy * wd / 2, ny = dx * wd / 2;
         const poly: any = Float32Array.from([rx + nx, ry + ny, ex2 + nx, ey2 + ny, ex2 - nx, ey2 - ny, rx - nx, ry - ny]);
-        if (!clearOfBridge(poly, builtBridges)) continue;
+        if (!clearOfBridge(poly, builtBridges) || !wonderClear(precincts, rx, ry, ex2, ey2, Math.hypot(nx,ny)+4)) continue;
         const access = landingAccess(fort, x0, y0, rx, ry);
         if (!access || fort && fort.wall !== "open" && fort.crosses(rx, ry, ex2, ey2)) continue;
         if (!roadTouchesDock(g, poly, p.wArterial + 2)) {
@@ -6917,7 +7507,7 @@ const water=site.fbil(site.fine.cd,x,y);
           g.nodeKeep[rn] = 3;
         }
         if (typeof access === "object") installSideGate(fort, access);
-        docks.push({ poly, kind: p.quayKind + (onRiver ? "-river" : "") });
+        docks.push({ poly, kind: portWater ? "pier" : p.quayKind + (onRiver ? "-river" : "") });
         roots.push([rx, ry]);
       }
       if (!docks.length) notes.push("\u8FD1\u6C34\u4F46\u6CA1\u6709\u6EE1\u8DB3\u5F00\u9614\u6C34\u9762\u4E0E\u9646\u4FA7\u53EF\u8FBE\u7684\u5CB8\u6BB5\uFF0C\u672A\u5EFA\u7801\u5934\u3002");
@@ -6927,6 +7517,7 @@ const water=site.fbil(site.fine.cd,x,y);
     // 接港、撤门与溪桥调整会切断短引道。街坊只能沿可从集市抵达的道路生成。
     const linked = connectedNodes(g, liveMarketNode(g,marketNode,M[0],M[1]));
     for (let e=0; e<g.ea.length; e++) if (g.alive[e] && !linked.has(g.ea[e])) g.removeEdge(e);
+    const narrowPass = CP.kind === "pass" && !!fort && fitPassLanes(fort, g, p);
     const blocks: any[] = [];
     let degenerate = 0, rural = 0;
     {
@@ -7017,12 +7608,34 @@ const water=site.fbil(site.fine.cd,x,y);
         const outside = walled && !fort.inside(cx, cy);
         const localCost = climateCosts ? site.bil(climateCosts, cx, cy) : 0;
         const density = Math.max(0.12, Math.min(1, -0.19 * localCost + 0.55 * d0 + 0.32 * (1 - wealth) + 0.18 * artP + 0.16 * nzD(cx / 350 + 11, cy / 350) - (wealth > 0.68 ? 0.18 : 0) - (outside ? 0.12 : 0) - 0.08));
-        blocks.push({ id: blocks.length, poly: Float32Array.from(inner), edgeCls, kind: ia < 260 ? BLOCK_KIND.garden : BLOCK_KIND.res, density, wealth, bbox: bbox(inner), area: ia, face: Float32Array.from(poly) });
+        // 小镇中心的短街常围出只能安置一户的地块。窄角与不临街的余地继续留绿。
+        const cottage = !walled && small === 1 && ia >= 90 && ia < 260 && edgeCls.some(cls => cls < 3) &&
+          (obb(inner)?.hv ?? 0) >= 3.5 && dm < builtR;
+        const kind = ia >= 260 || cottage ? BLOCK_KIND.res : BLOCK_KIND.garden;
+        blocks.push({ id: blocks.length, poly: Float32Array.from(inner), edgeCls, kind, density, wealth, bbox: bbox(inner), area: ia, face: Float32Array.from(poly) });
         plotsInUse.add(blocks[blocks.length - 1]);
       }
     }
+    const growSuburbs = () => {
+      marketNode = liveMarketNode(g,marketNode,M[0],M[1]);
+      const nr = ribbonSuburbs({ site, p, input, g, blocks, M, builtR, marketNode, fort: walled ? fort : null, CP, precincts, docks, edgeS, cell, quays: HB && HB.quays ? HB.quays : [] });
+      if (nr && CP.regime === "nomad") notes.push("沿主要来路分布着成片的毡帐，帐外留出牧草地。");
+      else if (nr && input.city.deep?.aquatic) notes.push(`向礁湾延伸的通道两侧分布着 ${nr} 段外街，屋后留出藻床。`);
+      else if (nr && !walled) notes.push(`沿主要来路加建 ${nr} 段临街宅地，屋后留出菜园和田地。`);
+      else if (nr) notes.push(`\u5173\u53A2\uFF1A\u57CE\u95E8\u5916\u6CBF\u51FA\u57CE\u8DEF\u4E24\u4FA7\u6392\u5F00 ${nr} \u6BB5\u4E34\u8857\u623F\u5C4B\uFF0C\u79BB\u57CE\u8D8A\u8FDC\u8D8A\u758F\u3002`);
+    };
+    // 开放礁城先沿可通行的潮道留出外街。随后岩台入口和谷地补房都避让这些宅地。
+    const reefFront = beds.length > 0 && input.city.deep?.aquatic && !walled;
+    if (reefFront) growSuburbs();
+    if (beds.length) fillDeepValleys(site,g,blocks,beds,p.seed,urbanAt,poly => {
+      if (precinctOverlap(precincts,poly) || estate && polysOverlap(poly,estate.ring)) return false;
+      if (fort?.mask?.some(([ax,ay,bx,by,r]:number[])=>distPolySeg(poly,ax,ay,bx,by)<r+1)) return false;
+      for(let i=0,j=poly.length-2;i<poly.length;j=i,i+=2)
+        if(!moatClear(poly[j],poly[j+1],poly[i],poly[i+1],1.2))return false;
+      return true;
+    });
     {
-      const byDist = blocks.filter((b: any) : any => b.kind === BLOCK_KIND.res).map((b: any) : any => {
+      const byDist = blocks.filter((b: any) : any => b.kind === BLOCK_KIND.res && !b.suburb).map((b: any) : any => {
         const [cx, cy] = centroidOf(b.poly);
         return { b, d: Math.hypot(cx - M[0], cy - M[1]) };
       }).sort((a: any, b: any) : any => a.d - b.d || a.b.id - b.b.id);
@@ -7053,7 +7666,7 @@ const water=site.fbil(site.fine.cd,x,y);
     }
     const coreCtx = { CP, p, M, site, input, R, builtR, extraFort: null, inner: innerW, estate, wonderReplacedSeat };
     const coreLabels = coreBlocks(coreCtx, fort, blocks, g);
-    if(fort?.passPlan || fort?.stronghold)fortCourts(coreCtx,fort,blocks,g,coreLabels);
+    if (fort?.passPlan || fort?.stronghold || narrowPass) fortCourts(coreCtx, fort, blocks, g, coreLabels, narrowPass);
     buildCapitalEstate(coreCtx, fort, blocks, estate);
     if(!fort?.passPlan?.compact)for (const t2 of institutions(coreCtx, fort, blocks)) coreLabels.push(t2);
     {
@@ -7073,7 +7686,7 @@ const water=site.fbil(site.fine.cd,x,y);
     lap("blocks");
     const roadIdx: any = { segs: [] };
     for (let e = 0; e < g.ea.length; e++) if (g.alive[e]) roadIdx.segs.push(e);
-    const nearRoad = (poly: any, pad: any) : any => {
+    const nearRoad = (poly: number[], pad: number): boolean => {
       const bb = bbox(poly);
       for (const e of g.edgesNear(bb[0] - 20, bb[1] - 20, bb[2] + 20, bb[3] + 20)) {
         const a = g.ea[e], b = g.eb[e];
@@ -7081,25 +7694,20 @@ const water=site.fbil(site.fine.cd,x,y);
       }
       return false;
     };
-    {
-      marketNode = liveMarketNode(g,marketNode,M[0],M[1]);
-      const nr = ribbonSuburbs({ site, p, input, g, blocks, M, builtR, marketNode, fort: walled ? fort : null, CP, docks, edgeS, cell, quays: HB && HB.quays ? HB.quays : [] });
-      if (nr && CP.regime === "nomad") notes.push("沿主要来路分布着成片的毡帐，帐外留出牧草地。");
-      else if (nr && !walled) notes.push(`沿主要来路加建 ${nr} 段临街宅地，屋后留出菜园和田地。`);
-      else if (nr) notes.push(`\u5173\u53A2\uFF1A\u57CE\u95E8\u5916\u6CBF\u51FA\u57CE\u8DEF\u4E24\u4FA7\u6392\u5F00 ${nr} \u6BB5\u4E34\u8857\u623F\u5C4B\uFF0C\u79BB\u57CE\u8D8A\u8FDC\u8D8A\u758F\u3002`);
-    }
-    const gateApproaches: any[] = [];
+    if (!reefFront) growSuburbs();
+    const gateApproaches: number[][] = [];
     for (const gt of fixedFortApproach ? fort.gates : []) {
       if (!gt.fixed || !Number.isFinite(gt.exitX)) continue;
       const lx = gt.x + gt.ox * gt.reach, ly = gt.y + gt.oy * gt.reach;
       gateApproaches.push([gt.x, gt.y, lx, ly, p.wArterial / 2], [lx, ly, gt.exitX, gt.exitY, p.wArterial / 2]);
     }
+    const defenses = [...fortOut?.mask || [], ...gateApproaches];
     addRiverFrontage({
       site,
       g,
       blocks,
       docks,
-      defenses: [...fortOut?.mask || [], ...gateApproaches],
+      defenses,
       seed: p.seed,
       maxSlope: p.maxSlope,
       urbanAt,
@@ -7183,8 +7791,6 @@ const water=site.fbil(site.fine.cd,x,y);
       }
     }
     lap("rural");
-    const img = site.fine ? terrainImageFine(site, p, input, RU.cover) : terrainImage(site, p, urban, input);
-    const contours = contourLines(site);
     const water3 = site.fine ? waterRingsFine(site) : waterRings(site);
     lap("terrain");
     straightenMoatCrossings(g, fortOut?.moats || [], fort, site);
@@ -7209,7 +7815,8 @@ const water=site.fbil(site.fine.cd,x,y);
       if(marketRoads.has(e)) road.marketStreet=true;
       if (widths && !road.bridge) road.widths = widths;
       if (road.bridge) {
-        road.approachElevation = [site.groundAt(road.pts[0], road.pts[1]), site.groundAt(road.pts[2], road.pts[3])];
+        road.approachElevation = [g.ea[e], g.eb[e]].map((node: number) =>
+          pierHeights.get(node) ?? site.groundAt(g.x[node], g.y[node]));
         road.abutments = [g.ea[e], g.eb[e]].map((node2: any) : any => g.adj[node2].some((q: any) : any => g.alive[q] && !g.ebridge[q]));
       }
       roads.push(road);
@@ -7254,9 +7861,12 @@ const water=site.fbil(site.fine.cd,x,y);
     const fitsTree=(poly: any,x: any,y: any,r: any): any =>pointInPoly(x,y,poly)&&rimDistance([x,y],poly)>=r;
     for (const b of blocks) if (b.courtFrame) b.civicAssembly=(self as any).TownCivicPrefabs.assemble(b,fitsTree,axes.culture,p.architectureSeed);
     addRootWalks(site,roads);
+    const terraces = beds.length ? planDeepTerraces(site,beds,blocks,roads) : null;
+    if (beds.length) precincts=precincts.filter(pr=>pr.mode!=="rock");
     const streetNames = townNames({ g, labels, input, p, fort: walled ? fort : null, urbanAt, blocks, CP, daughterCity });
     const cnt = (k: any) : any => blocks.filter((b: any) : any => b.kind === k).length;
     const stats = {
+      ...(terraces && {terraces}),
       nodes: g.nodeCount,
       edges: roads.length,
       bridges: roads.filter((r: any) : any => r.bridge).length,
@@ -7284,7 +7894,8 @@ const water=site.fbil(site.fine.cd,x,y);
       builtAreaM2: Math.round(p.builtArea),
       windowHalf: half
     };
-    const key = `${TOWN_ALGO}|${input.key.worldKey}|${input.key.cityIndex}|${axes.culture}-${axes.material}-${axes.terrain}-${CP.kind}-${CP.plan}|${variant}|${input.city.lib && input.city.lib.plan ? JSON.stringify(input.city.lib.plan) : ""}`;
+    const geoKey = input.geo ? `|g${input.geo.geoEditRev}|${input.key.year}` : "";
+    const key = `${TOWN_ALGO}|${input.key.worldKey}|${input.key.cityIndex}|${axes.culture}-${axes.material}-${axes.terrain}-${CP.kind}-${CP.plan}|${variant}|${input.city.lib && input.city.lib.plan ? JSON.stringify(input.city.lib.plan) : ""}${geoKey}`;
     if (input.spring) {
       const {x,y,r,name}=input.spring;
       labels.unshift({kind:"river",text:name+"泉",x,y});
@@ -7300,6 +7911,12 @@ const water=site.fbil(site.fine.cd,x,y);
     }
     plantPalacePark(site, fortOut, blocks, trees, p.seed);
     const waterClear = channelClearance(input.hydro?.creeks || [], fortOut?.moats || []);
+    const geoGrounds = input.geo ? planGeoGrounds(site, input.geo, M, builtR, blocks, nearRoad, waterClear) : null;
+    if (geoGrounds) {
+      const names = { spring: "潜流泉池", mana: "魔晶簇", salt: "晒盐场" };
+      for (const {x,y,r,kind} of geoGrounds.plots) labels.push({kind:"landmark", text:names[kind], x, y:y-r});
+      if (geoGrounds.shafts.length) labels.push({kind:"landmark", text:"坎儿井", x:geoGrounds.shafts[0], y:geoGrounds.shafts[1]});
+    }
     const pastures = CP.regime === "nomad" && !input.city.heritage && !input.city.deep ?
       campPastures(site, M, builtR, RU.cover, p.seed, blocks, nearRoad, waterClear, precincts) : null;
     if (pastures?.length) {
@@ -7322,6 +7939,20 @@ const water=site.fbil(site.fine.cd,x,y);
       const x = (b.bbox[0] + b.bbox[2]) / 2, y = (b.bbox[1] + b.bbox[3]) / 2;
       if (!supportsTrees(site, x, y)) b.bareCourt = true;
     }
+    // Keep parcel decisions on the surveyed ground. The rendered relief is shared by the
+    // contour map, terrain texture and 3D mesh, and never feeds back into lot subdivision.
+    let townSurface: InstanceType<typeof Site> | undefined;
+    if (site.fine && input.landform && !(CP.kind === "pass" && input.landform.kind === "pass") && !input.city.deep && !input.city.wonderCity && !input.city.oasis && !site.fine.deep) {
+      const view: FineTownSite = Object.create(site);
+      view.fine = { ...site.fine };
+      view.townHills = townHills(p.seed, input.landform.rough, M[0], M[1], builtR);
+      raiseTownBanks(view.fine, view.townHills, p.seed, M[0], M[1], builtR,
+        roads.filter(road => road.bridge), precincts.filter(pr => pr.mode === "harbor"));
+      townSurface = view;
+    }
+    const ground = townSurface ?? site;
+    const img = ground.fine ? terrainImageFine(ground, p, input, RU.cover, RU.builtDistance) : terrainImage(site, p, urban, input);
+    const contours = contourLines(ground);
     const skeleton = {
       algo: TOWN_ALGO,
       key,
@@ -7330,6 +7961,7 @@ const water=site.fbil(site.fine.cd,x,y);
       autoAxes: { ...auto.axes, kind: CPauto.kind, plan: CPauto.plan },
       center: [M[0], M[1]],
       ...(pastures && {pastures}),
+      ...(geoGrounds && {geoGrounds}),
       wonderPrecincts: precincts.filter((pr: any): any=>pr.mode!=="heritage").map(({ street, bounds, ...pr }: any) : any => pr),
       sitePlan: { kind: "city", cx: M[0], cy: M[1], heading: gridAng, portal: null, front: null, roadPolicy: "city", radius: builtR },
       city: { kind: CP.kind, plan: CP.plan, wall: CP.wall, moat: CP.moat, core: CP.core, suburb: CP.suburb, cross: CP.cross, daughterCity, regime: CP.regime || null, palisade: !!CP.palisade && CP.wall !== "none" },
@@ -7349,7 +7981,7 @@ const water=site.fbil(site.fine.cd,x,y);
       boats: Float32Array.from(HB ? HB.boats : planLandingFleet(site, docks, builtBridges, p.seed)),
       lights: HB ? Float32Array.from(HB.lights) : new Float32Array(0),
       blocks,
-      ...(site.fine?.deep && {deep:deepLandscape(site,blocks,roads,RU.fields,p.seed)}),
+      ...(site.fine?.deep && {deep:deepLandscape(site,blocks,roads,RU.fields,p.seed,precincts,defenses)}),
       station, spring:input.spring, navigation:input.navigation, aqueduct, fields: RU.fields,
       furrows: RU.furrows,
       hedges: Float32Array.from(hedges),
@@ -7380,7 +8012,7 @@ const water=site.fbil(site.fine.cd,x,y);
       }
       skeleton.boats=Float32Array.from(fleet);
     }
-    return { site, params: p, graph: g, skeleton, urban, market: M, builtR, fortRaw: fort };
+    return { site, townSurface, params: p, graph: g, skeleton, urban, market: M, builtR, fortRaw: fort };
   }
   var FAITH_WORDS: any = {
     "rel-west-church": ["\u4E3B\u6559\u5EA7\u5802", "\u6559\u5802", "\u4FEE\u9053\u9662"],
@@ -7603,28 +8235,32 @@ const water=site.fbil(site.fine.cd,x,y);
     return out;
   }
   // 接港路和城外道路在主门之后才接通。只沿实际保留的墙段检查路口，
-  // 用道路方向开偏门，水门之间的通航面不参与开门。
-  function connectWallStreets(fort: any, g: any) : any{
+  // 门楼按城墙法向立正，实测通道再按斜交角度自动拓宽门洞，水门通航面不参与开门。
+  function connectWallStreets(fort: { walls: { kind: string; pts: ArrayLike<number>; w: number }[]; gates: { x: number; y: number }[]; inside(x: number, y: number): boolean } & LandingFort, g: { edgesNear(x0: number, y0: number, x1: number, y1: number): Iterable<number>; alive: Uint8Array; ea: number[]; eb: number[]; x: Float64Array; y: Float64Array }): void {
     for (const wall of fort.walls) {
       if (wall.kind !== "main") continue;
       const p = wall.pts;
       for (let i = 2; i < p.length; i += 2) {
         const ax = p[i-2], ay = p[i-1], bx = p[i], by = p[i+1];
+        const wx = bx - ax, wy = by - ay, wl = Math.hypot(wx, wy) || 1;
         for (const e of g.edgesNear(Math.min(ax,bx),Math.min(ay,by),Math.max(ax,bx),Math.max(ay,by))) {
           if (!g.alive[e]) continue;
           const u = g.ea[e], v = g.eb[e];
           const hit = segX(ax,ay,bx,by,g.x[u],g.y[u],g.x[v],g.y[v],0);
           if (!hit) continue;
           const x = ax + (bx-ax)*hit[0], y = ay + (by-ay)*hit[0];
-          if (fort.gates.some((q: any): any => Math.hypot(q.x-x,q.y-y) < Math.max(8,wall.w))) continue;
-          const dx = g.x[v]-g.x[u], dy = g.y[v]-g.y[u];
-          const len = Math.hypot(dx,dy) * (fort.inside(g.x[v],g.y[v]) ? -1 : 1);
-          installSideGate(fort, {x,y,ox:dx/len,oy:dy/len});
+          if (fort.gates.some((q) => Math.hypot(q.x-x,q.y-y) < Math.max(8,wall.w))) continue;
+          let ox = wy / wl, oy = -wx / wl;
+          if (fort.inside(x + ox * 6, y + oy * 6)) {
+            ox = -ox;
+            oy = -oy;
+          }
+          installSideGate(fort, {x,y,ox,oy});
         }
       }
     }
   }
-  function measureGatePassages(g: any, fort: any, widths: any) : any{
+  function measureGatePassages(g: { edgesNear(x0: number, y0: number, x1: number, y1: number): Iterable<number>; alive: Uint8Array; ea: number[]; eb: number[]; x: Float64Array; y: Float64Array; ew: Float32Array }, fort: { features: { kind: string; main?: boolean; innerGate?: boolean; x: number; y: number; ang: number; passageWidth?: number }[]; ring?: ArrayLike<number>; wallW: number; hasMainWall(x: number, y: number): boolean } | null | undefined, widths: Map<number, [number, number]>): void {
     if (!fort) return;
     for (const gate of fort.features) {
       if (gate.kind !== "barbican" && (gate.kind !== "gatehouse" || gate.main === void 0 || gate.innerGate)) continue;
@@ -7637,13 +8273,13 @@ const water=site.fbil(site.fine.cd,x,y);
         if (!g.alive[e]) continue;
         const a = g.ea[e], b = g.eb[e];
         const dx = g.x[b] - g.x[a], dy = g.y[b] - g.y[a], length = Math.hypot(dx, dy);
-        if (!length || Math.abs((dx * ux + dy * uy) / length) < 0.45) continue;
+        if (!length || Math.abs((dx * ux + dy * uy) / length) < 0.25) continue;
         const distance = distPtSeg(x, y, g.x[a], g.y[a], g.x[b], g.y[b]);
         if (distance > reach) continue;
         const tapered = widths.get(e);
         const t = Math.max(0, Math.min(1, ((x - g.x[a]) * dx + (y - g.y[a]) * dy) / (length * length)));
-        const widthAt = (offset: any) : any => tapered ? tapered[0] + (tapered[1] - tapered[0]) * offset : g.ew[e];
-        if (distance <= 2) widest = Math.max(widest, widthAt(t));
+        const widthAt = (offset: number): number => tapered ? tapered[0] + (tapered[1] - tapered[0]) * offset : g.ew[e];
+        if (distance <= 2) widest = Math.max(widest, widthForWallOpening(gate, { x, y, ang: Math.atan2(dy, dx), passageWidth: widthAt(t) }));
         if (!ring) continue;
         for (let i = 2; i < ring.length; i += 2) {
           const hit = segX(g.x[a], g.y[a], g.x[b], g.y[b], ring[i - 2], ring[i - 1], ring[i], ring[i + 1], 0);
@@ -7657,7 +8293,7 @@ const water=site.fbil(site.fine.cd,x,y);
     }
   }
   // 城门跨越转角时，门洞可能同时截到两段墙。沿实测通道切开墙身，保留原墙线供地块判定。
-  function cutGateOpening(wall: any, gate: any) : any{
+  function cutGateOpening(wall: { pts: ArrayLike<number>; openings?: { edge: number; x: number; y: number; width: number }[] }, gate: { x: number; y: number; ang: number; s: number; passageWidth: number }): void {
     const { x, y, ang, s, passageWidth } = gate, P = wall.pts;
     const ux = Math.cos(ang), uy = Math.sin(ang);
     const axes = [[ux, uy, .54 * s], [-uy, ux, passageWidth / 2]];
@@ -7691,6 +8327,17 @@ const water=site.fbil(site.fine.cd,x,y);
       gate.s = Math.min(gate.s, Math.max(1.5 * fort.wallW, gate.passageWidth + .8 * fort.wallW));
     for (const gate of gates) for (const wall of fort.walls) {
       if (wall.kind === (gate.innerGate ? "inner" : "main")) cutGateOpening(wall, gate);
+    }
+    // 宫城门、皇城门与院墙门在 palace 墙段上按实测或默认门宽开洞，避免实心宫墙横穿门洞。
+    const palaceWalls = fort.walls.filter((w: { kind: string }) => w.kind === "palace");
+    if (palaceWalls.length) {
+      for (const f of fort.features) {
+        if (f.kind !== "gatehouse" || f.innerGate || !Number.isFinite(f.x) || !Number.isFinite(f.y)) continue;
+        if (!f.seatGate && !f.courtGate && !f.palaceGate && f.main !== undefined) continue;
+        const pw = f.passageWidth > 0 ? f.passageWidth : Math.max(3.6, (f.s || 10) * 0.44);
+        const openingGate = { x: f.x, y: f.y, ang: f.ang || 0, s: f.s || 10, passageWidth: pw };
+        for (const wall of palaceWalls) cutGateOpening(wall, openingGate);
+      }
     }
 
     // 城外接路、滨水路和桥头收束以后，按最终街宽再核对两侧的空地。
@@ -7819,19 +8466,35 @@ const water=site.fbil(site.fine.cd,x,y);
     }
     return out;
   }
-  function ribbonSuburbs(c: any) : any{
+  function ribbonSuburbs(c: any): number {
     const { site, p, input, g, blocks, fort, CP, docks, edgeS } = c;
-    // 无郊区的微型港也要在码头和主街安置居民。只铺镇心第一排，不延伸到外围。
-    const pierHomes=!fort && input.city.ancientPort && input.city.population<500 && CP.suburb==="none";
-    if ((CP.suburb==="none" && !pierHomes) || (!fort?.gates?.length && !p.smallScale)) return 0;
-    const half = site.half, pop = input.city.population, R = rng(hash32(p.seed, "ribbon"));
+    // 沿路留地要计入实际闭合的宅地。河口、狭长谷地和营地常只有少数完整街坊。
+    const camp = CP.regime === "nomad" || CP.regime === "tribal" || CP.regime === "primitive";
+    const pop = camp ? input.city.population : housingStock(input.city);
+    const cottages = !fort && !camp && pop > 0 && p.smallScale > 0 ? cottageShare(pop) : 0;
+    const hamlet = cottages > 0;
+    // 圆舍和毡帐不能靠加层容纳住户，小营地也要按所需面积检查宅地。
+    const openTown = !fort && (camp ? pop > 0 : pop >= 100) && CP.kind !== "pass" && CP.kind !== "fort" &&
+      !input.city.wonderCity && !input.city.deep && !input.city.magicCity && !input.navigation;
+    let land = 0;
+    for (const b of blocks) if (b.kind === BLOCK_KIND.res && !(camp && b.courtFrame)) land += b.area;
+    const landPerPerson = p.tradition === "arctic" || p.tradition === "steppe" ? 55 : 28;
+    const needed = pop * (camp ? 90 : landPerPerson + (62 - landPerPerson) * cottages);
+    const short = openTown && land < needed;
+    const mainStreetOnly = !fort && CP.kind !== "pass" && CP.kind !== "fort" && input.city.population > 0 &&
+      (CP.suburb === "none" || !p.smallScale) && (input.city.population <= 500 ||
+        !blocks.some((b: { kind: number; village?: boolean }) => !b.village && b.kind === BLOCK_KIND.res));
+    const reef = input.city.deep?.aquatic && !fort;
+    if (!short && !mainStreetOnly && (CP.suburb === "none" || !reef && !fort?.gates?.length && !p.smallScale)) return 0;
+    const half = site.half, R = rng(hash32(p.seed, "ribbon"));
     const Lsub = (220 + Math.sqrt(pop) * 2.8)*(1-.48*p.smallScale);
-    const bc = Math.max(4, 2 * half / 1500), bn = Math.ceil(2 * half / bc) + 1, built = new Uint8Array(bn * bn);
+    const bc = Math.max(hamlet ? 2 : 4, 2 * half / 1500), bn = Math.ceil(2 * half / bc) + 1, built = new Uint8Array(bn * bn);
     for (const b of blocks) rasterPoly(built, bn, bc, half, b.face || b.poly, 1);
     for (let e = 0; e < g.ea.length; e++) if (g.alive[e]) rasterLine(built, bn, bc, half, g.x[g.ea[e]], g.y[g.ea[e]], g.x[g.eb[e]], g.y[g.eb[e]], g.ew[e] / 2 + 1, 1);
     for (const d of docks) rasterPoly(built, bn, bc, half, d.poly, 1);
+    if (reef) for (const pr of c.precincts) rasterPoly(built, bn, bc, half, pr.ring, 1);
     for (const s2 of fort?.mask || []) rasterLine(built, bn, bc, half, s2[0], s2[1], s2[2], s2[3], s2[4] + 4, 1);
-    const hit = (x: any, y: any) : any => {
+    const hit = (x: number, y: number): boolean => {
       const i = Math.round((x + half) / bc), j = Math.round((y + half) / bc);
       return i < 0 || j < 0 || i >= bn || j >= bn || built[j * bn + i] === 1;
     };
@@ -7846,26 +8509,26 @@ const water=site.fbil(site.fine.cd,x,y);
       for (const sg of [1, -1]) {
         let sIdx = 0;
         while (fromWall && sIdx < m && fort.dWall(P2[sIdx * 2], P2[sIdx * 2 + 1], clear0 + 2) < clear0) sIdx++;
-        sIdx += Math.round(R() * 3);
-        while (sIdx < m - 3) {
+        sIdx += hamlet ? 0 : Math.round(R() * 3);
+        while (sIdx < m - 3 && (!hamlet || made < Math.ceil(pop / 4))) {
           const sM = sIdx * 4, fall = fromWall ? Math.exp(-1.35 * sM / Lsub) : 0.85;
-          const len = fromWall ? (24 + 70 * R()) * (0.55 + 0.45 * fall) : 18 + 26 * R(), nSeg = Math.max(3, Math.round(len / 4));
+          const len = fromWall ? (24 + 70 * R()) * (0.55 + 0.45 * fall) : 18 - 6 * cottages + (26 - 22 * cottages) * R(), nSeg = Math.max(3, Math.round(len / 4));
           const eIdx = Math.min(m - 1, sIdx + nSeg);
-          const gap = Math.round((fall > 0.6 ? 3 + 5 * R() : 4 + 8 * R() + 22 * (1 - fall)) / 4) + 1;
-          if (R() > 0.2 + 0.85 * fall) {
+          const gap = hamlet ? 1 : Math.round((fall > 0.6 ? 3 + 5 * R() : 4 + 8 * R() + 22 * (1 - fall)) / 4) + 1;
+          if (!hamlet && R() > 0.2 + 0.85 * fall) {
             sIdx = eIdx + gap;
             continue;
           }
           const ax = P2[sIdx * 2], ay = P2[sIdx * 2 + 1], bx = P2[eIdx * 2], by = P2[eIdx * 2 + 1], dl = Math.hypot(bx - ax, by - ay);
           let bend = 0;
           for (let q2 = sIdx + 1; q2 < eIdx; q2++) bend = Math.max(bend, distPtSeg(P2[q2 * 2], P2[q2 * 2 + 1], ax, ay, bx, by));
-          if (dl < 12 || bend > (fromWall ? 3 : 5)) {
+          if (dl < (hamlet ? 10 : 12) || bend > (fromWall ? 3 : 5)) {
             sIdx += Math.max(2, eIdx - sIdx >> 1);
             continue;
           }
           const tx = (bx - ax) / dl, ty = (by - ay) / dl, nx = -ty * sg, ny = tx * sg;
-          let dep = (18 + 22 * R()) * (0.65 + 0.45 * fall);
-          const mk = (d: any) : any => [ax + nx * rw, ay + ny * rw, bx + nx * rw, by + ny * rw, bx + nx * (rw + d), by + ny * (rw + d), ax + nx * (rw + d), ay + ny * (rw + d)];
+          let dep = hamlet ? 11 + 10 * (1 - cottages) + (14 - 10 * cottages) * R() : ((short && camp ? 30 : 18) + 22 * R()) * (0.65 + 0.45 * fall);
+          const mk = (d: number): number[] => [ax + nx * rw, ay + ny * rw, bx + nx * rw, by + ny * rw, bx + nx * (rw + d), by + ny * (rw + d), ax + nx * (rw + d), ay + ny * (rw + d)];
           {
             let free = dep;
             for (const t of [0.1, 0.5, 0.9]) {
@@ -7883,7 +8546,13 @@ const water=site.fbil(site.fine.cd,x,y);
           let q: any = null;
           for (let tries = 0; tries < 3 && !q; tries++, dep *= 0.7) {
             const cand = mk(dep);
-            let ok = dep >= 10 && site.polyDry(cand, 3, 6);
+            let ok = dep >= (hamlet ? 9 : 10) && site.polyDry(cand, 3, 6);
+            if (ok && reef) {
+              const x=(cand[0]+cand[4])/2, y=(cand[1]+cand[5])/2;
+              const floor=site.fine.deep;
+              ok=site.fbil(floor.ridge,x,y)<102 && site.fbil(floor.food,x,y)>56 &&
+                !precinctOverlap(c.precincts,cand);
+            }
             for (let t = 0.08; t <= 0.92 && ok; t += 0.12) for (let w2 = 0.15; w2 <= 1 && ok; w2 += 0.28) {
               const x = ax + (bx - ax) * t + nx * (rw + bend + bc + (dep - bend - bc) * w2), y = ay + (by - ay) * t + ny * (rw + bend + bc + (dep - bend - bc) * w2);
               if (hit(x, y) || site.slopeAt(x, y) > p.maxSlope * 1.3 || Math.abs(x) > edgeS || Math.abs(y) > edgeS || nearWall(x,y)) ok = false;
@@ -7908,6 +8577,7 @@ const water=site.fbil(site.fine.cd,x,y);
             ec[fe] = Math.max(1, cls[Math.min(cls.length - 1, sIdx * 4 / Math.max(1, L) * cls.length | 0)] ?? 2);
             blocks.push({ id: blocks.length, poly: Float32Array.from(pp), edgeCls: Uint8Array.from(ec), kind, density: Math.min(0.85, 0.2 + 0.7 * fall), wealth: 0.22 + 0.1 * R(), bbox: bbox(pp), area: area(pp), face: Float32Array.from(pp), village: true, suburb: true });
             rasterPoly(built, bn, bc, half, pp, 1);
+            land += area(pp);
             made++;
           }
           sIdx = eIdx + gap;
@@ -7918,20 +8588,39 @@ const water=site.fbil(site.fine.cd,x,y);
       // 开放集镇沿连通的过境大路逐段生长，宅后直接接田园，无须先围成完整街坊。
       const connected=connectedNodes(g,c.marketNode);
       for (const qs of c.quays) strips2(qs.pts,[2],qs.w,BLOCK_KIND.harbor,false);
+      // 岸边和谷地只有一侧适合扎营时，按营地用地估算沿路搜索范围，够住即停。
+      const searchRadius = short && camp ? Math.max(c.builtR, Math.sqrt(needed)) : c.builtR;
       // 先占主街两侧，再在镇心补临街短排宅，外缘小道保持稀疏。
-      const ranges = pierHomes ? [1,.8] : [1.24, .72 + .3*p.smallScale, .48 + .32*p.smallScale];
+      const ranges = reef ? [1.54,1.22,1.08] : hamlet ? [1.6, 1.35, 1.25] : short ? [1.65, 1.35, 1] : mainStreetOnly ? [1,.8] : [1.24, .72 + .3*p.smallScale, .48 + .32*p.smallScale];
       for(let cls=0;cls<ranges.length;cls++) for(let e=0;e<g.ea.length;e++) {
         const a=g.ea[e], b=g.eb[e];
+        if(short && land >= needed && (!hamlet || made >= Math.ceil(pop * cottages / 4))) return made;
         if(!g.alive[e] || g.ecls[e]!==cls || g.ebridge[e] || !connected.has(a)) continue;
-        const ax=g.x[a], ay=g.y[a], dx=g.x[b]-ax, dy=g.y[b]-ay;
-        const len=Math.hypot(dx,dy), range=c.builtR*ranges[cls];
-        if(len<18) continue;
-        const t=(projSeg as any)(...c.M,ax,ay,ax+dx,ay+dy);
+        const ax = g.x[a], ay = g.y[a];
+        // 每户四人，街面连院间空隙约 18 米，沿道路两侧分户。
+        const range = hamlet && !reef ? Math.max(c.builtR * ranges[cls], pop * 2.25 * cottages) : searchRadius * ranges[cls];
+        let dx = g.x[b] - ax, dy = g.y[b] - ay, len = Math.hypot(dx, dy), width = g.ew[e];
+        // 沿缓弯延续街面。路口和曲线采样会把一排可用的临街面截成多段短边。
+        if (len < 18 && len > 0 && pop <= 500 && Math.hypot(ax - c.M[0], ay - c.M[1]) <= range) {
+          for (const next of g.adj[b]) {
+            if (next === e || g.ebridge[next] || g.ecls[next] !== cls) continue;
+            const to = g.other(next, b), vx = g.x[to] - ax, vy = g.y[to] - ay;
+            if (dx * vx + dy * vy <= len * len || distPtSeg(g.x[b], g.y[b], ax, ay, g.x[to], g.y[to]) > 1.5) continue;
+            dx = vx; dy = vy; len = Math.hypot(vx, vy);
+            width = Math.max(width, g.ew[next]);
+            break;
+          }
+        }
+        const minFront = hamlet ? 10 : 18;
+        if (len < minFront) continue;
+        const t = projSeg(c.M[0], c.M[1], ax, ay, ax + dx, ay + dy);
         const offset=Math.hypot(ax+t*dx-c.M[0],ay+t*dy-c.M[1]);
         if(offset>=range) continue;
+        // 潮道外侧断续延伸一排宅地，巷子越小、距离越远，留给礁群的间隙越大。
+        if(reef && (offset<.54*c.builtR || R()<.08+.13*cls+.42*(offset/range)**2))continue;
         const radius=Math.sqrt(range*range-offset*offset)/len;
         const lo=Math.max(0,t-radius),hi=Math.min(1,t+radius);
-        if((hi-lo)*len>18) strips2([ax+lo*dx,ay+lo*dy,ax+hi*dx,ay+hi*dy],[cls],g.ew[e],BLOCK_KIND.res,false);
+        if((hi-lo)*len>minFront) strips2([ax+lo*dx,ay+lo*dy,ax+hi*dx,ay+hi*dy],[cls],width,BLOCK_KIND.res,false);
       }
       return made;
     }
@@ -8036,12 +8725,12 @@ const water=site.fbil(site.fine.cd,x,y);
     }
     return [sx / m, sy / m];
   }
-  function blur(F: any, n: number) : Float32Array<ArrayBuffer>{
+  function blur(F: ArrayLike<number>, n: number, stride = 1): Float32Array<ArrayBuffer> {
     const o = new Float32Array(F.length);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       let s = 0, c = 0;
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        const ii = i + di, jj = j + dj;
+        const ii = i + di * stride, jj = j + dj * stride;
         if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
         s += F[jj * n + ii];
         c++;
@@ -8197,10 +8886,10 @@ const water=site.fbil(site.fine.cd,x,y);
     bridges.push(...proposed);
     return out.filter((pc: any) : any => pc.pts.length >= 4);
   }
-  function smoothPiece(site: any, pts: any, cell: any) : any{
+  function smoothPiece(site: FineTownSite, pts: number[], cell: number, beds: RockBed[], margin:number) {
     const s = douglas(pts, cell * 0.55);
-    const c = chaikin(s, 2, (x: any, y: any) : any => !site.wet(x, y, 3));
-    for (let i = 2; i < c.length; i += 2) if (!site.segDry(c[i - 2], c[i - 1], c[i], c[i + 1], 1.5, 3) || !bridgeAvoidsOpenWater(site, c[i - 2], c[i - 1], c[i], c[i + 1])) return pts;
+    const c = chaikin(s, 2, (x, y) => !site.wet(x, y, 3));
+    for (let i = 2; i < c.length; i += 2) if ((beds.length && !wonderClear(beds,c[i-2],c[i-1],c[i],c[i+1],margin)) || !site.segDry(c[i - 2], c[i - 1], c[i], c[i + 1], 1.5, 3) || !bridgeAvoidsOpenWater(site, c[i - 2], c[i - 1], c[i], c[i + 1])) return pts;
     return c;
   }
   function terrainImage(site: any, p: any, urban: any, _input: any) : any{
@@ -8268,19 +8957,21 @@ const water=site.fbil(site.fine.cd,x,y);
     }
     return { w: W2, h: H, px };
   }
-  function contourLines(site: any) : any{
+  function contourLines(site: InstanceType<typeof Site>) {
     const n = site.n;
+    const elev = site.townHills ? Float32Array.from(site.elev, (_, k) =>
+      site.groundAt(site.X(k % n), site.Y(Math.floor(k / n)))) : site.elev;
     let lo = Infinity, hi = -Infinity;
-    for (let k = 0; k < site.elev.length; k++) if (site.land[k] > 0) {
-      lo = Math.min(lo, site.elev[k]);
-      hi = Math.max(hi, site.elev[k]);
+    for (let k = 0; k < elev.length; k++) if (site.land[k] > 0) {
+      lo = Math.min(lo, elev[k]);
+      hi = Math.max(hi, elev[k]);
     }
     if (!isFinite(lo) || hi - lo < 2) return [];
     const steps2 = [1, 2, 5, 10, 20, 25, 50, 100];
-    const iv = steps2.find((v: any) : any => (hi - lo) / v <= (site.fine?.realm?.frost ? 7 : site.fine?.realm ? 13 : 28)) || 100;
+    const iv = steps2.find((v) => (hi - lo) / v <= (site.fine?.realm?.frost ? 7 : site.fine?.realm ? 13 : 28)) || 100;
     const out: any[] = [];
     for (let L = Math.ceil(lo / iv) * iv; L < hi; L += iv) {
-      for (const line of marching(site.elev, n, L)) {
+      for (const line of marching(elev, n, L)) {
         let cur: any[] = [];
         const flush = () : any => {
           if (cur.length >= 6) out.push({ level: L, major: Math.round(L / iv) % 5 === 0, pts: Float32Array.from(chaikin(cur, 1)) });
@@ -8361,7 +9052,7 @@ const water=site.fbil(site.fine.cd,x,y);
     return {veins:Float32Array.from(veins),hot:Float32Array.from(hot),ribs:Float32Array.from(ribs),chips:Float32Array.from(chips)};
   }
   // 由实际地脊、裂谷、冰缝、湿土和坡向决定地表材质。
-  const magicRock: any = [
+  const magicRock = [
     null, null,
     [[159,100,70],[63,53,53],[198,78,30]],
     [[220,238,241],[132,178,201],[52,112,149]],
@@ -8369,8 +9060,12 @@ const water=site.fbil(site.fine.cd,x,y);
     [[98,151,106],[47,97,82],[145,182,116]],
     [[145,128,148],[83,72,105],[37,23,63]],
     [[135,145,104],[74,97,91],[114,86,128]],
-    [[192,182,159],[123,128,127],[95,99,103]]
-  ];
+    [[192,182,159],[123,128,127],[95,99,103]],
+    [[148,170,150],[72,103,97],[67,116,91]],  // 雾海山脉
+    [[223,184,122],[162,115,75],[174,129,81]], // 吞雨沙海
+    [[167,187,112],[90,131,76],[127,163,91]],  // 长春谷地
+    [[159,162,115],[99,113,96],[85,86,104]]   // 雷鸣高原
+  ] as const;
   function frostSoil(c: any,realm: any,k: any,sl: any,noise: any,grit: any) : any{
     const g=realm.frost, ice=g.ice[k]/255, dust=g.moraine[k]/255;
     const blue=g.blue[k]/255, crack=realm.seam[k]/255;
@@ -8390,7 +9085,7 @@ const water=site.fbil(site.fine.cd,x,y);
   function realmSoil(c: any,realm: any,k: any,sl: any,nv: any,grain: any) : any{
     const z = realm.zone[k], h = realm.power[k]/255;
     if (z<2 || !h) return;
-    const cut = realm.seam[k]/255, [high,low,line] = magicRock[z];
+    const cut = realm.seam[k]/255, [high,low,line] = magicRock[z]!;
     const dark = clamp(.29+.95*sl-.95*nv+.19*grain+.42*cut,0,1);
     const crack = z === 2 ? cut**3 * (.46+.19*grain) :
       z === 4 ? cut**2 : z === 3 ? cut**1.7 : cut;
@@ -8505,19 +9200,25 @@ const water=site.fbil(site.fine.cd,x,y);
     }
     return terrainPrepJs(site, input, nf, W2, H, half, s);
   }
-  function terrainImageFine(site: any, p: any, input: any, cover: any) : any{
+  function terrainImageFine(site: any, p: any, input: any, cover: any, builtDistance?: (x:number,y:number)=>number) {
     const fz = site.fine, nf = fz.nf, W2 = Math.min(nf, 1150), H = W2, px = new Uint8ClampedArray(W2 * H * 4), sh2 = new Uint8ClampedArray(W2 * H * 4), half = site.half, s = 2 * half / W2;
     const cl = input.climate, { low, mid, high, forest, garden: garden4, dry: dry3 } = landscapeArt(site.landscape);
     const rock = [150, 142, 130], snowC = [242, 244, 246], sand = [226, 212, 168], meadow = garden4;
     const nz = noise2(hash32(p.seed, "img"));
     const coverTint = [null, null, garden4, forest, garden4, [128, 160, 128], rock, null, dry3, sand];
     const islandSea = site.landscape.archipelago;
-    const warmSea = islandSea && cl.tempC > 18;
+    const warmSea = cl.tempC > 18;
+    // 用同一条测深色带连接河口、浅滩与航道，外海不叠加高频白纹。
+    const shelf = warmSea ? [60, 165, 173] : cl.tempC < 4 ? [91, 143, 165] : [71, 155, 171];
     const dem = fz.dem, depth = fz.depth;
     const rift=fz.realm && siteRift(input);
     const realm=fz.realm, storm=input.city.naturalSite?.proto==="magic-storm";
     const shelfW = Math.max(120, Math.min(420, half * 0.07));
-    const seaShallow = warmSea || cl.tempC > 20 ? [152, 196, 188] : cl.tempC < 4 ? [150, 176, 182] : [146, 186, 184], seaDeep = cl.tempC < 4 ? [86, 118, 142] : [84, 128, 156];
+    const seaShallow = warmSea ? [158, 211, 186] : cl.tempC < 4 ? [153, 190, 199] : [143, 199, 188];
+    const seaDeep = cl.tempC < 4 ? [59, 100, 138] : [51, 111, 150];
+    const seaInk = (q:number,t:number):number => t < .45 ?
+      mixNumber(seaShallow[q], shelf[q], smooth01(t / .45)) :
+      mixNumber(shelf[q], seaDeep[q], smooth01((t - .45) / .55));
     const lakeShallow = [148, 182, 170], lakeDeep = [90, 134, 156];
     const seaM = new Uint8Array(nf * nf);
     let anySea = false;
@@ -8534,7 +9235,7 @@ const water=site.fbil(site.fine.cd,x,y);
     }
     const span = Math.max(40, hi - lo), tspan = Math.max(300, hi - lo), snowLine = cl.snowLineM, tree2 = snowLine - 700;
     const { Es, Ds, demS, depthS } = terrainPrep(site, input, nf, W2, H, half, s);
-    let riverDist: any = null;
+    let riverDist: Float32Array|null = null;
     if (anySea) {
       const rm = new Uint8Array(nf * nf);
       let anyRiver = false;
@@ -8544,7 +9245,7 @@ const water=site.fbil(site.fine.cd,x,y);
       }
       if (anyRiver) riverDist = lfDist(rm, nf, nf, fz.cf);
     }
-    const smooth01 = (t: any) : any => {
+    const smooth01 = (t: number): number => {
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       return t * t * (3 - 2 * t);
     };
@@ -8583,15 +9284,12 @@ const water=site.fbil(site.fine.cd,x,y);
         } else if (islandSea && wetKind === 1) {
           const shoreDistance = Math.min(1, -site.fbil(fz.wd, x, y) / 95);
           const t2 = Math.sqrt(Math.min(1, dp / 9) * Math.max(0, shoreDistance));
-          px[o] = (warmSea ? 151 : 153) - (warmSea ? 63 : 61) * t2;
-          px[o + 1] = (warmSea ? 193 : 177) - (warmSea ? 47 : 45) * t2;
-          px[o + 2] = (warmSea ? 175 : 178) - (warmSea ? 20 : 30) * t2;
+          for (let q = 0; q < 3; q++) px[o+q] = seaInk(q,t2);
         } else if (wetKind === 1 || wetKind === 2) {
           const off = smooth01(-site.fbil(fz.wd, x, y) / shelfW), deep = smooth01(Ds[j * W2 + i] / 6.5);
           const grain = (nz(x / 90, y / 90) - 0.5) * 0.05;
           const t2 = Math.max(0, Math.min(1, Math.pow(off, 0.8) * (0.5 + 0.5 * deep) + grain));
-          const sh = wetKind === 2 ? lakeShallow : seaShallow, dpC = wetKind === 2 ? lakeDeep : seaDeep;
-          for (let q = 0; q < 3; q++) px[o + q] = sh[q] + (dpC[q] - sh[q]) * t2;
+          for (let q = 0; q < 3; q++) px[o+q] = wetKind===1 ? seaInk(q,t2) : mixNumber(lakeShallow[q],lakeDeep[q],t2);
           if (riverDist && wetKind === 1) {
             const plume = Math.pow(1 - smooth01(site.fbil(riverDist, x, y) / 260), 2) * 0.55;
             if (plume > 0.01) {
@@ -8611,11 +9309,16 @@ const water=site.fbil(site.fine.cd,x,y);
               const off = smooth01(-site.fbil(fz.wd, x, y) / shelfW), deep = smooth01(Ds[j * W2 + i] / 6.5);
               const t3 = Math.pow(off, 0.8) * (0.5 + 0.5 * deep), rc = [122, 158, 168];
               for (let q = 0; q < 3; q++) {
-                const sc3 = seaShallow[q] + (seaDeep[q] - seaShallow[q]) * t3, mix = sc3 + (rc[q] - sc3) * 0.55;
+                const sc3 = seaInk(q,t3), mix = sc3 + (rc[q] - sc3) * 0.55;
                 px[o + q] += (mix - px[o + q]) * m;
               }
             }
           }
+        }
+        if (fz.strata) {
+          const strata:WonderStrata=fz.strata;
+          LandmarkTerrain.color(px,o,strata.id,true,site.fbil(strata.weight,x,y),
+            site.fbil(strata.tint,x,y),4*nz(x/23,y/21));
         }
         if (fz.mineral) {
           const gold=site.fbil(fz.mineral,x,y)/255;
@@ -8700,37 +9403,48 @@ const water=site.fbil(site.fine.cd,x,y);
       }else if ((e > snowLine || site.landscape.cover === "ice") && sl < 0.9) c = snowC.slice();
       // 专属地理奇观地质垂直带谱着色（火山玄武岩+熔岩口 / 世界高峰冰川雪顶 / 方山与峡谷沉积岩地层）
       const st = input._siteStyle;
-      if (st) {
+      if (fz.strata && !fz.deep) {
+        const strata:WonderStrata=fz.strata;
+        LandmarkTerrain.color(c,0,strata.id,false,site.fbil(strata.weight,x,y),
+          site.fbil(strata.tint,x,y),strata.id==="nat-dunes" || strata.id==="magic-veil"
+              ? 3*nz(x/9,y/10) : 8*nz(x/13,y/14)+3*Math.sin(.6*e));
+      } else if (st) {
         if (st.proto === "nat-volcano") {
-          const rel = e - st.baseZ;
-          const ashMix = smooth01((rel - 65) / 175) * .56;
-          const basalt = [145,133,115], darkLavaRock = [99,91,83];
-          if (ashMix > 0.01) c = c.map((v: any, q: any) : any => v + (basalt[q] - v) * ashMix);
-          const steepLava = smooth01((sl - 0.22) / 0.35) * smooth01((rel - 40) / 150) * .50;
-          if (steepLava > 0.01) c = c.map((v: any, q: any) : any => v + (darkLavaRock[q] - v) * steepLava);
-          // 破火山口内壁炭岩 + 暗黑玄武岩冷却硬壳间蜿蜒炽热熔岩脉（彻底告别生硬正圆黑胶唱片！）
-          const vWarpR = Math.hypot(x + 28 * fbm(nz, x / 95, y / 95, 3), y + 28 * fbm(nz, x / 95 + 5.1, y / 95 - 3.3, 3));
-          if (vWarpR < st.rimR * 1.35) {
-            const inRim = 1 - smooth01((vWarpR - st.craterR * 0.50) / (st.rimR * 0.80));
-            c = c.map((v: any, q: any) : any => v + (darkLavaRock[q] - v) * inRim * 0.88);
-            const lavaPool = 1 - smooth01(vWarpR / (st.craterR * 0.58));
-            if (lavaPool > 0.02) {
-              const crack = Math.max(0, 1 - Math.abs(fbm(nz, x / 38, y / 38, 3)) * 2.6);
-              const glow = Math.min(1, lavaPool * (0.48 + 0.85 * crack));
-              const hot = glow > 0.62 ? [232, 96, 36] : [168, 54, 28];
-              c = c.map((v: any, q: any) : any => v + (hot[q] - v) * glow);
-              shade = Math.max(shade, 0.70 + 0.30 * glow);
-            }
+          const rel = (e-st.baseZ)/Math.max(160,st.peakZ-st.baseZ);
+          const vent = site.fbil(st.vent,x,y);
+          const aspect = (gx*.75+gy*.55)/Math.sqrt(.28+sl*sl);
+          const grain = nz(x/11,y/12), ash = nz(x/67+2,y/83);
+          const flank = lfStep(-.15,.45,rel+.16*ash+.065*grain);
+          const wall = 1-lfStep(.78,1.18,vent);
+          const scoria = lfStep(.53,.98,rel+.2*ash+.05*grain)*(1-wall);
+          const tone = 16*ash+6*grain+17*aspect-11*lfStep(.22,.8,sl)-31*wall;
+          const basalt = [121+tone+39*scoria,112+tone-9*scoria,104+tone-23*scoria];
+          for(let j=0;j<3;j++) c[j] = mixNumber(c[j],basalt[j],Math.max(flank,wall));
+          if (vent<.58) {
+            const crack = 1-lfStep(0,.21,Math.abs(fbm(nz,x/38,y/38,3)));
+            const glow = (1-lfStep(.22,.5,vent+.077*grain))*(.65+.35*crack);
+            c[0] = mixNumber(c[0],254,glow);
+            c[1] = mixNumber(c[1],58+113*crack,glow);
+            c[2] = mixNumber(c[2],22+37*crack,glow);
+            shade = Math.max(shade,.4+.56*glow);
           }
         } else if (st.proto === "nat-summit") {
-          const aspect=(gx*.79+gy*.52)/Math.sqrt(.20+sl*sl);
-          const grain=nz(x/9,y/11), drift=nz(x/84,y/91), rel=(e-st.baseZ)/Math.max(160,st.peakZ-st.baseZ);
-          const exposed=lfStep(.27,.92,sl-.36*aspect+.28*drift+.07*grain);
-          const flutes=Math.cos((x*.71-y*.43)/6.5+3*drift+1.8*nz(x/34,y/29));
-          const rock=[123+23*aspect,135+23*aspect,143+19*aspect];
-          const snow=[218+22*aspect,229+18*aspect,233+13*aspect];
-          const turf=1-lfStep(.035,.19,rel+.038*drift);
-          c=snow.map((v: any,i: any): any =>mixNumber(mixNumber(v,rock[i],exposed),[172,183,175][i],turf*.57)+3*grain+exposed*(6*flutes+7*drift));
+          const aspect = (gx*.79+gy*.52)/Math.sqrt(.20+sl*sl);
+          const grain = nz(x/9,y/11), drift = nz(x/84,y/91), detail = nz(x/35+3,y/28);
+          const range = Math.max(160,st.peakZ-st.baseZ), rel = (e-st.baseZ)/range;
+          const snowEdge = clamp((snowLine-st.baseZ)/range,.06,.39);
+          // Snow collects on gentle, sheltered shelves. Wind-scoured ribs expose the blue-grey bedrock.
+          const driftLine = rel-snowEdge+.19*drift+.092*detail+.043*grain-.10*aspect;
+          const high = lfStep(-.19,.12,driftLine);
+          const bare = lfStep(.55,1.46,sl-.31*aspect-.62*rel-.32*detail+.16*grain);
+          const coverSnow = high*(1-.95*bare);
+          const rock = [119+22*aspect,128+23*aspect,134+25*aspect];
+          const snow = [215+33*aspect,229+24*aspect,235+17*aspect];
+          const talus = lfStep(.07,.38,rel+.34*sl+.07*drift);
+          for(let j=0;j<3;j++) {
+            const stone = mixNumber(c[j],rock[j]+10*drift+7*detail,talus);
+            c[j] = mixNumber(stone,snow[j],coverSnow)+grain*4;
+          }
         } else if (st.proto === "nat-glacier") {
           const cs=Math.cos(st.heading),sn=Math.sin(st.heading),a=cs*x+sn*y,b=cs*y-sn*x;
           const {ice,main,fissure,moraine,flowBand,head,fall}=glacierSection(a,b,half);
@@ -8752,18 +9466,27 @@ const water=site.fbil(site.fine.cd,x,y);
             : lfStep(.19,.73,sl)*.86;
           const strata = 3*Math.sin(e*.064 + 2*nz(x/92,y/101));
           c = c.map((v: any,i: any): any =>mixNumber(v,[119+strata,113+strata,98+strata][i],rockMix));
-        } else if (st.proto === "nat-mesa" || st.proto === "nat-canyon" || st.proto === "nat-rift") {
-          // 柔和连续沉积岩层理（仅作用于 sl > 0.38 的真正陡峭悬崖，平缓地形保持原版素雅色调，彻底消灭斑马硬条纹！）
+        } else if (st.proto === "nat-mesa") {
+          const grain = nz(x/12,y/11), soil = nz(x/77,y/61), rel = e-st.baseZ;
+          const aspect = (gx*.8+gy*.56)/Math.sqrt(.24+sl*sl);
+          const layer = rel+9*soil+1.7*grain;
+          const beds = 9*Math.sin(layer*.089)+4*Math.sin(layer*.25)+6*grain;
+          const wall = lfStep(.24,.86,sl);
+          const tint = 30*aspect+11*soil;
+          const scrub = lfStep(.08,.61,nz(x/147,y/116)+.45*nz(x/48,y/44)+.22*grain);
+          const cap = [211-43*scrub,178-14*scrub,128-21*scrub];
+          const cliff = [164+beds,105+beds*.82,75+beds*.61];
+          const coverRock = Math.max(wall*.97,lfStep(.12,.55,rel/(st.topZ-st.baseZ))*.93);
+          for(let j=0;j<3;j++) c[j] = mixNumber(c[j],mixNumber(cap[j],cliff[j],wall)+tint+4*grain,coverRock);
+        } else if (st.proto === "nat-canyon" || st.proto === "nat-rift") {
           const band = 0.5 + 0.5 * Math.sin(e * 0.14 + fbm(nz, x / 160, y / 160, 2) * 2.2);
           const cliffTint = [164 + 14 * band, 128 + 10 * band, 98 + 8 * band];
-          const cliffMix = smooth01((sl-.21)/.65)*(st.proto==="nat-mesa"?.96:site.landscape.cover==="ice"?.24:.52);
-          if (cliffMix > 0.01) c = c.map((v: any, q: any) : any => v + (cliffTint[q] - v) * cliffMix);
-          if (st.proto === "nat-mesa" && e > st.baseZ + 85) {
-            const soil=nz(x/77,y/61)*7+nz(x/29+5,y/42)*3;
-            const scrub=lfStep(.08,.61,nz(x/147,y/116)+.45*nz(x/48,y/44))*(1-lfStep(.08,.33,sl));
-            const capRock=[195+soil-29*scrub,171+soil-5*scrub,135+soil-16*scrub];
-            c = c.map((v: any, q: any) : any => v + (capRock[q] - v) * .82 * lfStep(85,170,e-st.baseZ));
-          }
+          const talus = lfStep(.04,.4,sl+.16*nz(x/209,y/181));
+          const cliffMix = (site.landscape.cover==="ice"?.21:.63)*talus;
+          const wash = lfStep(20,220,site.fbil(fz.wd,x,y))*(1-talus)*lfStep(-.75,.11,nz(x/341,y/274));
+          const dust = 11*nz(x/106,y/89)+6*nz(x/28,y/32);
+          for(let i=0;i<3;i++)c[i]=mixNumber(c[i],[195,163,119][i]+dust,.53*wash);
+          if (cliffMix > 0.01) c = c.map((v: number, q: number) => v + (cliffTint[q] - v) * cliffMix);
         }
       }
       if (realm) {
@@ -8878,6 +9601,25 @@ const water=site.fbil(site.fine.cd,x,y);
           c[2]=128+tint+20*shoal-14*sand-12*kelp;
           shade=.56+.69*(shade-.56);
         }
+        // 岩屑在墙脚堆积，贝砂沿水流拖出浅滩。复用实际街坊的距离，城外不再留整圈深槽。
+        if(builtDistance) {
+          const distance=builtDistance(x,y);
+          if(distance<260) {
+            const flow=nz(a/168+1.2,b/67-.5)+.33*nz(a/47,b/23);
+            const width=(d.cave ? 85 : 143)*clamp(1+.55*flow+.32*nv,.32,1.8);
+            const apron=(1-lfStep(5,width,distance))*(1-lfStep(.09,.5,sl))*(1-.63*h);
+            const mottling=grain+18*flow+10*glow;
+            const intensity=apron*(.64+.16*flow);
+            c[0]=mixNumber(c[0],(d.cave ? 163 : 154)+mottling,intensity);
+            c[1]=mixNumber(c[1],(d.cave ? 128 : 167)+mottling,intensity);
+            c[2]=mixNumber(c[2],(d.cave ? 101 : 139)+mottling,intensity);
+          }
+        }
+      }
+      if (fz.deep && fz.strata) {
+        const strata:WonderStrata=fz.strata;
+        LandmarkTerrain.color(c,0,strata.id,false,site.fbil(strata.weight,x,y),
+          site.fbil(strata.tint,x,y),4*nz(x/18,y/17)+1.4*Math.sin(.25*e));
       }
       if(fz.ancient) {
         const a=fz.ancient,h=site.fbil(a.ridge,x,y)/255,facets=nz(x/21,y/16)*16+nz(x/7,y/5)*12;
@@ -8986,32 +9728,50 @@ const water=site.fbil(site.fine.cd,x,y);
     });
     return out;
   }
-  function waterRingsFine(site: any) : any{
+  function waterRingsFine(site: FineTownSite) {
     const fz = site.fine, nf = fz.nf, m = nf + 2, F = new Float32Array(m * m).fill(-1), c = fz.cf, half = site.half;
     for (let j = 0; j < nf; j++) for (let i = 0; i < nf; i++) {
       const d = fz.depth[j * nf + i];
       F[(j + 1) * m + i + 1] = d > -900 ? d : -1;
     }
-    const out: any[] = [];
+    const out: { kind: number; pts: Float32Array }[] = [];
     for (const ring of marching(F, m, 0)) {
-      const pts: any[] = [];
+      const pts: number[] = [];
       for (let i = 0; i < ring.length - 2; i += 2) pts.push(-half + (ring[i] - 1) * c, -half + (ring[i + 1] - 1) * c);
       if (pts.length < 6) continue;
       if (Math.abs(area(pts)) < c * c * 10) continue;
-      let kind = 1;
-      const i0 = Math.round(ring[0] - 1), j0 = Math.round(ring[1] - 1);
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        const ii = Math.max(0, Math.min(nf - 1, i0 + di)), jj = Math.max(0, Math.min(nf - 1, j0 + dj)), kk = fz.kind[jj * nf + ii];
-        if (kk) kind = kk;
+      // 一条等深线可从河道绕到海湾。取每段与水相邻的格点，海、湖、河、塘依次优先。
+      // 只采这条边的水侧，避免隔堤借用另一片水体的类型。
+      let kind = 4;
+      for (let i = 0; i < ring.length - 2 && kind > 1; i += 2) {
+        const x = ring[i] - 1, y = ring[i + 1] - 1;
+        for (let j = Math.max(0, Math.floor(y)); j <= Math.min(nf - 1, Math.ceil(y)); j++) {
+          for (let u = Math.max(0, Math.floor(x)); u <= Math.min(nf - 1, Math.ceil(x)); u++) {
+            const k = j * nf + u;
+            if (fz.depth[k] > 0 && fz.kind[k]) kind = Math.min(kind, fz.kind[k]);
+          }
+        }
       }
       let shore = pts;
       if (kind === 4) {
         const n = pts.length;
-        shore = pts.map((v: any, i: any) : any => 0.75 * v + 0.125 * (pts[(i + n - 2) % n] + pts[(i + 2) % n]));
+        shore = pts.map((v, i) => 0.75 * v + 0.125 * (pts[(i + n - 2) % n] + pts[(i + 2) % n]));
       }
       // 先在原始格距内修圆细渠，再简化轮廓。长边先简化会在转角切掉窄渠的水面。
       const canal=site.input.navigation && kind!==4;
       if(canal)shore=chaikinClosed(shore,1);
+      else if(kind===1 || kind===2) {
+        // Smooth the dense survey before simplification. Leave frame joins,
+        // tributaries and navigable channels on their surveyed coordinates.
+        const n=pts.length;
+        shore=pts.map((v,i)=>{
+          const x=pts[i-i%2], y=pts[i-i%2+1];
+          if(Math.max(Math.abs(x),Math.abs(y))>half-3*c) return v;
+          const q=Math.round((y+half)/c)*nf+Math.round((x+half)/c);
+          if(fz.rd && fz.rd[q]<4*c) return v;
+          return (6*v+4*(pts[(i+n-2)%n]+pts[(i+2)%n])+pts[(i+n-4)%n]+pts[(i+4)%n])/16;
+        });
+      }
       const tolerance = c * (canal ? .16 : kind === 4 ? 0.22 : 0.45);
       let simp = douglas(shore.concat([shore[0], shore[1]]), tolerance).slice(0, -2);
       if (simp.length < 6) continue;

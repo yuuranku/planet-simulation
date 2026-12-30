@@ -18,6 +18,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -32,6 +33,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -50,11 +52,19 @@ const (
 )
 
 var mimeOverrides = map[string]string{
-	".js":   "text/javascript",
-	".mjs":  "text/javascript",
-	".css":  "text/css",
-	".webp": "image/webp",
-	".wasm": "application/wasm",
+	".html":  "text/html; charset=utf-8",
+	".js":    "text/javascript",
+	".mjs":   "text/javascript",
+	".css":   "text/css",
+	".json":  "application/json",
+	".svg":   "image/svg+xml",
+	".webp":  "image/webp",
+	".jpg":   "image/jpeg",
+	".png":   "image/png",
+	".ttf":   "font/ttf",
+	".woff2": "font/woff2",
+	".wasm":  "application/wasm",
+	".zip":   "application/zip",
 }
 
 func exeDir() string {
@@ -69,29 +79,27 @@ func exeDir() string {
 }
 
 func findSite(flagSite string) (string, error) {
-	candidates := []string{}
-	if flagSite != "" {
-		candidates = append(candidates, flagSite)
+	if flagSite == "" {
+		flagSite = os.Getenv("PLANET_SITE")
 	}
-	if env := os.Getenv("PLANET_SITE"); env != "" {
-		candidates = append(candidates, env)
-	}
-	ed := exeDir()
-	cwd, _ := os.Getwd()
-	candidates = append(candidates,
-		filepath.Join(ed, "site"),
-		filepath.Join(cwd, "site"),
-		filepath.Join(ed, "..", "site"),
-		filepath.Join(cwd, "..", "site"),
-	)
-	for _, c := range candidates {
-		if st, err := os.Stat(filepath.Join(c, "index.html")); err == nil && !st.IsDir() {
-			abs, err := filepath.Abs(c)
-			if err == nil {
-				return abs, nil
-			}
-			return c, nil
+	candidates := []string{flagSite}
+	if flagSite == "" {
+		ed := exeDir()
+		cwd, _ := os.Getwd()
+		candidates = []string{
+			filepath.Join(ed, "site"),
+			filepath.Join(cwd, "site"),
+			filepath.Join(ed, "..", "site"),
+			filepath.Join(cwd, "..", "site"),
 		}
+	}
+	for _, c := range candidates {
+		if st, err := os.Stat(filepath.Join(c, "index.html")); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
+			return filepath.Abs(c)
+		}
+	}
+	if flagSite != "" {
+		return "", fmt.Errorf("指定的站点目录 %q 缺少可用的 index.html，请检查 -site 或 PLANET_SITE", flagSite)
 	}
 	return "", errors.New("未找到网页文件。请完整解压压缩包，不要移动或删除其中的文件。")
 }
@@ -105,15 +113,103 @@ type handler struct {
 	configPath     string
 	lockReason     string
 	dataMu         sync.RWMutex
-	importMu       sync.Mutex
+	writeGate      sync.RWMutex
+	importOnce     sync.Once
+	importSlot     chan struct{}
+	pickMu         sync.Mutex
+	migrating      atomic.Bool
+	deletedWorlds  map[string]time.Time
 	saveLock       *os.File
 }
 
+// enterWrite 为所有写/删数据路由提供迁移屏障：迁移期间立即 503，非迁移期持有读门锁，
+// 确保 handleLocationSet 获取 writeGate.Lock() 后所有在途流式写均已彻底结束，消除 TOCTOU 竞态。
+func (h *handler) enterWrite(w http.ResponseWriter) bool {
+	h.writeGate.RLock()
+	if h.migrating.Load() {
+		h.writeGate.RUnlock()
+		http.Error(w, "正在迁移存档，请稍候重试", http.StatusServiceUnavailable)
+		return false
+	}
+	return true
+}
+
+func (h *handler) worldDeletedAtLocked(worldID string) (time.Time, bool) {
+	if worldID == "" || len(h.deletedWorlds) == 0 {
+		return time.Time{}, false
+	}
+	ts, ok := h.deletedWorlds[worldID]
+	if !ok || time.Since(ts) > deletedWorldTombstoneTTL {
+		return time.Time{}, false
+	}
+	return ts, true
+}
+
+const deletedWorldTombstoneTTL = 2 * time.Minute
+
+func (h *handler) markWorldDeletedLocked(worldID string) {
+	if worldID == "" {
+		return
+	}
+	if h.deletedWorlds == nil {
+		h.deletedWorlds = map[string]time.Time{}
+	}
+	now := time.Now()
+	for id, ts := range h.deletedWorlds {
+		if now.Sub(ts) > deletedWorldTombstoneTTL {
+			delete(h.deletedWorlds, id)
+		}
+	}
+	h.deletedWorlds[worldID] = now
+}
+
+func (h *handler) isWorldDeletedLocked(worldID string) bool {
+	if worldID == "" || len(h.deletedWorlds) == 0 {
+		return false
+	}
+	ts, ok := h.deletedWorlds[worldID]
+	if !ok {
+		return false
+	}
+	return time.Since(ts) <= deletedWorldTombstoneTTL
+}
+
+func (h *handler) clearDeletedWorldsFromStoreLocked(key string, raw []byte) {
+	if len(h.deletedWorlds) == 0 {
+		return
+	}
+	if key == "earth-world" {
+		delete(h.deletedWorlds, "earth-personal")
+		return
+	}
+	if key != "worlds" {
+		return
+	}
+	var recs []worldRecordLite
+	if err := json.Unmarshal(raw, &recs); err != nil {
+		return
+	}
+	for _, rec := range recs {
+		delete(h.deletedWorlds, worldIDForRecord(rec))
+	}
+}
+
 func claimSaveDirectory(dir string) (*os.File, error) {
+	if _, err := saveDirExists(dir); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return nil, err
 	}
-	return openSaveLock(filepath.Join(dir, ".planet-save.lock"))
+	lockPath := filepath.Join(dir, ".planet-save.lock")
+	if info, err := os.Lstat(lockPath); err == nil {
+		if !info.Mode().IsRegular() || isSaveLink(info) || info.Size() != 0 {
+			return nil, fmt.Errorf("存档锁文件异常：%s", lockPath)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return openSaveLock(lockPath)
 }
 
 func (h *handler) releaseSaveDirectory() {
@@ -128,7 +224,6 @@ func (h *handler) releaseSaveDirectory() {
 type cacheControlWriter struct {
 	http.ResponseWriter
 	allowImmutable bool
-	mimeOverride   string
 	wroteHeader    bool
 }
 
@@ -139,9 +234,6 @@ func (w *cacheControlWriter) WriteHeader(code int) {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
-		}
-		if w.mimeOverride != "" && (code == http.StatusOK || (code == http.StatusPartialContent && !strings.HasPrefix(strings.ToLower(w.Header().Get("Content-Type")), "multipart/"))) {
-			w.Header().Set("Content-Type", w.mimeOverride)
 		}
 	}
 	w.ResponseWriter.WriteHeader(code)
@@ -154,7 +246,19 @@ func (w *cacheControlWriter) Write(p []byte) (int, error) {
 	return w.ResponseWriter.Write(p)
 }
 
+// 保留 net/http 对大文件的流式复制优化，避免包装器迫使每次响应新分配复制缓冲。
+func (w *cacheControlWriter) ReadFrom(src io.Reader) (int64, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	return io.Copy(w.ResponseWriter, src)
+}
+
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !isLocalLoopbackHost(r.Host) {
+		http.Error(w, "仅允许本机回环访问", http.StatusForbidden)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, worldDataPrefix) {
 		h.serveWorldData(w, r)
 		return
@@ -169,16 +273,28 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	// Allow the simulation worker to share bounded market batches with its children.
+	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+	w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
+	lowerPath := strings.ToLower(r.URL.Path)
+	ext := filepath.Ext(lowerPath)
+	if strings.HasSuffix(lowerPath, "/") {
+		ext = ".html"
+	}
+	// 在 FileServer 查系统 MIME 表前给出类型，避免 Windows 首次请求遍历注册表。
+	// 后续由 FileServer 自己处理错误页、304 及 multipart/byteranges 的响应头。
+	if ct := mimeOverrides[ext]; ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
 	allowImmutable := false
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		qv := r.URL.Query()
-		lowerPath := strings.ToLower(r.URL.Path)
-		if (qv.Has("v") || qv.Has("build")) && !strings.HasSuffix(lowerPath, ".html") && !strings.HasSuffix(lowerPath, "/") {
+		isMutableManifest := lowerPath == "/__mods/sw.js" || lowerPath == "/mod-catalog.json" || lowerPath == "/manifest.json"
+		if (qv.Get("v") != "" || qv.Get("build") != "") && ext != ".html" && !isMutableManifest {
 			allowImmutable = true
 		}
 	}
-	ct := mimeOverrides[strings.ToLower(filepath.Ext(r.URL.Path))]
-	cw := &cacheControlWriter{ResponseWriter: w, allowImmutable: allowImmutable, mimeOverride: ct}
+	cw := &cacheControlWriter{ResponseWriter: w, allowImmutable: allowImmutable}
 	h.handler.ServeHTTP(cw, r)
 }
 
@@ -195,54 +311,85 @@ func isPortUnavailable(err error) bool {
 	return false
 }
 
-// startLocal 按与 Python 版相同的顺序试端口；已在运行时返回 (port, nil, nil)。
-func startLocal(site string, portFile string, build []byte, wantSha string) (int, net.Listener, error) {
-	entry, err := os.ReadFile(filepath.Join(site, "index.html"))
-	if err != nil {
-		return 0, nil, err
+func probeClient() *http.Client {
+	return &http.Client{
+		Timeout:       350 * time.Millisecond,
+		Transport:     &http.Transport{Proxy: nil},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+}
+
+// 自解压前的探测和实际监听使用同一端口顺序。
+func localPorts(portFile string) []int {
 	preferred := DefaultPort
 	if data, err := os.ReadFile(portFile); err == nil {
-		if v, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+		if v, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && v >= DefaultPort && v < DefaultPort+PortRange {
 			preferred = v
 		}
 	}
 	ports := make([]int, 0, PortRange)
+	ports = append(ports, preferred)
 	for p := DefaultPort; p < DefaultPort+PortRange; p++ {
-		ports = append(ports, p)
-	}
-	for i, p := range ports {
-		if p == preferred && i != 0 {
-			copy(ports[1:i+1], ports[:i])
-			ports[0] = p
-			break
+		if p != preferred {
+			ports = append(ports, p)
 		}
 	}
+	return ports
+}
 
-	client := &http.Client{
-		Timeout:   350 * time.Millisecond,
-		Transport: &http.Transport{Proxy: nil},
+// startLocal 按与 Python 版相同的顺序试端口；已在运行时返回 (port, nil, nil)。
+func startLocal(site string, ports []int, build []byte, wantSha, directoryID string) (int, net.Listener, error) {
+	entry, err := os.ReadFile(filepath.Join(site, "index.html"))
+	if err != nil {
+		return 0, nil, err
 	}
+	client := probeClient()
+	defer client.CloseIdleConnections()
 	for _, port := range ports {
 		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 		ln, err := net.Listen("tcp", addr)
 		if err == nil {
-			return port, ln, nil
+			return ln.Addr().(*net.TCPAddr).Port, ln, nil
 		}
 		if !isPortUnavailable(err) {
 			return 0, nil, err
 		}
 		// 端口被占：探一下是不是同版本实例已经在跑。
-		if sameInstance(client, port, build, entry, wantSha) {
+		if sameInstance(client, port, build, entry, site, wantSha, directoryID) {
 			return port, nil, nil
 		}
 	}
 	return 0, nil, errors.New("预留的本机端口都在使用中")
 }
 
-// wantSha 非空（单文件渠道）时，运行实例的 manifest 内容哈希必须与内嵌一致才算同版实例；
-// 同版本重新打包只改了引擎资源时不会误开旧页面。开发/ZIP 模式 wantSha 为空，保持原行为。
-func sameInstance(client *http.Client, port int, build, entry []byte, wantSha string) bool {
+// scripts/mod-catalog.cjs 的 build 由全部运行文件和入口信息计算，同版本重建也会变化。
+func catalogBuild(r io.Reader) string {
+	const maxSize = 2 << 20
+	data, err := io.ReadAll(io.LimitReader(r, maxSize+1))
+	var catalog struct {
+		Build string `json:"build"`
+	}
+	if err != nil || len(data) > maxSize || json.Unmarshal(data, &catalog) != nil || !blobNameRe.MatchString(catalog.Build) {
+		return ""
+	}
+	return catalog.Build
+}
+
+func probeDirectory(client *http.Client, base string) string {
+	resp, err := client.Get(base + worldDataPrefix + "ping")
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 256))
+	id := resp.Header.Get(directoryIDHeader)
+	if resp.StatusCode != http.StatusOK || !blobNameRe.MatchString(id) {
+		return ""
+	}
+	return id
+}
+
+func sameInstance(client *http.Client, port int, build, entry []byte, site, wantSha, directoryID string) bool {
 	base := "http://127.0.0.1:" + strconv.Itoa(port)
 	resp, err := client.Get(base + IdentityPath)
 	if err != nil {
@@ -250,16 +397,20 @@ func sameInstance(client *http.Client, port int, build, entry []byte, wantSha st
 	}
 	defer resp.Body.Close()
 	got, err := io.ReadAll(io.LimitReader(resp.Body, int64(len(build))+1))
-	if err != nil || string(got) != string(build) {
+	if err != nil || resp.StatusCode != http.StatusOK || string(got) != string(build) {
 		return false
 	}
-	resp2, err := client.Get(base + "/index.html")
+	resp2, err := client.Get(base + "/")
 	if err != nil {
 		return false
 	}
 	defer resp2.Body.Close()
 	head, err := io.ReadAll(io.LimitReader(resp2.Body, int64(len(entry))+1))
-	if err != nil || string(head) != string(entry) {
+	if err != nil || resp2.StatusCode != http.StatusOK || string(head) != string(entry) {
+		return false
+	}
+	// 同站点也可能服务于另一个存档目录。没有原生目录身份的实例不能复用。
+	if directoryID == "" || probeDirectory(client, base) != directoryID {
 		return false
 	}
 	if wantSha != "" {
@@ -273,11 +424,24 @@ func sameInstance(client *http.Client, port int, build, entry []byte, wantSha st
 			return false
 		}
 		m, perr := parseManifest(data)
-		if perr != nil || m.PayloadSha256 != wantSha {
-			return false
-		}
+		return perr == nil && m.Version != "" && m.PayloadSha256 == wantSha
 	}
-	return true
+	// 仅在候选实例通过前面的检查后读取清单，首次启动不增加磁盘读取。
+	local, err := os.Open(filepath.Join(site, "mod-catalog.json"))
+	if err != nil {
+		return false
+	}
+	want := catalogBuild(local)
+	local.Close()
+	if want == "" {
+		return false
+	}
+	remote, err := client.Get(base + "/mod-catalog.json")
+	if err != nil {
+		return false
+	}
+	defer remote.Body.Close()
+	return remote.StatusCode == http.StatusOK && catalogBuild(remote.Body) == want
 }
 
 func openBrowser(url string) bool {
@@ -324,75 +488,74 @@ func (s *service) close() {
 // window 标签构建是 planet-app（同一进程内Serve 并开窗口跳到这里，见 window_*.go）。
 // 报错字符串与旧入口打印逐字一致，由调用方决定打印或呈现方式。
 func startService(siteFlag string, dataDirFlag string, noBrowser bool) (*service, error) {
+	dataCfg, err := resolveWorldDataConfig(dataDirFlag)
+	if err != nil {
+		return nil, fmt.Errorf("无法确定存档目录，请检查存档设置或用 -data-dir 指定存档目录：%w", err)
+	}
 	// 单文件渠道（docs/packaging.md §5）：无显式 -site 时先走自解压；
-	// 命中已运行的同版本实例直接复用；失败回退旧查找不阻断启动。
+	// 解压失败时不能改用当前目录中碰巧存在的另一版页面。
 	explicitSite := siteFlag != "" || os.Getenv("PLANET_SITE") != ""
 	site := ""
 	payloadSha := ""
 	portFile := filepath.Join(exeDir(), PortFileName)
 	if !explicitSite && hasEmbeddedPayload() {
-		res, rerr := resolveEmbedded()
+		res, rerr := resolveEmbedded(directoryFingerprint(dataCfg.dataDir))
 		if rerr != nil {
-			fmt.Printf("自解压 payload 失败，回退到旧查找：%v\n", rerr)
-		} else if res.runningPort > 0 {
-			ver := AppVersion
-			if res.runningVersion != "" && res.runningVersion != AppVersion {
+			return nil, fmt.Errorf("自解压网页资源失败：%w", rerr)
+		}
+		if res.runningPort > 0 {
+			ver := res.runningVersion
+			if ver != AppVersion {
 				ver = "更新版本 " + res.runningVersion
-			} else if res.runningBuild != "" && res.runningBuild != Build {
-				// 已有更新版本在运行：打开它的页面，本进程不解压、不覆盖、不另起服务。
-				ver = "更新版本（构建 " + res.runningBuild + "）"
 			}
-			urlVer := AppVersion
-			if res.runningVersion != "" {
-				urlVer = res.runningVersion
-			}
-			url := fmt.Sprintf("http://127.0.0.1:%d/?v=%s", res.runningPort, urlVer)
+			url := fmt.Sprintf("http://127.0.0.1:%d/?v=%s", res.runningPort, res.runningVersion)
 			fmt.Printf("星球推演 %s 已启动。\n%s\n", ver, url)
 			if !noBrowser && !openBrowser(url) {
 				fmt.Println("请在浏览器中打开上面的地址。")
 			}
 			return &service{url: url, reused: true}, nil
-		} else {
-			site = res.siteDir
-			payloadSha = res.payloadSha256
-			portFile = filepath.Join(res.stateDir, PortFileName)
 		}
-	}
-	if site == "" {
-		var err error
+		site = res.siteDir
+		payloadSha = res.payloadSha256
+		portFile = filepath.Join(res.stateDir, PortFileName)
+	} else {
 		site, err = findSite(siteFlag)
 		if err != nil {
 			return nil, err
 		}
 	}
-	build := []byte(Build)
+	return serveSite(site, dataCfg, noBrowser, payloadSha, portFile, localPorts(portFile))
+}
 
-	port, listener, err := startLocal(site, portFile, build, payloadSha)
+func serveSite(site string, dataCfg worldDataResolution, noBrowser bool, payloadSha, portFile string, ports []int) (*service, error) {
+	build := []byte(Build)
+	port, listener, err := startLocal(site, ports, build, payloadSha, directoryFingerprint(dataCfg.dataDir))
 	if err != nil {
 		return nil, fmt.Errorf("本机服务启动失败，%v", err)
 	}
 
 	// One writer per directory across browser origins. Claim before recording a port or opening a page.
-	var dataCfg worldDataResolution
 	var saveLock *os.File
-	if listener != nil {
-		dataCfg, err = resolveWorldDataConfig(dataDirFlag)
+	if listener != nil && dataCfg.dataDir != "" {
+		saveLock, err = claimSaveDirectory(dataCfg.dataDir)
 		if err != nil {
-			fmt.Printf("本机数据目录不可用（页面将回退浏览器存储）：%v\n", err)
-			dataCfg.dataDir = ""
-		} else if dataCfg.dataDir != "" {
-			saveLock, err = claimSaveDirectory(dataCfg.dataDir)
-			if err != nil {
-				listener.Close()
-				return nil, fmt.Errorf("存档目录正在使用或不可写，请使用已打开的启动器或选择其他目录：%s (%v)", dataCfg.dataDir, err)
+			listener.Close()
+			if port != DefaultPort {
+				return nil, fmt.Errorf("存档目录正在使用或不可写（检测到另一星球推演实例或不同版本正在占用此目录，请先关闭旧窗口，或通过 -data-dir 指定独立存档目录）：%s (%v)", dataCfg.dataDir, err)
 			}
-			fmt.Printf("存档目录：%s\n", dataCfg.dataDir)
+			return nil, fmt.Errorf("存档目录正在使用或不可写，请使用已打开的启动器或选择其他目录：%s (%v)", dataCfg.dataDir, err)
 		}
+		if err := prepareSaveDirectory(dataCfg.dataDir); err != nil {
+			saveLock.Close()
+			listener.Close()
+			return nil, err
+		}
+		fmt.Printf("存档目录：%s\n", dataCfg.dataDir)
 	}
 
 	// 与 Python 版一致：端口不是默认端口、或端口记录文件已存在时回写。
 	if _, serr := os.Stat(portFile); port != DefaultPort || serr == nil {
-		if werr := os.WriteFile(portFile, []byte(strconv.Itoa(port)), 0o644); werr != nil {
+		if werr := writeFileAtomic(filepath.Dir(portFile), filepath.Base(portFile), []byte(strconv.Itoa(port)), false); werr != nil {
 			fmt.Println("本目录不可写，本次使用的端口无法保存。")
 		}
 	}
@@ -426,6 +589,8 @@ func startService(siteFlag string, dataDirFlag string, noBrowser bool) (*service
 	srv := &http.Server{
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 	// 浏览器加载六十多个引擎脚本时复用长连接，Go 默认即支持 HTTP/1.1 keep-alive。
 	return &service{url: url, listener: listener, srv: srv, handler: h}, nil
@@ -435,12 +600,19 @@ func main() {
 	if windowBuild {
 		os.Exit(runWindow())
 	}
-	siteFlag := flag.String("site", "", "site 目录路径（默认在 exe 旁或当前目录下查找）")
+	var siteFlag string
+	flag.Func("site", "site 目录路径（默认在 exe 旁或当前目录下查找）", func(value string) error {
+		if strings.TrimSpace(value) == "" {
+			return errors.New("站点目录不能为空")
+		}
+		siteFlag = value
+		return nil
+	})
 	dataDirFlag := flag.String("data-dir", "", "自定义本机存档目录路径（可选，优先于界面设置）")
 	noBrowser := flag.Bool("no-browser", false, "不自动打开浏览器")
 	flag.Parse()
 
-	svc, err := startService(*siteFlag, *dataDirFlag, *noBrowser)
+	svc, err := startService(siteFlag, *dataDirFlag, *noBrowser)
 	if err != nil {
 		fmt.Println(err.Error())
 		os.Exit(1)

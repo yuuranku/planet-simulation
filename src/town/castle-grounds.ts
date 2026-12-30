@@ -287,7 +287,10 @@
     }
   }
   function lordSeatPlan(block: any, poly: any, F: any, wood: boolean, culture: string): any {
-    const roofs: any[] = [], yards: any[] = [], walls: any[] = [], lanes: any[] = [];
+    const roofs: { poly: number[]; use: string; kind: number; tone: number; height: number; axis: number }[] = [],
+      yards: { poly: number[]; kind: number }[] = [],
+      walls: number[][] = [],
+      lanes: number[][] = [];
     const { W: W2, D } = F, variant = block.kitVariant ?? 0;
     const { axis, hall: hall3, back, throat, mirror } = PLANS[variant] ?? PLANS[0];
     const reflect = (u: number) => mirror ? 1 - u : u;
@@ -424,11 +427,11 @@
       walk(P2(hall3, privateLane), P2(hall3, back - depth / (2 * D)), 3.1);
     }
     const chapelU = 0.86, chapelV = front + 0.125;
-    const chapelD = Math.min(27, D * 0.15), chapelW = Math.min(15, W2 * 0.12);
+    const chapelW = Math.min(15, W2 * 0.12), chapelD = mid ? Math.min(20, chapelW * 1.35, D * 0.14) : Math.min(27, D * 0.15);
     roof2(chapelU, chapelV, chapelW, chapelD, "chapel", mid ? ROOF.dome : ROOF.gable, mid ? 14 : 1, 4);
     if (wide) {
       if (!mid) roof2(chapelU, chapelV - chapelD / (2 * D) - 3.9 / D, 7.8, 7.8, "chapel-tower", ROOF.tower, 1, 5);
-      else roof2(chapelU, chapelV + (chapelD + 8) / (2 * D), chapelW * 0.95, 8, "prayer-porch", ROOF.flat, 12, 2);
+      else roof2(chapelU, chapelV + (chapelD + 11.2) / (2 * D), chapelW * 0.92, 8, "prayer-porch", ROOF.flat, 12, 2);
     }
     walk(P2(hall3, chapelV), P2(chapelU - chapelW / (2 * W2), chapelV), 3.2);
     const kitchenW = Math.min(16, W2 * 0.135), kitchenD = Math.min(30, D * 0.15);

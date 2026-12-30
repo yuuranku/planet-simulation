@@ -8,6 +8,7 @@
     /* 世界与实景共用面板和交互，按地点切换数据与坐标系；内存照片池跨实例共享。 */
     const sharedPhotos = new Map();
     const pendingPhotos = new Map(); // id -> Set<() => void>，防止空串占位锁死与跨实例不重绘
+    const missingPhotos = new Set(); // 已确认本机缺失的照片 ID 负缓存，防止每次重绘轰炸存储层
     function makeEvidence(G, cfg) {
     const BASE = 'evidence/';
     const PIN_SCALE = 0.11; // 图钉素材像素 → 屏幕像素
@@ -102,8 +103,26 @@
     const isSheet = it => it && (it.kind === 'paper' || it.kind === 'frame' || it.kind === 'photo');
     const isClip = it => it && it.kind === 'prop' && (assetOf(it) || {}).group === 'clip';
     const pinName = p => (catById.get(p.style) || {}).name || '图钉';
-    function commit() { S.undo.push(JSON.stringify(S.doc)); if (S.undo.length > 60)
-        S.undo.shift(); S.redo.length = 0; }
+    let undoTokenSeq = 0;
+    const undoTokens = [];
+    function commit() {
+        const token = ++undoTokenSeq;
+        S.undo.push(JSON.stringify(S.doc));
+        undoTokens.push(token);
+        if (S.undo.length > 60) {
+            S.undo.shift();
+            undoTokens.shift();
+        }
+        S.redo.length = 0;
+        return token;
+    }
+    function rollbackCommit(token) {
+        if (token == null || !S.undo.length || !undoTokens.length) return false;
+        if (undoTokens[undoTokens.length - 1] !== token) return false;
+        S.undo.pop();
+        undoTokens.pop();
+        return true;
+    }
     let saveT = 0;
     const persistNow = () => { if (cfg.persist)
         cfg.persist(S.doc);
@@ -132,10 +151,24 @@
         renderList();
         notify();
     }
-    function undo() { if (!S.undo.length)
-        return; S.redo.push(JSON.stringify(S.doc)); S.doc = normDoc(JSON.parse(S.undo.pop())); afterRestore(); }
-    function redo() { if (!S.redo.length)
-        return; S.undo.push(JSON.stringify(S.doc)); S.doc = normDoc(JSON.parse(S.redo.pop())); afterRestore(); }
+    function undo() {
+        cancelActiveDrag();
+        if (!S.undo.length)
+            return;
+        S.redo.push(JSON.stringify(S.doc));
+        S.doc = normDoc(JSON.parse(S.undo.pop()));
+        if (undoTokens.length) undoTokens.pop();
+        afterRestore();
+    }
+    function redo() {
+        cancelActiveDrag();
+        if (!S.redo.length)
+            return;
+        S.undo.push(JSON.stringify(S.doc));
+        undoTokens.push(++undoTokenSeq);
+        S.doc = normDoc(JSON.parse(S.redo.pop()));
+        afterRestore();
+    }
     function afterRestore() { S.sel = null; exitEdit(true); clearDom(); changed(true); }
     const safeToken = (v, fb) => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v)) ? v : fb;
     const safeColor = (v, fb) => (typeof v === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(v)) ? v : fb;
@@ -190,14 +223,22 @@
             if (Array.isArray(it.binds)) it.binds = it.binds.map(b => safeToken(b, '')).filter(Boolean);
             else delete it.binds;
             if (it.photo && typeof it.photo === 'object') {
-                it.photo.id = safeToken(it.photo.id, '');
-                it.photo.filter = safeToken(it.photo.filter, 'none');
+                const pid = safeToken(it.photo.id, '');
+                if (!pid) {
+                    delete it.photo;
+                } else {
+                    it.photo.id = pid;
+                    it.photo.filter = safeToken(it.photo.filter, 'none');
+                }
             }
             if (Array.isArray(it.blocks)) {
-                it.blocks = it.blocks.filter(b => b && typeof b === 'object');
+                const validBlocks = [];
                 for (const b of it.blocks) {
+                    if (!b || typeof b !== 'object') continue;
                     if (b.type === 'photo') {
-                        b.photo = safeToken(b.photo, '');
+                        const bp = safeToken(b.photo, '');
+                        if (!bp) continue;
+                        b.photo = bp;
                         b.filter = safeToken(b.filter, 'none');
                         b.border = b.border === 'none' ? 'none' : undefined;
                     } else {
@@ -210,7 +251,9 @@
                     b.w = Number.isFinite(+b.w) ? +b.w : 0.6;
                     b.r = Number.isFinite(+b.r) ? +b.r : 0;
                     if (b.fs !== undefined) b.fs = Number.isFinite(+b.fs) ? +b.fs : 1;
+                    validBlocks.push(b);
                 }
+                it.blocks = validBlocks;
             } else {
                 it.blocks = [];
             }
@@ -293,25 +336,96 @@
     }
     function deletePin(p) { S.doc.pins = pins().filter(x => x !== p); S.doc.threads = threads().filter(t => t.a !== p.id && t.b !== p.id); if (S.threadFrom === p.id)
         S.threadFrom = null; }
-    /* ---------------- 照片存储（IndexedDB，与世界记录分开，导出时打进世界文件） ---------------- */
+    /* ---------------- 照片存储（桌面原生优先写 photos KV，兼容浏览器 IndexedDB，导出时打进世界文件） ---------------- */
     const photoDb = (() => {
         const open = () => G0.WorldStore.openDb('planet-evidence-1', 1, 'photos');
         const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('photos', mode), q = fn(t.objectStore('photos')); t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error || Error('照片存储中断')); }));
+        const getRepo = async () => {
+            const repo = G0.WorldRepository;
+            if (!repo || typeof repo.detectNative !== 'function') return null;
+            return await repo.detectNative().catch(() => false) ? repo : null;
+        };
+        const decodeNativePhoto = (raw) => {
+            if (typeof raw !== 'string' || !raw) return null;
+            if (raw.startsWith('data:')) return raw;
+            try {
+                const parsed = JSON.parse(raw);
+                return typeof parsed === 'string' ? parsed : null;
+            } catch (_) {
+                return null;
+            }
+        };
+        const readState = async (k) => {
+            const repo = await getRepo();
+            let nativeTransientError = false;
+            if (repo) {
+                try {
+                    const nativeRaw = await repo.nativeGetKV('photos', k);
+                    const decoded = decodeNativePhoto(nativeRaw);
+                    if (decoded) return { value: decoded, definitiveMissing: false };
+                } catch (_) {
+                    nativeTransientError = true;
+                }
+            }
+            try {
+                const v = await tx('readonly', s => s.get(k));
+                if (typeof v === 'string') return { value: v, definitiveMissing: false };
+                return { value: null, definitiveMissing: !nativeTransientError };
+            } catch (_) {
+                return { value: null, definitiveMissing: false };
+            }
+        };
+        const assertRepoWritable = async () => {
+            const repo = G0.WorldRepository;
+            if (repo && typeof repo.assertWritable === 'function') await repo.assertWritable();
+        };
         return {
-            get: (k) => tx('readonly', s => s.get(k)).then((v) => typeof v === 'string' ? v : null).catch(() => null),
-            put: (k, v) => tx('readwrite', s => s.put(v, k)).then(() => k).catch(() => null),
-            del: (k) => tx('readwrite', s => s.delete(k)).then(() => true).catch(() => false),
-            list: () => tx('readonly', s => s.getAllKeys()).then((v) => Array.isArray(v) ? v.map(String) : []).catch(() => []),
+            readState,
+            get: async (k) => (await readState(k)).value,
+            put: async (k, v) => {
+                await assertRepoWritable();
+                const repo = await getRepo();
+                if (repo) {
+                    const ok = await repo.nativePutKV('photos', k, JSON.stringify(v));
+                    if (!ok) return null;
+                    await tx('readwrite', s => s.put(v, k)).catch(() => null);
+                    return k;
+                }
+                return tx('readwrite', s => s.put(v, k)).then(() => k).catch(() => null);
+            },
+            del: async (k) => {
+                await assertRepoWritable();
+                const repo = await getRepo();
+                if (repo) {
+                    const okNative = await repo.nativeDeleteKV('photos', k);
+                    if (!okNative) return false;
+                    await tx('readwrite', s => s.delete(k)).catch(() => false);
+                    return true;
+                }
+                return tx('readwrite', s => s.delete(k)).then(() => true).catch(() => false);
+            },
+            list: async () => {
+                const keys = new Set();
+                const repo = await getRepo();
+                if (repo) {
+                    for (const k of await repo.nativeListKV('photos').catch(() => [])) keys.add(String(k));
+                }
+                for (const k of await tx('readonly', s => s.getAllKeys()).then((v) => Array.isArray(v) ? v.map(String) : []).catch(() => [])) keys.add(k);
+                return [...keys];
+            },
         };
     })();
     if (typeof window !== 'undefined') window.__planetEvidencePhotoDb = photoDb;
+    const refreshPhotoSelf = () => { S.dirtyAll = true; render(); };
     function photoUrl(id, cb) {
         if (!id)
             return '';
         const cached = S.photos.get(id);
         if (cached)
             return cached;
-        const notifySelf = () => { S.dirtyAll = true; render(); cb && cb(); };
+        if (missingPhotos.has(id))
+            return '';
+        const notifySelf = cb ? () => { S.dirtyAll = true; render(); cb(); } : refreshPhotoSelf;
         let waiters = pendingPhotos.get(id);
         if (waiters) {
             waiters.add(notifySelf);
@@ -319,12 +433,15 @@
         }
         waiters = new Set([notifySelf]);
         pendingPhotos.set(id, waiters);
-        photoDb.get(id).then(v => {
+        photoDb.readState(id).then(({ value: v, definitiveMissing }) => {
             const list = pendingPhotos.get(id);
             pendingPhotos.delete(id);
             if (v) {
+                missingPhotos.delete(id);
                 S.photos.set(id, v);
                 if (list) for (const fn of list) try { fn(); } catch (_) { }
+            } else if (definitiveMissing) {
+                missingPhotos.add(id);
             }
         });
         return '';
@@ -332,15 +449,18 @@
     function photoIds() {
         const ids = new Set();
         for (const it of items()) {
-            if (it.photo)
+            if (it.photo?.id)
                 ids.add(it.photo.id);
             for (const b of it.blocks || [])
-                if (b.type === 'photo')
+                if (b.type === 'photo' && b.photo)
                     ids.add(b.photo);
         }
         return [...ids];
     }
+    const MAX_PHOTO_BYTES = 25 * 1024 * 1024;
     async function readPhoto(file) {
+        if (file && Number.isFinite(file.size) && file.size > MAX_PHOTO_BYTES)
+            throw new Error('图片文件超过 25 MB 上限，请压缩后再添加');
         const url = await new Promise((res, rej) => {
             const r = new FileReader();
             r.onload = () => typeof r.result === 'string' ? res(r.result) : rej(new Error('无法读取这张图片'));
@@ -348,6 +468,8 @@
             r.readAsDataURL(file);
         });
         const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('无法读取这张图片')); i.src = url; });
+        if (!(img.naturalWidth >= 1 && img.naturalHeight >= 1))
+            throw new Error('图片缺少有效像素尺寸，无法导入');
         const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
         let c = document.createElement('canvas');
         c.width = Math.max(1, Math.round(img.naturalWidth * k));
@@ -392,6 +514,7 @@
         const id = 'ph' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
         if (await photoDb.put(id, data) !== id)
             throw new Error('照片保存失败（浏览器存储空间可能不足），图片未添加：' + file.name);
+        missingPhotos.delete(id);
         S.photos.set(id, data);
         return { id, w: c.width, h: c.height, alpha };
     }
@@ -735,10 +858,11 @@
         e.remove(); pinEls.clear(); }
     const inHistory = () => document.body.classList.contains('tl-on') || !!(G.Timeline && G.Timeline.on);
     // 面板能不能出现：没有世界、正在编辑地图、在看球体、在历史地图里时不出现
+    const onTerrain = () => !cfg.suffix && !!app?.map?.terrain3d?.active;
     function blockedNow() {
         if (cfg.blocked)
             return !app || cfg.blocked();
-        return !app || !app.data || (G.Studio && G.Studio.isOpen) || ($('globeWrap') && !$('globeWrap').hidden) || inHistory();
+        return !app || !app.data || onTerrain() || (G.Studio && G.Studio.isOpen) || ($('globeWrap') && !$('globeWrap').hidden) || inHistory();
     }
     // 地图上的标签要不要藏：上面几种情况，再加上创作者自己选了“隐藏”
     function hiddenNow() { return blockedNow() || !!S.doc.hidden; }
@@ -1372,12 +1496,19 @@
     async function addPhotoFile(file, sx, sy, clientX, clientY) {
         if (!file || !/^image\//.test(file.type))
             return;
+        const expectedDoc = S.doc, expectedBoard = board?.key ?? null, expectedWorld = app?.data;
         let ph;
         try {
             ph = await readPhoto(file);
         }
         catch (e) {
             toast(e.message);
+            return;
+        }
+        if (S.doc !== expectedDoc || (board?.key ?? null) !== expectedBoard || app?.data !== expectedWorld) {
+            S.photos.delete(ph.id);
+            photoDb.del(ph.id).catch(() => {});
+            toast('视图已切换，已取消添加照片');
             return;
         }
         const V = view();
@@ -1406,9 +1537,52 @@
     }
     /* ---------------- 交互 ---------------- */
     let drag = null;
-    function onWindowDrag(mv, up) {
-        const done = ev => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', done); window.removeEventListener('pointercancel', done); up(ev); };
-        window.addEventListener('pointermove', mv);
+    let activeDragCancel = null;
+    function cancelActiveDrag() {
+        const cancel = activeDragCancel;
+        activeDragCancel = null;
+        if (cancel) cancel();
+        drag = null;
+    }
+    function onWindowDrag(pointerId, mv, up, onCancel) {
+        if (typeof pointerId === 'function') {
+            onCancel = up;
+            up = mv;
+            mv = pointerId;
+            pointerId = null;
+        }
+        cancelActiveDrag();
+        let finished = false;
+        const detach = () => {
+            window.removeEventListener('pointermove', moveHandler);
+            window.removeEventListener('pointerup', done);
+            window.removeEventListener('pointercancel', done);
+            if (activeDragCancel === abortDrag) activeDragCancel = null;
+        };
+        const abortDrag = () => {
+            if (finished) return;
+            finished = true;
+            detach();
+            if (typeof onCancel === 'function') onCancel({ type: 'pointercancel', pointerId });
+            else drag = null;
+        };
+        const moveHandler = ev => {
+            if (finished || (pointerId != null && ev.pointerId !== pointerId))
+                return;
+            mv(ev);
+        };
+        const done = ev => {
+            if (finished || (pointerId != null && ev.pointerId !== pointerId))
+                return;
+            finished = true;
+            detach();
+            if (ev.type === 'pointercancel' && typeof onCancel === 'function')
+                onCancel(ev);
+            else
+                up(ev);
+        };
+        activeDragCancel = abortDrag;
+        window.addEventListener('pointermove', moveHandler);
         window.addEventListener('pointerup', done);
         window.addEventListener('pointercancel', done);
     }
@@ -1533,8 +1707,10 @@
         bar.addEventListener('click', onBar);
         bar.addEventListener('change', onBar);
         bar.addEventListener('input', e => {
+            if (!S.sel)
+                return;
             const a = e.target.dataset.act;
-            if (a === 'psize') {
+            if (a === 'psize' && S.sel.type === 'pin') {
                 const p = pinById(S.sel.id);
                 if (p) {
                     p.size = +e.target.value;
@@ -1546,7 +1722,7 @@
                     schedSave();
                 }
             }
-            if (a === 'tlabel') {
+            if (a === 'tlabel' && S.sel.type === 'thread') {
                 const t = threads().find(x => x.id === S.sel.id);
                 if (t) {
                     t.label = e.target.value.slice(0, 40);
@@ -1577,10 +1753,11 @@
             addPhotoFile(f, m.vw / 2, m.vh / 2);
         });
         window.addEventListener('keydown', e => {
-            if (!S.open || blockedNow())
+            if (!S.open || blockedNow() || e.isComposing || e.keyCode === 229 || document.querySelector('dialog[open]'))
                 return;
             const ae = document.activeElement, inField = !!ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName), typing = !!ae && (ae.isContentEditable || inField);
             if (e.key === 'Escape') {
+                if (e.defaultPrevented) return;
                 if (S.editing) {
                     if (S.picked != null) {
                         S.picked = null;
@@ -1590,6 +1767,7 @@
                     else
                         exitEdit();
                     e.preventDefault();
+                    e.stopImmediatePropagation();
                     return;
                 }
                 if (S.armed || S.threadFrom || S.markTool) {
@@ -1601,11 +1779,15 @@
                     if (S.tab === 'mark')
                         renderBody();
                     render();
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
                     return;
                 }
                 if (S.sel) {
                     S.sel = null;
                     render();
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
                 }
                 return;
             }
@@ -1625,7 +1807,7 @@
                 }
                 return;
             }
-            if (typing)
+            if (typing || e.repeat)
                 return;
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
                 e.preventDefault();
@@ -1649,6 +1831,7 @@
                 return;
             const tgt = fileInput._target;
             fileInput._target = null;
+            const expectedDoc = S.doc, expectedBoard = board?.key ?? null, expectedWorld = app?.data;
             let ph;
             try {
                 ph = await readPhoto(f);
@@ -1657,9 +1840,18 @@
                 toast(e.message);
                 return;
             }
-            const it = itemById(tgt.id);
-            if (!it)
+            if (S.doc !== expectedDoc || (board?.key ?? null) !== expectedBoard || app?.data !== expectedWorld) {
+                S.photos.delete(ph.id);
+                photoDb.del(ph.id).catch(() => {});
+                toast('视图已切换，已取消替换照片');
                 return;
+            }
+            const it = itemById(tgt.id);
+            if (!it) {
+                S.photos.delete(ph.id);
+                photoDb.del(ph.id).catch(() => {});
+                return;
+            }
             commit();
             if (tgt.block) {
                 it.blocks.push({ type: 'photo', photo: ph.id, x: 0.2, y: 0.18, w: 0.6, r: Math.random() * 6 - 3, filter: 'none' });
@@ -1698,20 +1890,26 @@
         const tp = threadPaths.find(x => x.id === tid), th = threads().find(x => x.id === tid);
         if (!tp || !th)
             return;
-        const y0 = e.clientY;
-        let moved = false;
-        onWindowDrag(ev => {
+        const y0 = e.clientY, sag0 = th.sag;
+        let moved = false, undoTok = null;
+        onWindowDrag(e.pointerId, ev => {
             if (!moved && Math.abs(ev.clientY - y0) < 4)
                 return;
             if (!moved) {
                 moved = true;
-                commit();
+                undoTok = commit();
             }
             const [, y] = stageXY(ev), mid = (tp.A.ay + tp.B.ay) / 2;
             th.sag = clamp((y - mid) / (tp.L * tp.hf || 1), 0, 0.45);
             render();
         }, () => { if (moved)
-            changed(); });
+            changed(); }, () => {
+            if (moved) {
+                th.sag = sag0;
+                rollbackCommit(undoTok);
+                render();
+            }
+        });
     }
     function onItemDown(e) {
         if (!S.open || e.button > 0)
@@ -1852,17 +2050,17 @@
     function startMove(e, group, opt) {
         opt = opt || {};
         const m = M(), start = stageXY(e), orig = { items: group.items.map(i => [i, i.x, i.y]), pins: group.pins.map(p => [p, p.x, p.y]) };
-        let moved = false;
+        let moved = false, undoTok = null;
         drag = { pointer: e.pointerId };
-        onWindowDrag(ev => {
-            if (ev.pointerId !== drag.pointer)
+        onWindowDrag(e.pointerId, ev => {
+            if (!drag || ev.pointerId !== drag.pointer)
                 return;
             const [x, y] = stageXY(ev), dx = (x - start[0]) / m.view.s, dy = (y - start[1]) / m.view.s;
             if (!moved && Math.hypot(x - start[0], y - start[1]) < 3)
                 return;
             if (!moved) {
                 moved = true;
-                commit();
+                undoTok = commit();
                 layer.classList.add('ev-dragging');
             }
             for (const [i, x0, y0] of orig.items) {
@@ -1932,6 +2130,21 @@
                     toast('夹进了这一叠');
             }
             changed();
+        }, () => {
+            layer.classList.remove('ev-dragging');
+            drag = null;
+            if (!moved)
+                return;
+            for (const [i, x0, y0] of orig.items) {
+                i.x = x0;
+                i.y = y0;
+            }
+            for (const [p, x0, y0] of orig.pins) {
+                p.x = x0;
+                p.y = y0;
+            }
+            rollbackCommit(undoTok);
+            render();
         });
     }
     function startHandle(e, kind) {
@@ -1942,8 +2155,8 @@
             return;
         const r = selBox.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
         const r0 = it.r || 0, h0 = it.h, a0 = Math.atan2(e.clientY - cy, e.clientX - cx), d0 = Math.hypot(e.clientX - cx, e.clientY - cy) || 1;
-        commit();
-        onWindowDrag(ev => {
+        const undoTok = commit();
+        onWindowDrag(e.pointerId, ev => {
             if (kind === 'rot') {
                 let r = r0 + (Math.atan2(ev.clientY - cy, ev.clientX - cx) - a0) * 180 / Math.PI;
                 if (ev.shiftKey)
@@ -1955,7 +2168,12 @@
                 it.h = Math.max(8 / m.view.s, Math.min(h0 * 6, h0 * k));
             }
             render();
-        }, () => changed());
+        }, () => changed(), () => {
+            it.r = r0;
+            it.h = h0;
+            rollbackCommit(undoTok);
+            render();
+        });
     }
     function startGrip(e, grip) {
         e.stopPropagation();
@@ -1968,13 +2186,13 @@
             return;
         const toLocal = ev => localXY(it, ie, ev.clientX, ev.clientY);
         const [lx0, ly0] = toLocal(e), bx = b.x, by = b.y, c0 = [e.clientX, e.clientY];
-        let moved = false;
-        onWindowDrag(ev => {
+        let moved = false, undoTok = null;
+        onWindowDrag(e.pointerId, ev => {
             if (!moved && Math.hypot(ev.clientX - c0[0], ev.clientY - c0[1]) < 3)
                 return;
             if (!moved) {
                 moved = true;
-                commit();
+                undoTok = commit();
             }
             const [lx, ly] = toLocal(ev);
             b.x = Math.max(-0.1, Math.min(1, bx + lx - lx0));
@@ -1994,6 +2212,14 @@
             S.dirtyAll = true;
             bar._html = '';
             render();
+        }, () => {
+            if (moved) {
+                b.x = bx;
+                b.y = by;
+                rollbackCommit(undoTok);
+                S.dirtyAll = true;
+                render();
+            }
         });
     }
     function deleteBlock(i) {
@@ -2045,7 +2271,7 @@
         foot();
         const c0 = [e.clientX, e.clientY];
         let moved = false;
-        onWindowDrag(ev => { if (!moved && Math.hypot(ev.clientX - c0[0], ev.clientY - c0[1]) > 6)
+        onWindowDrag(e.pointerId, ev => { if (!moved && Math.hypot(ev.clientX - c0[0], ev.clientY - c0[1]) > 6)
             moved = true; S.cursor = stageXY(ev); redrawThreads(); }, ev => {
             if (!moved)
                 return;
@@ -2068,6 +2294,9 @@
                     render();
                 }
             }
+        }, () => {
+            S.cursor = null;
+            redrawThreads();
         });
     }
     /* ---------------- 画标注 ---------------- */
@@ -2077,7 +2306,7 @@
             return;
         unhide();
         const [sx, sy] = stageXY(e), [gx, gy] = toGrid(sx, sy), s = M().view.s;
-        commit();
+        const undoTok = commit();
         // 每一笔随机一种手势（箭头头形、起笔、圈的绕法、符号的歪斜），点「重画」再换
         const m = Object.assign({ id: nid('m'), x1: normX(gx), y1: gy, color: S.markColor, w: S.markW, k: tool[0], var: Math.floor(Math.random() * 60), seed: (Math.random() * 4294967296) >>> 0 }, clone(tool[2]));
         m.x2 = m.x1;
@@ -2085,7 +2314,7 @@
         marks().push(m);
         S.sel = { type: 'mark', id: m.id };
         let moved = false;
-        onWindowDrag(ev => {
+        onWindowDrag(e.pointerId, ev => {
             const [x, y] = stageXY(ev);
             let dx = (x - sx) / s, dy = (y - sy) / s;
             if (!moved && Math.hypot(x - sx, y - sy) < 6)
@@ -2121,6 +2350,13 @@
             }
             normMark(m);
             changed();
+        }, () => {
+            const list = marks();
+            const idx = list.indexOf(m);
+            if (idx >= 0) list.splice(idx, 1);
+            if (S.sel && S.sel.id === m.id) S.sel = null;
+            rollbackCommit(undoTok);
+            render();
         });
     }
     function normMark(m) {
@@ -2139,15 +2375,15 @@
                 q[0] += d;
     }
     function startMoveMark(e, m) {
-        const s = M().view.s, c0 = stageXY(e), o = [m.x1, m.y1, m.x2, m.y2], op = clone(m.pts || []);
-        let moved = false;
-        onWindowDrag(ev => {
+        const s = M().view.s, c0 = stageXY(e), o = [m.x1, m.y1, m.x2, m.y2], op = clone(m.pts || []), hadPts = !!m.pts;
+        let moved = false, undoTok = null;
+        onWindowDrag(e.pointerId, ev => {
             const [x, y] = stageXY(ev);
             if (!moved && Math.hypot(x - c0[0], y - c0[1]) < 3)
                 return;
             if (!moved) {
                 moved = true;
-                commit();
+                undoTok = commit();
                 layer.classList.add('ev-dragging');
             }
             const dx = (x - c0[0]) / s, dy = (y - c0[1]) / s;
@@ -2161,7 +2397,15 @@
         }, () => { layer.classList.remove('ev-dragging'); if (moved) {
             normMark(m);
             changed();
-        } });
+        } }, () => {
+            layer.classList.remove('ev-dragging');
+            if (!moved) return;
+            [m.x1, m.y1, m.x2, m.y2] = o;
+            if (hadPts) m.pts = op;
+            else delete m.pts;
+            rollbackCommit(undoTok);
+            render();
+        });
     }
     let lastNodeTap = null;
     function startMarkHandle(e, which) {
@@ -2171,6 +2415,7 @@
         if (!m)
             return;
         const s = M().view.s, c0 = stageXY(e), o = [m.x1, m.y1, m.x2, m.y2], [g0x, g0y] = toGrid(c0[0], c0[1]);
+        const origPts = m.pts ? clone(m.pts) : null, origBend = m.bend;
         // 节点坐标与 x1 同一圈（经度循环）
         const near = gx => gx + Math.round((m.x1 - gx) / worldW()) * worldW();
         let node = null;
@@ -2188,7 +2433,7 @@
             }
             lastNodeTap = { id: m.id, i: node, t: now };
         }
-        commit();
+        const undoTok = commit();
         if (which[0] === 'i') { // 从「+」拖出一个新节点
             const i = +which.slice(1);
             m.pts = m.pts || [];
@@ -2197,7 +2442,7 @@
             node = i;
         }
         const n0 = node != null ? m.pts[node].slice() : null;
-        onWindowDrag(ev => {
+        onWindowDrag(e.pointerId, ev => {
             const [x, y] = stageXY(ev), dx = (x - c0[0]) / s, dy = (y - c0[1]) / s;
             if (node != null) {
                 m.pts[node] = [n0[0] + dx, n0[1] + dy];
@@ -2211,7 +2456,15 @@
                 m.y2 = o[3] + dy;
             }
             render();
-        }, () => { normMark(m); changed(); });
+        }, () => { normMark(m); changed(); }, () => {
+            [m.x1, m.y1, m.x2, m.y2] = o;
+            if (origPts) m.pts = origPts;
+            else delete m.pts;
+            if (origBend === undefined) delete m.bend;
+            else m.bend = origBend;
+            rollbackCommit(undoTok);
+            render();
+        });
     }
     /* ---------------- 写字 ---------------- */
     function enterEdit(it, e) {
@@ -2241,6 +2494,7 @@
         }
     }
     function exitEdit(quiet) {
+        cancelActiveDrag();
         if (!S.editing)
             return;
         const it = itemById(S.editing), ie = els.get(S.editing);
@@ -2344,6 +2598,7 @@
         act(a, t);
     }
     function act(a, t) {
+        cancelActiveDrag();
         const s = S.sel;
         if (!s)
             return;
@@ -2514,8 +2769,9 @@
                     toast('点另一枚图钉，或在空白处点一下自动插钉');
                     return;
                 case 'restyle': {
-                    commit();
                     const list = cat.props.filter(x => x.group === 'pin').map(x => x.id);
+                    if (!list.length) return;
+                    commit();
                     p.style = list[(list.indexOf(p.style) + 1) % list.length];
                     changed();
                     return;
@@ -2836,9 +3092,7 @@
             e.preventDefault();
             const id = t.dataset.asset, a = catById.get(id), start = [e.clientX, e.clientY];
             let dragging = false;
-            const mv = ev => {
-                if (ev.pointerId !== e.pointerId)
-                    return;
+            onWindowDrag(e.pointerId, ev => {
                 if (!dragging && Math.hypot(ev.clientX - start[0], ev.clientY - start[1]) > 6) {
                     dragging = true;
                     ghost.src = `${BASE}assets/${a.thumb}`;
@@ -2848,19 +3102,8 @@
                 }
                 if (dragging)
                     ghost.style.transform = `translate(${ev.clientX}px,${ev.clientY}px) translate(-50%,-${a.group === 'pin' ? 92 : 50}%)`;
-            };
-            const stop = ev => {
-                if (ev.pointerId !== e.pointerId)
-                    return;
-                window.removeEventListener('pointermove', mv);
-                window.removeEventListener('pointerup', up);
-                window.removeEventListener('pointercancel', stop);
+            }, ev => {
                 ghost.hidden = true;
-                return true;
-            };
-            const up = ev => {
-                if (!stop(ev))
-                    return;
                 if (a.group === 'pin')
                     S.pinStyle = id;
                 if (!dragging) {
@@ -2876,10 +3119,9 @@
                 if (over && over.closest('.ev-panel, .ev-bar'))
                     return;
                 place(id, ev.clientX - r.left, ev.clientY - r.top, ev.clientX, ev.clientY);
-            };
-            window.addEventListener('pointermove', mv);
-            window.addEventListener('pointerup', up);
-            window.addEventListener('pointercancel', stop);
+            }, () => {
+                ghost.hidden = true;
+            });
         });
         syncHiddenUi();
     }
@@ -3095,6 +3337,7 @@
         if (!app || !app.data || !panel)
             return;
         const want = open === undefined ? !S.open : !!open;
+        if (want && onTerrain()) return;
         if (want && inHistory()) {
             toast('历史地图里不显示标签；回到地图再打开');
             notify();
@@ -3130,7 +3373,7 @@
         return;
     } try {
         if (window.parent !== window)
-            window.parent.postMessage({ channel: 'daylight-atlas', type: 'evidence', scope: board?.site.kind, place: board?.name, open: S.open, hidden: !!S.doc.hidden, count: count(), history: inHistory() }, location.origin);
+            window.parent.postMessage({ channel: 'daylight-atlas', type: 'evidence', scope: board?.site.kind, place: board?.name, open: S.open, hidden: !!S.doc.hidden, count: count(), terrain: onTerrain(), history: inHistory() }, location.origin);
     }
     catch (_) { } }
     let toastTimer = 0;
@@ -3143,7 +3386,9 @@
         return d;
     }
     function load(doc, markers) {
+        cancelActiveDrag();
         cancelPending();
+        missingPhotos.clear();
         if (board) switchBoard(null);
         exitEdit(true);
         clearDom();
@@ -3158,6 +3403,7 @@
         S.markTool = null;
         S.cursor = null;
         S.undo = [];
+        undoTokens.length = 0;
         S.redo = [];
         S.dirtyAll = true;
         for (const id of photoIds())
@@ -3175,10 +3421,10 @@
         const ids = new Set();
         for (const d of [doc, ...Object.values(doc.towns || {})])
             for (const it of (d && d.items) || []) {
-                if (it.photo)
+                if (it.photo?.id)
                     ids.add(it.photo.id);
                 for (const b of it.blocks || [])
-                    if (b.type === 'photo')
+                    if (b.type === 'photo' && b.photo)
                         ids.add(b.photo);
             }
         const missing = [];
@@ -3198,45 +3444,63 @@
         if (!map || typeof map !== 'object') map = {};
         const remap = new Map();
         const validIds = new Set();
-        for (const [id, v] of Object.entries(map)) {
-            if (!/^ph[a-z0-9]+$/.test(id) || typeof v !== 'string' || v.length > 25 * 1024 * 1024 || !/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(v)) continue;
-            validIds.add(id);
-            const prior = S.photos.get(id) || await photoDb.get(id);
-            if (prior === v) continue;
-            // 导入副本可能与旧档共享照片编号，不能用新图覆盖其他世界的笔记。
-            const target = prior ? 'ph' + crypto.randomUUID().replaceAll('-', '') : id;
-            if (await photoDb.put(target, v) !== target) throw Error('照片保存失败，导入已停止');
-            if (target !== id) remap.set(id, target);
-            S.photos.set(target, v);
-        }
-        if (doc)
-            for (const page of [doc, ...Object.values(doc.towns || {})]) {
-                for (const item of page?.items || []) {
-                    if (item.photo && remap.has(item.photo.id)) item.photo.id = remap.get(item.photo.id);
-                    for (const block of item.blocks || [])
-                        if (block.type === 'photo' && remap.has(block.photo)) block.photo = remap.get(block.photo);
-                }
+        const writtenIds = [];
+        const rollbackWritten = async () => {
+            for (const target of writtenIds.reverse()) {
+                S.photos.delete(target);
+                await photoDb.del(target).catch(() => false);
             }
-        // 核对最终引用：文件里引用了照片但图没随文件来（或条目无效跳过）时明确失败，不静默缺图
-        if (doc) {
-            const missing = [];
-            for (const page of [doc, ...Object.values(doc.towns || {})])
-                for (const item of page?.items || []) {
-                    const refs = [];
-                    if (item.photo) refs.push(item.photo.id);
-                    for (const b of item.blocks || [])
-                        if (b.type === 'photo') refs.push(b.photo);
-                    for (const id of refs) {
-                        if (missing.includes(id)) continue;
-                        // 文件里有该条目但格式无效被跳过时优先判缺失，不拿会话缓存/库里旧图顶替（损坏条目不得静默通过）。
-                        if (Object.hasOwn(map, id) && !validIds.has(id)) { missing.push(id); continue; }
-                        if (S.photos.get(id) || validIds.has(id)) continue;
-                        if (await photoDb.get(id)) continue;
-                        missing.push(id);
+        };
+        try {
+            for (const [id, v] of Object.entries(map)) {
+                if (!/^ph[a-z0-9]+$/.test(id) || typeof v !== 'string' || v.length > 25 * 1024 * 1024 || !/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(v)) continue;
+                validIds.add(id);
+                const prior = S.photos.get(id) || await photoDb.get(id);
+                if (prior === v) {
+                    missingPhotos.delete(id);
+                    S.photos.set(id, v);
+                    continue;
+                }
+                // 导入副本可能与旧档共享照片编号，不能用新图覆盖其他世界的笔记。
+                const target = prior ? 'ph' + crypto.randomUUID().replaceAll('-', '') : id;
+                if (await photoDb.put(target, v) !== target) throw Error('照片保存失败，导入已停止');
+                writtenIds.push(target);
+                if (target !== id) remap.set(id, target);
+                if (typeof missingPhotos !== 'undefined') missingPhotos.delete(target);
+                S.photos.set(target, v);
+            }
+            if (doc)
+                for (const page of [doc, ...Object.values(doc.towns || {})]) {
+                    for (const item of page?.items || []) {
+                        if (item.photo && remap.has(item.photo.id)) item.photo.id = remap.get(item.photo.id);
+                        for (const block of item.blocks || [])
+                            if (block.type === 'photo' && remap.has(block.photo)) block.photo = remap.get(block.photo);
                     }
                 }
-            if (missing.length)
-                throw new Error('导入文件缺失 ' + missing.length + ' 张笔记照片（如 ' + missing[0] + '），已停止导入以免生成缺图笔记');
+            // 核对最终引用：文件里引用了照片但图没随文件来（或条目无效跳过）时明确失败，不静默缺图
+            if (doc) {
+                const missing = [];
+                for (const page of [doc, ...Object.values(doc.towns || {})])
+                    for (const item of page?.items || []) {
+                        const refs = [];
+                        if (item.photo) refs.push(item.photo.id);
+                        for (const b of item.blocks || [])
+                            if (b.type === 'photo') refs.push(b.photo);
+                        for (const id of refs) {
+                            if (missing.includes(id)) continue;
+                            // 文件里有该条目但格式无效被跳过时优先判缺失，不拿会话缓存/库里旧图顶替（损坏条目不得静默通过）。
+                            if (Object.hasOwn(map, id) && !validIds.has(id)) { missing.push(id); continue; }
+                            if (S.photos.get(id) || validIds.has(id)) continue;
+                            if (await photoDb.get(id)) continue;
+                            missing.push(id);
+                        }
+                    }
+                if (missing.length)
+                    throw new Error('导入文件缺失 ' + missing.length + ' 张笔记照片（如 ' + missing[0] + '），已停止导入以免生成缺图笔记');
+            }
+        } catch (err) {
+            await rollbackWritten();
+            throw err;
         }
     }
     async function init(a) {
@@ -3308,20 +3572,22 @@
         return Object.assign(clone(world.doc), Object.keys(TOWNS).length ? { towns: clone(TOWNS) } : {});
     }
     function switchBoard(next) {
+        cancelActiveDrag();
         exitEdit(true);
         clearDom();
-        if (board) {
-            rememberTown(board.key, S.doc);
-            if (saveT) flushPending();
-        }
+        if (board) rememberTown(board.key, S.doc);
+        if (saveT) flushPending();
+        const prevOpen = S.open;
+        if (board && !next) world.open = prevOpen;
         board = next;
-        // 世界面板的开关、选项和撤销栈在实景期间原样保留。照片资源共享。
-        S = board ? { ...world, doc: normDoc(TOWNS[board.key] ? clone(TOWNS[board.key]) : emptyDoc()), open: S.open,
+        // 世界面板的开关、选项和撤销栈在实景期间原样保留，并在切回时保持最新的开关态。照片资源共享。
+        S = board ? { ...world, doc: normDoc(TOWNS[board.key] ? clone(TOWNS[board.key]) : emptyDoc()), open: prevOpen,
             tab: S.tab === 'wall' ? 'paper' : S.tab, mode: 'select', undo: [], redo: [],
             armed: null, sel: null, threadFrom: null, cursor: null, markTool: null } : world;
         S.dirtyAll = true;
         cfg.noWall = !!board;
-        document.body.classList.toggle('ev-open', S.open);
+        document.body.classList.toggle(cfg.suffix ? 'ev-open' + cfg.suffix : 'ev-open', S.open);
+        if (panel) panel.hidden = !S.open;
         if (board) {
             document.body.classList.remove('ev-wallmode');
             if (layer) layer.classList.remove('ev-lamp');
@@ -3356,8 +3622,13 @@
         }
         render();
     }
+    function terrainChanged() {
+        cancelActiveDrag();
+        if (onTerrain() && S.open) toggle(false);
+        else { render(); notify(); }
+    }
     let onOpenHook = null;
-    return { init, toggle, load, flush: flushPending, cancelPending, setHidden, snapshot, markers, addWorldPin, photosFor, importPhotos, townDoc, saveTown, setOnOpen: f => { onOpenHook = f; }, _hookOpen: () => onOpenHook && onOpenHook(), _setTowns: t => { TOWNS = {}; if (t && typeof t === 'object' && !Array.isArray(t)) { for (const [tk, tv] of Object.entries(t)) { if (tk !== '__proto__' && tk !== 'constructor' && tk !== 'prototype' && tv && typeof tv === 'object') TOWNS[tk] = normDoc(clone(tv)); } } }, sync, refreshList: () => renderList(), handleShortcut: op => { if (op === 'undo') { undo(); return true; } if (op === 'redo') { redo(); return true; } if (op === 'delete' && S.sel) { act('del'); return true; } return false; }, get isOpen() { return S.open; }, get hidden() { return !!S.doc.hidden; }, get count() { return count(); }, get _S() { return S; } };
+    return { init, toggle, terrainChanged, load, flush: flushPending, cancelPending, setHidden, snapshot, markers, addWorldPin, photosFor, importPhotos, townDoc, saveTown, setOnOpen: f => { onOpenHook = f; }, _hookOpen: () => onOpenHook && onOpenHook(), _setTowns: t => { TOWNS = {}; if (t && typeof t === 'object' && !Array.isArray(t)) { for (const [tk, tv] of Object.entries(t)) { if (tk !== '__proto__' && tk !== 'constructor' && tk !== 'prototype' && tv && typeof tv === 'object') TOWNS[tk] = normDoc(clone(tv)); } } }, sync, refreshList: () => renderList(), handleShortcut: op => { if (!S.open || blockedNow() || document.querySelector('dialog[open]')) return false; if (op === 'undo') { undo(); return true; } if (op === 'redo') { redo(); return true; } if (op === 'delete' && S.sel) { act('del'); return true; } return false; }, get isOpen() { return S.open; }, get hidden() { return !!S.doc.hidden; }, get count() { return count(); }, get _S() { return S; } };
     }
     G0.makeEvidence = makeEvidence;
     G0.Evidence = makeEvidence(G0, {});

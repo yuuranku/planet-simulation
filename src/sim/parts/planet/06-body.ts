@@ -90,7 +90,6 @@
                 }
             }
         }
-        let queuePl: any = null;
         const mScale = Math.pow(6400 / cfg.radius, 0.4) * [0.85, 1, 1.25][cfg.interior] * (0.75 + 0.25 * cfg.activity);
         const uplift = new Float32Array(cNPl);
         const volcanoes: number[] = [];
@@ -104,6 +103,14 @@
                 continue;
             const conv = bConv[b], o = bOther[b];
             const own = crust[b] > 0.5, oth = crust[o] > 0.5;
+            // [0..3] 核内距，[4..5] 边界，[6..7] 地壳组合，[8] 上盘，[9..15] 衰减后的形变强度。
+            const kind = conv > .05 ? 1 : conv < -.05 ? 2 : 3;
+            const upper = own || (!oth && plate[i] > plate[o]);
+            const scaleKm = kind === 1 ? 430 : 280;
+            const attenuation = Math.exp(-d * D2RPl * cfg.radius / scaleKm);
+            const rate = kind === 3 ? bShear[b] : Math.abs(conv);
+            const intensity = Math.round(127 * attenuation * (.38 + .62 * Math.min(1, rate / .85)));
+            tectonicPl[i] |= kind << 4 | (1 + Number(own) + Number(oth)) << 6 | Number(upper) << 8 | intensity << 9;
             let u = 0;
             if (conv > 0.05) {
                 const S = Math.min(1.6, conv / 0.9);
@@ -132,4 +139,4 @@
         }
         if (importedElev)
             // @ts-ignore 段内 return 在拼装后回到函数内，单独成段时是顶层 return
-            return { ...plateData(), uplift };
+            return plateData();

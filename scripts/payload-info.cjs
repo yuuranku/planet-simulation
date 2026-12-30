@@ -19,7 +19,9 @@ function versionBuild(version) {
 function versionCode(version) {
   const parts = version.split(".").map((n) => parseInt(n, 10) || 0);
   const [major = 0, minor = 0, patch = 0, build = 0] = parts;
-  return major * 1000000 + minor * 10000 + patch * 100 + build;
+  // 1.7 系列的四段版以千位标记更新批次，1.7.4.0 排在 1.7.30 之后。
+  const step = major === 1 && minor === 7 && parts.length === 4 ? 1000 : 100;
+  return major * 1000000 + minor * 10000 + patch * step + build;
 }
 
 // 排除包级 manifest.json 以及编译期分段中间碎片目录（已拼装入单文件，运行时从不加载）。

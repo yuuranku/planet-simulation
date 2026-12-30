@@ -33,6 +33,29 @@
     };
     const M = G.ModManifest, version = G.Config.APP_VERSION;
     const L=G.ModLibrary;
+    let host: Document = document;
+    const hostConfirm = (msg: string): boolean => {
+        try {
+            if (host !== document && host?.defaultView && !host.defaultView.closed && typeof host.defaultView.confirm === 'function')
+                return host.defaultView.confirm(msg);
+        } catch (_) { /* Cross-origin embeds fall back to local window. */ }
+        try {
+            if (host !== document && parent && parent !== window && !parent.closed && typeof parent.confirm === 'function')
+                return parent.confirm(msg);
+        } catch (_) { /* ignore */ }
+        return confirm(msg);
+    };
+    const hostPrompt = (msg: string, def = ''): string | null => {
+        try {
+            if (host !== document && host?.defaultView && !host.defaultView.closed && typeof host.defaultView.prompt === 'function')
+                return host.defaultView.prompt(msg, def);
+        } catch (_) { /* Cross-origin embeds fall back to local window. */ }
+        try {
+            if (host !== document && parent && parent !== window && !parent.closed && typeof parent.prompt === 'function')
+                return parent.prompt(msg, def);
+        } catch (_) { /* ignore */ }
+        return prompt(msg, def);
+    };
     type Ref={id:string;version:string;content:string};
     type Binding={codeKey:string;packages:Ref[]};
     type Receipt=Binding & {files:{path:string;source:string}[];platform:string;build:string;mountId:string;manifestDigest:string};
@@ -123,8 +146,10 @@
         if(!stored||stored.mountId!==mount)throw Error('找不到当前挂载收据，请返回原版');
         const {manifestDigest,...body}=stored;
         if(await G.ModOverlay.hash(body)!==manifestDigest)throw Error('挂载收据损坏，请返回原版');
+        const wrappedPaths=new Set<string>();
         for(const file of stored.files){
             if(file.source!=='wrapped')continue;
+            wrappedPaths.add(file.path);
             const context=file.path==='index.html'?'shell':file.path==='engine/index.html'?'engine':undefined;
             if(!context)continue;
             const scope=context==='shell'?parent:hostGlobal;
@@ -132,6 +157,10 @@
             if(!record(boot)||boot['ready']!==true||boot['protocol']!==2||boot['mountId']!==mount||boot['context']!==context||boot['error'])
                 throw Error(file.path+' 模组入口未完成初始化，请返回原版');
         }
+        try {
+            Object.assign(hostGlobal, { __modWrappedPaths: wrappedPaths });
+            if (parent && parent !== window) Object.assign(parent, { __modWrappedPaths: wrappedPaths });
+        } catch { /* 跨域父窗口忽略 */ }
         if(stored.platform==='android')await L.holdAndroidSession();
         worldBoot=stored.files.some(f=>f.path==='engine/core/worker.js');
         runningBuild=stored.build;
@@ -207,7 +236,8 @@
         const required=worldBinding(st);
         await verifyActual(st,required);
         if(same(required))return false;
-        if(running&&!parent.confirm('当前正在运行代码模组。是否返回原版继续切换？'))throw Error('已取消切换');
+        const switchConfirm = typeof parent?.confirm === 'function' ? (msg: string) => parent.confirm(msg) : hostConfirm;
+        if(running&&!switchConfirm('当前正在运行代码模组。是否返回原版继续切换？'))throw Error('已取消切换');
         if(!running&&!required)throw Error('世界引用无效');
         const pending=digest||running&&hash?JSON.stringify({hash,digest,expires,codeMount:required,next:running?'':required?.codeKey}):'';
         const storage=pending?transferStore():undefined;
@@ -250,7 +280,7 @@
         <div class="mc-index">
           <div class="mc-tabs"><button id="mcLibrary">全部模组</button><button id="mcPlayset">当前播放集</button></div>
           <div class="mc-search"><input type="search" aria-label="搜索模组" placeholder="搜索名称或 ID">
-          <select id="mcFilter" aria-label="筛选模组"><option value="all">全部类型</option><option value="on">已启用</option><option value="off">未启用</option><option value="code">代码与资源</option><option value="theme">外观</option><option value="preset">向导预设</option></select></div>
+          <select id="mcFilter" aria-label="筛选模组"><option value="all">全部类型</option><option value="on">已启用</option><option value="off">未启用</option><option value="code">代码与资源</option><option value="scene">3D 地图与城市</option><option value="geo">地理基座</option><option value="theme">外观</option><option value="preset">向导预设</option></select></div>
           <main></main><div id="mcEmpty" class="mc-empty" hidden></div></div>
         <aside><div id="mcDetail"></div><div id="mcGuide" hidden>
         <strong>第一次使用</strong>
@@ -260,6 +290,13 @@
           <li>代码包可读写游戏数据。检查替换文件和入口，仅启动可信来源。运行后，新世界会绑定代码组合。</li>
           <li>保存时会尝试保留 JS 升级资料。换设备前请导出组合。自动合成仅通过静态检查，无法保证玩法兼容。</li>
         </ol>
+        <strong>3D 地图与城市</strong>
+        <p>选择示例下载，导入并启用，保存组合后创建世界。切到 3D 查看，点选城市进入三维实景。五个示例可叠加。</p>
+        <p><select id="mcScenePack" aria-label="3D 示例类型"><option value="0">建筑风格 · 丹阙</option><option value="1">地形景观 · 青岚</option><option value="2">城市设施 · 石埠</option><option value="3">奇观模型 · 日轮陵</option><option value="4">渲染风格 · 柔光</option></select>
+        <button id="mcSceneExample">下载 3D 示例</button></p>
+        <strong>地理基座</strong>
+        <p>规则接受 0–300 的整数百分比。下载示例，修改数值后导入并启用，保存组合，再创建世界。无需启动代码包。</p>
+        <p><button id="mcGeoExample">下载地理基座示例</button></p>
         <p>同一模组只启用一个版本。缺少前置包时先安装并启用它。只有直接声明前置关系才能覆盖同名规则。↑↓ 调整同等条件下的加载顺序。</p>
         <p>清空会移出当前播放集的所有成员。关闭前记得保存。工具里的「导出组合」只备份启用项。退出代码会话请点“返回原版”。换设备前导出组合，并另外导出世界文件。反馈问题可使用导出诊断。</p>
       </div>
@@ -270,7 +307,7 @@
         <button id="mcExit" hidden>返回原版</button><button id="mcPreview">启动前检查</button><button id="mcSave">保存组合</button><button id="mcStart">保存并启动</button></div>`;
     // The visible home page belongs to the shell. Keep storage and the
     // world lifecycle in the engine, with the dialog in the active document.
-    let host = document;
+    host = document;
     try {
         if (parent.document.getElementById('openNativeMods')) host=parent.document;
     } catch (_) { /* Cross-origin embeds use the local dialog. */ }
@@ -282,7 +319,7 @@
         const total=host.getElementById('modCount');
         if(total)total.textContent=String(n);
     }
-    function el(s: 'select' | '#mcFilter'): HTMLSelectElement;
+    function el(s: 'select' | '#mcFilter' | '#mcScenePack'): HTMLSelectElement;
     function el(s: '[type=search]' | '[type=file]'): HTMLInputElement;
     function el(s: 'footer' | 'main' | '#mcGuide'): HTMLElement;
     function el(s: string): HTMLButtonElement;
@@ -330,7 +367,8 @@
         if(/UTF-8|Unicode/.test(text))return '文件中的文字无法识别。请重新下载，或请作者使用 UTF-8 编码保存文件。';
         if(/非法路径|路径重复|路径大小写|目录冲突|特殊文件|根目录文件名/.test(text))
             return '压缩包中有重名文件或不支持的文件名、链接。请让作者检查文件名和目录后重新打包。';
-        if(/压缩方式/.test(text))return '无法解压这个文件。请使用普通 ZIP 格式重新压缩，不要设置密码。';
+        if(/已加密|不要设置密码/.test(text))return '无法解压已加密的压缩包。请重新压缩且不要设置密码。';
+        if(/压缩方式/.test(text))return '无法解压这个压缩包，仅支持标准未压缩或 Deflate 压缩的普通 ZIP 格式，请重新压缩。';
         if(/超限|超过|不能超过|最多允许/.test(text)){
             if(/请|最多允许|不能超过/.test(text))return text;
             const limit=text.match(/\d+ (?:KiB|MiB)/)?.[0];
@@ -378,7 +416,27 @@
     const getFile=async(hash:string)=>draftBlocks.get(hash)??await L.getBlob(hash);
     let lastPlan:Awaited<ReturnType<typeof G.ModLaunch.preview>>|undefined;
     let checkNumber=0, previewResult:ReturnType<typeof G.ModLaunch.preview>|undefined;
-    function invalidatePreview(){lastPlan=undefined;previewResult=undefined;checkNumber++;}
+    let previewTimer:ReturnType<typeof setTimeout>|undefined;
+    function clearPreviewTimer(){
+        if(previewTimer!==undefined){clearTimeout(previewTimer);previewTimer=undefined;}
+    }
+    function invalidatePreview(){clearPreviewTimer();lastPlan=undefined;previewResult=undefined;checkNumber++;}
+    function pruneDraftCaches(){
+        const remaining=codes();
+        const usedDigests=new Set<string>();
+        const usedContents=new Set<string>();
+        for(const p of remaining){
+            usedContents.add(p.ref.content);
+            for(const f of p.files)usedDigests.add(f.digest);
+        }
+        const usedUndo=remaining.length&&typeof L.undoKeys==='function'?L.undoKeys(remaining):new Set<string>();
+        for(const digest of [...draftBlocks.keys()])
+            if(!usedDigests.has(digest))draftBlocks.delete(digest);
+        for(const pair of [...draftUndo.keys()])
+            if(!usedUndo.has(pair))draftUndo.delete(pair);
+        for(const content of [...draftImports])
+            if(!usedContents.has(content))draftImports.delete(content);
+    }
     function preview(items:CodePackage[]){
         lastPlan=undefined;
         const task=previewResult=G.ModLaunch.preview(items,draftBlocks,draftUndo);
@@ -454,7 +512,7 @@
                     if(plan.codeKey!==world.codeKey)warning='当前构建生成的代码组合与旧世界绑定的组合不同。';
                 }catch(e){warning='无法核对旧世界的代码组合。'+explain(e);}
                 checkExport();
-                if(warning&&!confirm(warning+'备份会保留原包，不能保证在当前构建打开旧世界。仍要导出？'))throw Error('已取消导出');
+                if(warning&&!hostConfirm(warning+'备份会保留原包，不能保证在当前构建打开旧世界。仍要导出？'))throw Error('已取消导出');
             }
             await buildBackup(plain,code,order,label);
         }finally{progress.close();progress.remove?.();}
@@ -472,7 +530,7 @@
             warning=explain(e)+' 无法导出完整升级资料。仅导出普通备份？换机后可能无法启动。';
         }
         checkExport();
-        if(warning&&!confirm(warning))throw Error('已取消导出');
+        if(warning&&!hostConfirm(warning))throw Error('已取消导出');
         const files:Record<string,Uint8Array>={'profile.json':manifest};
         let packed=0;
         for(const [i,p] of code.entries()){
@@ -503,11 +561,18 @@
         }
         checkExport();download('planet-mod-profile',zip);
     }
+    let exportingWorldProfile = false;
     async function exportWorldProfile(st:unknown){
-        cancelExport=false;
-        const binding=worldBinding(st),plain=worldPlain(st),code=binding?await requireInstalled(binding):[];
-        checkDomains(plain,code);
-        await backup(plain,code,[...plain.map(key),...code.map(p=>key(p.ref))],binding);
+        if(exportingWorldProfile)throw Error('正在导出世界模组组合，请稍候');
+        exportingWorldProfile=true;
+        try{
+            cancelExport=false;
+            const binding=worldBinding(st),plain=worldPlain(st),code=binding?await requireInstalled(binding):[];
+            checkDomains(plain,code);
+            await backup(plain,code,[...plain.map(key),...code.map(p=>key(p.ref))],binding);
+        }finally{
+            exportingWorldProfile=false;
+        }
     }
     async function exportProfile(){
         cancelExport=false;
@@ -517,7 +582,7 @@
             try{await preview(code);}
             catch(e){
                 warning='暂时无法启动 · '+explain(e);
-                if(!confirm(warning+'。仅导出备份，不保证能够启动，继续？'))return message('已取消导出');
+                if(!hostConfirm(warning+'。仅导出备份，不保证能够启动，继续？'))return message('已取消导出');
             }
         }
         await backup(plain,code,active());
@@ -526,10 +591,12 @@
     el('#mcReport').onclick=()=>{
         try {
             if(receiptError)return download('mod-report',{game:version,error:detailOf(receiptError)});
+            const pkgs = state ? state.packages : [];
+            const codeList = state ? codes() : [];
             download('mod-report',{
-                game:version,build:lastPlan?.catalog.build??runningBuild,selected:active(),installed:[...state.packages.map(key),...codes().map(p=>key(p.ref))],
-                codePackages:codes().map(p=>p.ref),running:binding(),missingRefs,plan:lastPlan?.plan,
-                candidates:chosen().map(p=>({ref:p.ref,requires:p.manifest.requires,replace:p.manifest.replace})),status:el('footer').textContent
+                game:version,build:lastPlan?.catalog.build??runningBuild,selected:state?active():[],installed:[...pkgs.map(key),...codeList.map(p=>key(p.ref))],
+                codePackages:codeList.map(p=>p.ref),running:binding(),missingRefs,plan:lastPlan?.plan,
+                candidates:state?chosen().map(p=>({ref:p.ref,requires:p.manifest.requires,replace:p.manifest.replace})):[],status:el('footer').textContent
             });
         } catch(e){error(e);}
     };
@@ -556,14 +623,14 @@
         for(const p of codes(baseline))for(const f of p.files)usage.set(f.digest,{size:f.size,n:(usage.get(f.digest)?.n??0)+1});
         let shared=0,unique=0;
         for(const row of usage.values())if(row.n>1)shared+=row.size;else unique+=row.size;
-        if(!confirm('已安装文件独占 '+size(unique)+'，共享 '+size(shared)+'。\n清理过期挂载、任务、'+stats.count+' 个无引用文件（正文 '+size(stats.bytes)+'）和 '+stats.undoCount+' 份恢复资料？仅核对当前目录的世界，其他目录或外部备份所需的包请先单独导出。'))return message('未清理');
+        if(!hostConfirm('已安装文件独占 '+size(unique)+'，共享 '+size(shared)+'。\n清理过期挂载、任务、'+stats.count+' 个无引用文件（正文 '+size(stats.bytes)+'）和 '+stats.undoCount+' 份恢复资料？仅核对当前目录的世界，其他目录或外部备份所需的包请先单独导出。'))return message('未清理');
         const result=await withReferences(async latest=>{
             if(latest.join()!==refs.join())throw Error('世界已变化，请重新检查');
             return L.collect(latest,true,revision);
         });
         message('已移除 '+result.count+' 个文件（正文 '+size(result.bytes)+'）和 '+result.undoCount+' 份恢复资料');
     });
-    el('#mcExit').onclick=async()=>{try{await vanilla();}catch(e){error(e);}};
+    el('#mcExit').onclick=()=>perform('正在返回原版…',async()=>{await vanilla();});
     el('#mcPreview').onclick=()=>perform('正在核对依赖和发布目录…',async()=>{
         const {plain,code}=validateSelection();
         const lines=['声明式加载顺序 · '+(plain.map(key).join(' → ')||'无')];
@@ -586,7 +653,7 @@
     });
     el('#mcDelete').onclick=()=>{
         if(state.profiles.length===1)return message('请保留至少一个播放集');
-        if(confirm('删除当前播放集？已安装的模组将保留。')){
+        if(hostConfirm('删除当前播放集？已安装的模组将保留。')){
             state.profiles.splice(state.current,1);
             state.current=0;resetView(true);render();
         }
@@ -613,9 +680,13 @@
         for(const [label,v] of Object.entries({'作者':m.author,'简介':m.description,'协议':m.license,'主页':m.homepage,
             '适用':m.gameVersions.join(' / '),'依赖':Object.entries(m.requires).map(([k,v])=>k+' '+v).join('、'),
             '后置于':m.loadAfter.join('、'),'互斥':m.conflicts.join('、')}))if(v)line(label,v);
+        if (Object.keys(M.pick(m.rules,'scene')).length)
+            line('3D 地图与城市','只改变三维显示。新世界使用保存的组合，已有世界沿用存档中的规则。');
+        if (Object.keys(M.pick(m.rules,'geo')).length)
+            line('地理基座','影响新世界的地理生成与推演。100% 为原值，手绘覆盖优先。旧世界沿用存档里的组合。');
         for(const [k,v] of Object.entries(m.rules)){
             const spec=M.describe(k);
-            const row=line((spec?.label??'')+' · '+k,k==='marker'?'':v);
+            const row=line((spec?.label??'')+' · '+k,k==='marker'?'':spec?.type==='model'?JSON.parse(v).length+' 个构件':spec?.type==='percent'?v+'%':v);
             if(spec?.type==='color'&&/^#[0-9a-f]{6}$/i.test(v)){
                 const chip=document.createElement('i');chip.style.backgroundColor=v;row.append(chip);
             }
@@ -659,9 +730,9 @@
                 if(used)count++;
             },async()=>count?count+' 份存档或创作草稿仍在使用此版本。':'').catch(()=>'无法核对存档和草稿引用。');
             const note=usage+(pkg?'卸载后保留本地归档，可能不会立即释放空间。其他目录或外部存档可能仍需原始 ZIP，请先备份。':'已有世界保留声明式规则副本。');
-            if(!confirm('卸载 '+key(m)+'？保存后生效，不会删除存档。\n'+note+
+            if(!hostConfirm('卸载 '+key(m)+'？保存后生效，不会删除存档。\n'+note+
                 (affected.length?'\n将从以下播放集移出：\n'+affected.join('\n'):'')))return render(false);
-            if(pkg)state.codePackages=codes().filter(p=>p!==pkg);
+            if(pkg){state.codePackages=codes().filter(p=>p!==pkg);pruneDraftCaches();}
             else state.packages=state.packages.filter(item=>key(item)!==key(m));
             for(const {profile,removed} of updates){
                 const enabled=profile.order.filter(id=>!removed.has(id.split('@')[0]));
@@ -674,7 +745,10 @@
     }
     let backupRevision:number|undefined;
     let dirty=false,selectionCache:ReturnType<typeof validateSelection>|undefined;
-    function controls(installed:number,code:CodePackage[]){
+    function controls(installed:number,code:CodePackage[],immediate=false){
+        // 组合变更会先调用 invalidatePreview。仅重绘筛选或详情时保留原定时任务及其检查序号。
+        if(!immediate && !previewResult && previewTimer!==undefined)return;
+        clearPreviewTimer();
         const turn=++checkNumber;
 
         const save=el('#mcSave'),start=el('#mcStart');
@@ -682,7 +756,7 @@
         el('#mcScope').textContent='世界存档 · '+(dir?.title||dir?.textContent||'浏览器本地')+'\n模组库 · '+(hostGlobal.location?.origin??'当前来源')+'（同来源共享）';
         const update=(matches:boolean|undefined)=>{
             if(turn!==checkNumber)return;
-            const change=!!(running||code.length)&&matches===false;
+            const change=!!(running||code.length)&&(matches===false||(!!running&&matches===undefined&&dirty));
             el('#mcStatus').title=running?.packages.map(key).join('、')??'';
             el('#mcStatus').textContent=(dirty?'未保存':'已保存')+' · '+(running?'运行中 '+running.packages.length+' 个代码包':'当前运行原版')+
               (matches===undefined?' · 未能核对组合，请重试启动前检查':change&&code.length?' · 待启动 '+code.length+' 个代码包':'');
@@ -696,13 +770,19 @@
         update(false);
         if(!running||!code.length)return;
         start.hidden=true;
-        const task=previewResult??preview(code);
-        void task.then(plan=>update(plan.codeKey===running?.codeKey&&plan.catalog.build===runningBuild),()=>update(undefined));
+        const run=()=>{
+            if(turn!==checkNumber)return;
+            previewTimer=undefined;
+            const task=previewResult??preview(code);
+            void task.then(plan=>update(plan.codeKey===running?.codeKey&&plan.catalog.build===runningBuild),()=>update(undefined));
+        };
+        if(immediate||previewResult)run();
+        else previewTimer=setTimeout(run,180);
     }
     async function pendingPreview(){await previewResult?.catch(()=>undefined);}
-    function render(change=true) {
+    function render(change=true,immediate=false) {
         if(change){dirty=true;selectionCache=undefined;invalidatePreview();}
-        try{draw();}catch(e){error(e);el('#mcRaw').hidden=false;el('#mcSave').disabled=el('#mcStart').disabled=true;}
+        try{draw(immediate);}catch(e){error(e);el('#mcRaw').hidden=false;el('#mcSave').disabled=el('#mcStart').disabled=true;}
     }
     let playset=false;
     function resetView(showSet:boolean){
@@ -721,11 +801,11 @@
     }
     el('#mcLibrary').onclick=()=>{resetView(false);render(false);};
     el('#mcPlayset').onclick=()=>{resetView(true);render(false);};
-    function draw(){
+    function draw(immediatePreview=false){
         el('#mcTotal').textContent=String(active().length);
         const visible:ModItem[]=[];
         const code=chosen(), installed=[...state.packages,...codes().map(p=>({...p.manifest,rules:{}}))];
-        controls(installed.length,code);
+        controls(installed.length,code,immediatePreview);
         el('select').replaceChildren(...state.profiles.map((p,i) => new Option(p.name,String(i),false,i===state.current)));
         el('#mcSets').replaceChildren(...state.profiles.map((p,i)=>{
             const b=document.createElement('button'),count=document.createElement('small');
@@ -759,6 +839,8 @@
             if(filter==='on' && !enabled.has(id) || filter==='off' && enabled.has(id)) continue;
             if(filter==='code'&&!codeFor(id))continue;
             if(filter==='preset' && !Object.keys(M.pick(m.rules,'wizard')).length) continue;
+            if(filter==='scene' && !Object.keys(M.pick(m.rules,'scene')).length) continue;
+            if(filter==='geo' && !Object.keys(M.pick(m.rules,'geo')).length) continue;
             if(filter==='theme' && !Object.keys(M.pick(m.rules,'ui','map','town')).length) continue;
             if (!(m.name + id).toLowerCase().includes(q)) continue;
             const row = document.createElement('article'), name = document.createElement('button');
@@ -785,7 +867,7 @@
                 row.append(b);
             };
             visible.push(m);
-            const tags=[codeFor(id)?'代码 / 资源':'',Object.keys(M.pick(m.rules,'wizard')).length?'预设':'',Object.keys(M.pick(m.rules,'town','map','ui')).length?'外观':''].filter(Boolean);
+            const tags=[Object.keys(M.pick(m.rules,'scene')).length?'3D 地图与城市':'',codeFor(id)?'代码 / 资源':'',Object.keys(M.pick(m.rules,'geo')).length?'地理基座':'',Object.keys(M.pick(m.rules,'wizard')).length?'预设':'',Object.keys(M.pick(m.rules,'town','map','ui')).length?'外观':''].filter(Boolean);
             row.className=on?'mc-on':'';
             name.textContent=(playset?String(i+1).padStart(2,'0')+'　':'')+m.name;
             name.className='mc-name';
@@ -884,7 +966,8 @@
             verifiedUndo.clear();
             panel.querySelectorAll?.<HTMLInputElement>('button,input,select').forEach(b=>b.disabled=false);
             panel.showModal();
-            render(false);
+            render(false,true);
+            opening=false;
             await pendingPreview();
         }catch(e){
             if(!panel.open)panel.showModal();
@@ -897,7 +980,20 @@
         }finally{opening=false;}
     };
     panel.addEventListener('cancel',e=>{if(panel.inert){cancelExport=true;e.preventDefault();}});
-    host.addEventListener?.('keydown',e=>{if(panel.inert&&e.key==='Escape')cancelExport=true;});
+    const onHostEsc = (e: KeyboardEvent) => { if (panel.inert && e.key === 'Escape') cancelExport = true; };
+    host.addEventListener?.('keydown', onHostEsc);
+    if (typeof window !== 'undefined') window.addEventListener?.('pagehide', () => {
+        cancelExport = true;
+        clearPreviewTimer();
+        host.removeEventListener?.('keydown', onHostEsc);
+        const prog = host.getElementById?.('mcExportProgress');
+        if (prog) {
+            if ('close' in prog && typeof (prog as HTMLDialogElement).close === 'function') {
+                try { (prog as HTMLDialogElement).close(); } catch { /* ignore */ }
+            }
+            prog.remove?.();
+        }
+    }, { once: true });
     panel.addEventListener('close',()=>{ if(!panel.open && baseline) {state=structuredClone(baseline); discard();} });
 
     el('#mcClose').onclick=()=>panel.close();
@@ -914,11 +1010,16 @@
         for(const p of codes()){
             const id=key(p.ref);
             if(!selected.has(id)&&codeFor(id,baseline))continue;
-            if(!codeFor(id,latest))for(const file of p.files){
-                if(draftBlocks.has(file.digest)||recovered.has(file.digest))continue;
-                const blob=await L.getBlob(file.digest);
-                if(blob.size!==file.size)throw Error('请重新导入 '+id);
-                recovered.set(file.digest,blob);
+            const restoredFromMissing=!codeFor(id,latest);
+            if(restoredFromMissing){
+                for(const file of p.files){
+                    if(draftBlocks.has(file.digest)||recovered.has(file.digest))continue;
+                    const blob=await L.getBlob(file.digest);
+                    if(blob.size!==file.size)throw Error('请重新导入 '+id);
+                    recovered.set(file.digest,blob);
+                }
+                draftImports.add(p.ref.content);
+                checkedUndo.delete(p.ref.content);
             }
             addCode(merged,p);
         }
@@ -935,19 +1036,90 @@
     });
     el('#mcReload').onclick=()=>perform('重新读取组合…',async()=>{
         if(receiptError)throw receiptError;
-        if(dirty&&!confirm('重新载入将丢弃草稿。请先用“导出组合”备份当前选择，确定重新载入？'))return message('已保留草稿');
+        if(dirty&&!hostConfirm('重新载入将丢弃草稿。请先用“导出组合”备份当前选择，确定重新载入？'))return message('已保留草稿');
         await refresh();
         discard();
         el('#mcRaw').hidden=true;
         panel.querySelectorAll?.<HTMLInputElement>('button,input,select').forEach(b=>b.disabled=false);
         render(false);
     });
+    const sceneExamples = [
+        {id:"example.scene.palace", name:"建筑风格 · 丹阙", description:"东亚传统采用江南民居式样、深青瓦和更低的檐坡，大都会换成双阙重檐标志。", rules:{
+            "scene.arch.east.style":"jiangnan",
+            "scene.arch.east.roof":"#315762",
+            "scene.arch.east.wall":"#E5CEAC",
+            "scene.arch.east.pitch":82,
+            "scene.arch.east.height":110,
+            "scene.icon.east.4":[
+                ["box",0,0,0,19,15,1.2,"#ACA088"],
+                ["box",0,-1,1.2,11,7,4,"#943F30"],
+                ["hip",0,-1,5.2,14,9,2.4,"#294956"],
+                ["box",0,-1,7.6,7,4,2,"#A7442A"],
+                ["hip",0,-1,9.6,10,6,2.4,"#BB8C41"],
+                ["box",-7,5,1.2,3,3,4,"#8B4034"],
+                ["box",7,5,1.2,3,3,4,"#8B4034"],
+                ["hip",-7,5,5.2,5,5,2,"#315762"],
+                ["hip",7,5,5.2,5,5,2,"#315762"]
+            ],
+        }},
+        {id:"example.scene.landscape", name:"地形景观 · 青岚", description:"加强地形起伏，统一地表、海岸、地下与海底的色调。", rules:{
+            "scene.relief":116,
+            "scene.ground":"#B9C498",
+            "scene.sea":"#77ADC3",
+            "scene.water":"#509AA7",
+            "scene.trees":"#648052",
+            "scene.treeSize":90,
+            "scene.cave":"#816779",
+            "scene.reef":"#327A82",
+        }},
+        {id:"example.scene.facilities", name:"城市设施 · 石埠", description:"青灰石墙与驳岸、浅色铺路、低饱和度田野和木港。", rules:{
+            "scene.roads":"#C1AE90",
+            "scene.banks":"#AD9C85",
+            "scene.walls":"#928C81",
+            "scene.wallHeight":114,
+            "scene.fields":"#A6AC75",
+            "scene.pastures":"#819568",
+            "scene.harbor":"#946C47",
+            "scene.works":"#998776",
+        }},
+        {id:"example.scene.wonders", name:"奇观模型 · 日轮陵", description:"以阶台、金顶和双碑重建完好的金字塔。", rules:{
+            "scene.wonder.tomb-pyramid":[
+                ["box",0,0,0,20,20,0.6,"#B89969"],
+                ["box",0,-1,0.6,17,17,1,"#C9A679"],
+                ["box",0,-1,1.6,16,16,0.7,"#D5B884"],
+                ["spire",0,-1,2.3,15,15,11,"#E5CAA1"],
+                ["spire",0,-1,11.9,2.2,2.2,1.6,"#EAC356"],
+                ["box",0,6.3,2.3,3,1.2,2,"#8A6141"],
+                ["box",0,7,2.3,1.5,0.5,1.6,"#473529"],
+                ["box",-4,8,0.6,1,1,3.6,"#D8B579"],
+                ["box",4,8,0.6,1,1,3.6,"#D8B579"],
+                ["spire",-4,8,4.2,1,1,1,"#EBC55E"],
+                ["spire",4,8,4.2,1,1,1,"#EBC55E"]
+            ],
+            "scene.naturals":"#689F94",
+        }},
+        {id:"example.scene.light", name:"渲染风格 · 柔光", description:"稍稍提亮日照，减淡建筑投影，缩小地图标志。", rules:{
+            "scene.sun":106,
+            "scene.shadow":76,
+            "scene.icons":93,
+        }},
+    ];
+    el('#mcSceneExample').onclick=()=>{
+        const item=sceneExamples[Number(el('#mcScenePack').value)];
+        download(item.id,{schema:1,version:'1.0.3',gameVersions:[version],...item});
+    };
+    el('#mcGeoExample').onclick=()=>download('geo-riverlands',{
+        schema:1, id:'example.riverlands', name:'沃野水乡', version:'1.0.3', gameVersions:[version],
+        description:'增强地下水补给和近海生产力，降低泥沙和灾害风险。',
+        rules:{'geo.volcanicRock':100,'geo.minerals':110,'geo.recharge':160,'geo.sediment':75,
+            'geo.upwelling':120,'geo.productivity':135,'geo.hazard':80}
+    });
     el('#mcFilter').onchange=()=>render(false);
     el('[type=search]').oninput=()=>render(false);
     el('select').onchange=()=>switchSet(Number(el('select').value));
     function editSet(mode:'new'|'copy'|'rename'){
         const current=currentSet();
-        const name=prompt(mode==='rename'?'修改播放集名称':mode==='copy'?'副本名称':'新播放集名称',
+        const name=hostPrompt(mode==='rename'?'修改播放集名称':mode==='copy'?'副本名称':'新播放集名称',
             mode==='new'?'':current.name+(mode==='copy'?' 副本':''))?.trim();
         if(!name||mode==='rename'&&name===current.name)return;
         if(name.length>48||state.profiles.some(p=>p.name===name))return message('播放集名称不能重复，最多 48 个字符');
@@ -964,7 +1136,7 @@
     el('#mcNew').onclick=()=>editSet('new');
     el('#mcCopy').onclick=()=>editSet('copy');
     el('#mcReset').onclick=()=>{
-        if(members().length&&!confirm('清空「'+currentSet().name+'」中的所有成员？已安装的模组将保留。'))return;
+        if(members().length&&!hostConfirm('清空「'+currentSet().name+'」中的所有成员？已安装的模组将保留。'))return;
         updateSet(currentSet(),[],new Set());
         resetView(false);render();
     };
@@ -1181,12 +1353,12 @@
         // 包首次保存或旧库升级时补建。导入的恢复资料是必需数据，任何重试均保留。
         const {records,missing}=await G.ModLaunch.collectUndo([...priority,...others],draftBlocks,draftUndo,needed)
             .catch((e:unknown)=>({records:new Map<string,Undo>(),missing:[detailOf(e)]}));
-        if(missing.length&&!confirm('部分包未能保留升级资料，游戏更新后可能需重新适配。仍要保存？\n'+missing.slice(0,6).join('\n')))
+        if(missing.length&&!hostConfirm('部分包未能保留升级资料，游戏更新后可能需重新适配。仍要保存？\n'+missing.slice(0,6).join('\n')))
             throw Error('已取消保存，草稿仍保留');
         if(!records.size)return commit(required);
         try{return await commit(new Map([...required,...records]));}
         catch(e){
-            if(!record(e)||e['name']!=='QuotaExceededError'||!confirm('存储空间不足。跳过本次补建的升级资料，仍保存原包与导入资料？'))throw e;
+            if(!record(e)||e['name']!=='QuotaExceededError'||!hostConfirm('存储空间不足。跳过本次补建的升级资料，仍保存原包与导入资料？'))throw e;
             return commit(required);
         }
     }
@@ -1195,7 +1367,7 @@
         const {plain,code}=validateSelection();
         if(start&&!code.length&&!mount)throw Error('请选择代码组合');
         if(code.length)try{checkBudget(plain,code,active());}catch(e){
-            if(!confirm(explain(e)+' 组合将无法完整导出。请保留原始 ZIP 并下载诊断中的精确包清单，仍要保存？'))throw Error('已取消保存，草稿仍保留');
+            if(!hostConfirm(explain(e)+' 组合将无法完整导出。请保留原始 ZIP 并下载诊断中的精确包清单，仍要保存？'))throw Error('已取消保存，草稿仍保留');
         }
         const plan=code.length?await preview(code):undefined;
         if(codes().length&&!baseline.format&&await L.version()===1){
@@ -1203,11 +1375,11 @@
             if(await L.raw()!==undefined){
                 // Android 选择器异步打开。结束本次保存，等用户核对文件后主动再次保存。
                 if(backupRevision!==revision){
-                    if(!confirm('首次保存代码包会升级本机模组库，旧版本无法再打开。先下载包含所有组合与禁用包的单份备份？'))throw Error('已取消升级，保留草稿');
+                    if(!hostConfirm('首次保存代码包会升级本机模组库，旧版本无法再打开。先下载包含所有组合与禁用包的单份备份？'))throw Error('已取消升级，保留草稿');
                     return downloadUpgrade();
                 }
-                if(!confirm('已核对本次升级备份文件保存成功？确认后旧客户端将无法打开模组库。'))throw Error('未确认备份，已保留草稿，可重新下载');
-            }else if(!confirm('首次保存代码包会升级本机模组库，旧版本将无法打开。继续？'))throw Error('已取消升级，保留草稿');
+                if(!hostConfirm('已核对本次升级备份文件保存成功？确认后旧客户端将无法打开模组库。'))throw Error('未确认备份，已保留草稿，可重新下载');
+            }else if(!hostConfirm('首次保存代码包会升级本机模组库，旧版本将无法打开。继续？'))throw Error('已取消升级，保留草稿');
         }
         const next=await savePackages(code);
         checkedUndo=new Set(codes(next).map(p=>p.ref.content));
@@ -1231,7 +1403,13 @@
     el('#mcSave').onclick=()=>perform('正在保存组合…',()=>save(false));
     el('#mcStart').onclick=()=>perform('正在核对资源和入口…',()=>save(true));
     function apply(st:{modSnapshot?:unknown[]}) {
-        const theme:ModRules = st.modSnapshot?.length ? M.pick(M.restore(st.modSnapshot),'ui') : {};
+        let theme:ModRules = {};
+        try {
+            if (st?.modSnapshot?.length) theme = M.pick(M.restore(st.modSnapshot),'ui');
+        } catch {
+            theme = {};
+        }
+        if (typeof document === 'undefined') return;
         for (const [element, prop, value] of [
             [document.documentElement,'--accent',theme['accent']],
             [document.getElementById('worldName'),'color',theme['titleColor']],
@@ -1252,7 +1430,7 @@
             else delete st.codeMount;
             if (applied.has(st.a)) return;
             if (!saved.length) {delete st.modSnapshot;applied.add(st.a);return;}
-            selected ??= confirm((running?'使用当前声明式预设？取消仅关闭预设，已运行代码仍会绑定到新世界。':'使用当前声明式组合创建世界？取消将使用原版。')+'\n'+saved.map(key).join('\n'));
+            selected ??= hostConfirm((running?'使用当前声明式预设？取消仅关闭预设，已运行代码仍会绑定到新世界。':'使用当前声明式组合创建世界？取消将使用原版。')+'\n'+saved.map(key).join('\n'));
             if (!selected) {delete st.modSnapshot;applied.add(st.a);return;}
             try{
                 checkDomains(saved,runningCode);

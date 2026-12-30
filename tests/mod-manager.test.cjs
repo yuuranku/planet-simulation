@@ -238,6 +238,58 @@ for (const direct of [true, false])
         await api.ready;
         assert.equal(api.requiresWorldBoot(), true);
     });
+test('并行取回需要的原版入口，跳过替换和未启用项，校验失败不留下挂载或暂存任务', async () => {
+    const { g, upload, nodes, navigations } = workspace();
+    const original = '<!doctype html><html><head>';
+    const sha256 = await g.ModOverlay.digest(strToU8(original));
+    const entries = {
+        shell: { path: 'index.html', kind: 'html', offset: original.length },
+        engine: { path: 'engine/index.html', kind: 'html', offset: original.length },
+        globe: { path: 'engine/globe/globe.html', kind: 'html', offset: original.length },
+        world: { path: 'engine/core/worker.js', kind: 'worker', offset: 0 }
+    };
+    const files = Object.fromEntries(Object.values(entries).map(({ path }) => [
+        path, { sha256, size: original.length, mime: 'text/html', replaceable: true }
+    ]));
+    const paths = [];
+    let active = 0, peak = 0, broken = false;
+    g.fetch = async (url) => {
+        if (url.pathname.endsWith('mod-catalog.json')) return Response.json({ version: 1, build: 'test', files, entries });
+        paths.push(url.pathname);
+        peak = Math.max(peak, ++active);
+        await Promise.resolve();
+        active--;
+        return new Response(broken && url.pathname.endsWith('engine/') ? 'changed' : original);
+    };
+    await g.NativeMods.open();
+    const target = entries.globe.path;
+    const { code } = sample(g, {
+        entries: ['shell', 'engine', 'globe'].map((context) => ({ context, path: 'test.js' })),
+        replace: [{ target, baseSha256: sha256 }]
+    }, { ['override/' + target]: strToU8(original + '<!--planet-mod-entry-->') });
+    assert.doesNotMatch(await upload(code), /暂时无法启动/);
+    assert.deepEqual(paths.sort(), ['/sub/', '/sub/engine/']);
+    assert.equal(peak, 2);
+    nodes.get('main').children[0].children[0].onclick();
+    await nodes.get('#mcSave').onclick();
+    const { codePackages, revision } = await g.ModLibrary.load();
+    const { receipt } = await g.ModLaunch.preview(codePackages);
+    broken = true;
+    await assert.rejects(g.ModLaunch.start(codePackages, revision), /入口已更新.*engine\/index\.html/);
+    assert.equal(navigations.length, 0);
+    const db = await g.WorldStore.openDb('planet-native-mods-1', 0, 'library');
+    const keys = await new Promise((resolve, reject) => {
+        const req = db.transaction('library').objectStore('library').getAllKeys();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+    assert.deepEqual(keys.filter((key) => /^(job|mount)\//.test(key)), []);
+    broken = false;
+    await g.ModLaunch.start(codePackages, revision);
+    assert.equal(navigations.length, 1);
+    assert.equal((await g.ModLibrary.receipt(navigations[0][0])).manifestDigest, receipt.manifestDigest);
+});
+
 async function overwriteLibrary(g, key, value) {
     const db = await g.WorldStore.openDb('planet-native-mods-1', 0, 'library');
     await new Promise((resolve, reject) => {
@@ -310,6 +362,67 @@ test('挂载页首次核对目录失败后手动重试成功，筛选不会重�
     assert.equal(reads, 2);
     assert.equal(nodes.get('#mcStart').hidden, true);
     assert.doesNotMatch(nodes.get('#mcStatus').textContent, /未能核对|待启动/);
+});
+
+test('挂载中切换筛选和查看详情保留一次预检，快速换包后迟到的结果不再生效', async () => {
+    const a = await mixed();
+    await a.nodes.get('#mcStart').onclick();
+    const { g, nodes, upload, downloads } = workspace(a.indexedDB, a.navigations[0][0]);
+    await g.NativeMods.open();
+    await upload(sample(g, { id: 'second', name: 'Second' }).code);
+    const toggleSecond = () => nodes.get('main').children.at(-1).children[0].onclick();
+    const timers = new Set();
+    g.setTimeout = (run, delay) => {
+        assert.equal(delay, 180);
+        timers.add(run);
+        return run;
+    };
+    g.clearTimeout = (run) => timers.delete(run);
+    const checks = [];
+    const { preview } = g.ModLaunch;
+    let release;
+    const gate = new Promise((resolve) => {
+        release = resolve;
+    });
+    g.ModLaunch = {
+        ...g.ModLaunch,
+        preview(...args) {
+            const result = preview(...args);
+            const task = checks.length === 1 ? Promise.all([result, gate]).then(([plan]) => plan) : result;
+            checks.push(task);
+            return task;
+        }
+    };
+    function flush() {
+        assert.equal(timers.size, 1);
+        const [run] = timers;
+        timers.delete(run);
+        const count = checks.length;
+        run();
+        assert.equal(checks.length, count + 1);
+        return checks.at(-1);
+    }
+    toggleSecond();
+    const [pending] = timers;
+    nodes.get('#mcFilter').onchange();
+    nodes.get('main').children[0].children[1].onclick();
+    assert.deepEqual([...timers], [pending]);
+    await flush();
+    assert.equal(nodes.get('#mcStart').hidden, false);
+    toggleSecond();
+    const stale = flush();
+    // 原组合的检查仍在途中。快速加入、移出、再加入后只检查最后一次选择。
+    toggleSecond();
+    toggleSecond();
+    toggleSecond();
+    await flush();
+    release();
+    await stale;
+    assert.equal(nodes.get('#mcStart').hidden, false);
+    assert.match(nodes.get('#mcStatus').textContent, /待启动 2 个代码包/);
+    nodes.get('#mcReport').onclick();
+    const report = JSON.parse(await downloads.at(-1).text());
+    assert.deepEqual(report.plan.packages.map((ref) => ref.id), ['code', 'second']);
 });
 
 test('清空组合后迟到的预览不会覆盖按钮或写入诊断', async () => {

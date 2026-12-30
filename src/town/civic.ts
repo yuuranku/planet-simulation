@@ -2,11 +2,12 @@
 // 圈内待转片段提供的全局，拼装时清理
 type CivicPlaceOpt = {
   publicService?: boolean;
+  splitOnly?: boolean;
   maxA?: number;
   minA?: number;
   inside?: boolean;
   sep?: number;
-  sepAll?: any;
+  sepAll?: number;
   jit?: number;
   text?: string;
   label?: boolean | string;
@@ -59,7 +60,8 @@ type CivicFrame = {
     const { CP, p, M, site, input } = c, cul = p.axes.culture, P2 = input.city.population, R = rng(hash32(p.seed, "inst"));
     const out: any[] = [], taken = /* @__PURE__ */ new Set<any>();
     const cen = (b: any) => centroidOf(b.poly);
-    const free = (b: any) => !b.village && !b.role && !b.estateMember && b.kind === BLOCK_KIND.res;
+    const free = (b: { village?: boolean; role?: string; estateMember?: boolean; kind: number }) =>
+      !b.village && !b.role && !b.estateMember && b.kind === BLOCK_KIND.res;
     const walled = fort && fort.wall !== "open";
     const inTown = (b: any) => !walled || fort.inside(...cen(b));
     const gates = fort && fort.gates && fort.gates.length ? fort.gates : [];
@@ -100,8 +102,14 @@ type CivicFrame = {
       caravanserai: 14e3,
       hospital: 16e3
     };
+    const city = input.city;
+    const localSeat = (city.seat || CP.kind === "seat") && !city.capital && !CP.seat &&
+      CP.kind !== "fort" && CP.kind !== "pass" && !city.fort && !city.heritage && P2 >= 500;
+    const isOffice = (role: string, purpose?: string) => role === "yamen" && purpose !== "市舶司" ||
+      ["townhall", "palace", "castle", "saray", "residenz"].includes(role);
     const place = (role: string, n: number, score: (x: number, y: number, lot: any) => number, opt: CivicPlaceOpt = {}) => {
-      const placed: Array<[number, number]> = [];
+      if (localSeat && isOffice(role, opt.text) && blocks.some(b => isOffice(b.role, b.kitPurpose))) return;
+      const placed: Array<[number, number]> = [], sepAll = opt.sepAll || 0;
       for (let k = 0; k < n; k++) {
         if (!opt.publicService && (slots <= 0 || budget <= 0)) break;
         let best: any = null;
@@ -110,15 +118,17 @@ type CivicFrame = {
           for (const b of blocks) {
             if (!free(b) || taken.has(b) || opt.inside !== false && !inTown(b) && !(opt.publicService && relax > 1)) continue;
             const minA = opt.minA || 1500;
-            const parcelCap = Math.min(opt.publicService ? Infinity : budget, Math.max(650, P2 * (CP.kind === "pass" ? 1.25 : 0.65)), maxA);
+            const parcelCap = Math.min(opt.publicService ? Infinity : budget, Math.max(650, P2 * (CP.kind === "pass" ? 1.25 : 0.65)), maxA,
+              opt.splitOnly ? b.area * .5 : Infinity);
             const needsFrontage = fitParcel || opt.publicService;
             const parcel = needsFrontage ? planFrontage(b, minA, parcelCap, site) || (CP.kind === "pass" ? passFrontage(b, minA, parcelCap, site) : null) : null;
             if (needsFrontage && !parcel) continue;
+            if (opt.splitOnly && !parcel?.remainder?.edgeCls.some((cls: number) => cls !== 255)) continue;
             const lot = parcel ? parcel.lot : b;
             if (lot.area < minA || lot.area > Math.max(maxA, minA * 1.5)) continue;
             const [x, y] = cen(lot);
             if (placed.some((q) => Math.hypot(q[0] - x, q[1] - y) < (opt.sep || 0))) continue;
-            if (opt.sepAll && out.some((o) => Math.hypot(o.x - x, o.y - y) < opt.sepAll)) continue;
+            if (sepAll && out.some((o) => Math.hypot(o.x - x, o.y - y) < sepAll)) continue;
             const s0 = score(x, y, lot);
             if (!isFinite(s0)) continue;
             const s = s0 + R() * (opt.jit || 30);
@@ -177,6 +187,18 @@ type CivicFrame = {
       return out.map((o) => ({ role: o.role, municipal: o.municipal, text: o.text, x: o.x, y: o.y, kind: "landmark" }));
     }
     const modern = ["early-modern", "industrial", "contemporary"].includes(input.city.era) && CP.kind !== "fort";
+    // 港城也可能兼任地方治所。先安放原有设施，再从临街住宅街坊切出公署，保留居民出入口。
+    const finish = () => {
+      if (localSeat) {
+        const yamen = !modern && !CP.republic && cul === "east";
+        place(yamen ? "yamen" : "townhall", 1, (x, y) => dMkt(x, y), {
+          publicService: true, splitOnly: true, minA: 240, maxA: small ? 1550 : 3600, jit: 8,
+          text: modern ? "市政厅" : CP.republic ? "议事厅" : "地方治所",
+          front: yamen ? () => south : toward(M[0], M[1])
+        });
+      }
+      return out.filter(o => o.label).map(o => ({ text: o.text || ROLE_LABEL[o.role], x: o.x, y: o.y, kind: "landmark", role: o.role, municipal: o.municipal }));
+    };
     if (modern && (P2>=500 || CP.kind==="seat" || CP.kind==="capital")) {
       const central = (x: number, y: number, b: any) => dMkt(x, y) + b.area * .012;
       const publicLot: CivicPlaceOpt = {publicService: true, minA: 290, maxA: P2 < 9000 ? 1550 : 3600, jit: 8};
@@ -197,7 +219,7 @@ type CivicFrame = {
       else if (CP.portCity && P2 >= 2100) place(cul === "east" ? "granary" : "warehouse", 1, (x, y) => dWater(x, y), { minA: 350 });
       if (P2>=4500 || P2>=1800 && !modern && !out.length && !CP.seat)
         place(cul === "east" ? "shrine" : cul === "west" ? "church" : "masjid", 1, central, { minA: 380, maxA:P2<4500 ? 1020 : 0, sepAll: 70 });
-      return out.map((o) => ({ role: o.role, municipal: o.municipal, text: o.text || ROLE_LABEL[o.role], x: o.x, y: o.y, kind: "landmark" }));
+      return finish();
     }
     if (CP.kind === "fort") {
       place(cul === "west" ? "arsenal" : cul === "east" ? "barracks" : "arsenal", 1 + (P2 > 4e3 ? 1 : 0), (x, y) => dGate(x, y) * 0.3 + dMkt(x, y) * 0.2, { minA: 900, sep: 120 });
@@ -253,7 +275,7 @@ type CivicFrame = {
       if (walled && P2 > 2e4) place("arsenal", 1, (x, y) => dGate(x, y) * 0.5 + dWall(x, y) * 0.5, { minA: 3e3, sepAll: 150 });
     }
     if (!modern && CP.republic && !CP.seat) place("townhall", 1, (x, y) => dMkt(x, y), { minA: 900, front: toward(M[0], M[1]), jit: 5 });
-    return out.filter((o) => o.label).map((o) => ({ text: o.text || ROLE_LABEL[o.role], x: o.x, y: o.y, kind: "landmark", role: o.role, municipal: o.municipal }));
+    return finish();
   }
   function instFrame(c: any, poly: number[], front: any): CivicFrame | null {
     const ob = obb(poly);
@@ -668,11 +690,14 @@ type CivicFrame = {
     }
     const F = instFrame(c, poly, b.front || null);
     if (!F) return false;
-    const snap: Record<string, number> = {};
+    const snap: Record<string, number> = { nb: o.nb };
     for (const k of ["lots", "lotOff", "lotKind", "yards", "yardKind", "walls", "trees", "parts"]) snap[k] = o[k].length;
     const ok = instLayout(c, poly, role, F);
     if (!ok || o.parts.length === snap['parts']) {
-      for (const k in snap) o[k].length = snap[k];
+      for (const k in snap) {
+        if (k === "nb") o.nb = snap[k];
+        else o[k].length = snap[k];
+      }
       return false;
     }
     if (/^(church|cathedral|monastery|buddhist|temple|daoist|academy|palace)$/.test(role)) {
@@ -691,8 +716,8 @@ type CivicFrame = {
   }
   // ---- 松散政体的居住与王庭：毡帐营地、圆屋院落、长屋，以及汗廷斡耳朵 / 酋长厅 ----
   // 在营帐之间或营地边缘找平坦的空地，单独取随机数，不改变街坊布局。
-  function campPastures(site: any, M: number[], builtR: number, cover: any, seed: any, blocks: any[], nearRoad: (poly: any, pad: number) => boolean, waterClear: (x: number, y: number, r: number) => boolean, precincts: any): any[] {
-    const rand = rng(hash32(seed, "camp-pastures")), fields: any[] = [];
+  function campPastures(site: { half: number; wet(x: number, y: number, r: number): boolean; slopeAt(x: number, y: number): number; segDry(ax: number, ay: number, bx: number, by: number, r: number, n: number): boolean; polyDry(p: number[], r: number, n: number): boolean }, M: number[], builtR: number, cover: { v: ArrayLike<number>; c: number; n: number }, seed: string | number, blocks: unknown[], nearRoad: (poly: number[], pad: number) => boolean, waterClear: (x: number, y: number, r: number) => boolean, precincts: unknown[]): { x: number; y: number; a: number; b: number; r: number; angle: number; horses: unknown[]; open: boolean }[] {
+    const rand = rng(hash32(seed, "camp-pastures")), fields: { x: number; y: number; a: number; b: number; r: number; angle: number; horses: unknown[]; open: boolean }[] = [];
     const half = site.half, start = rand() * Math.PI * 2, count = Math.min(7, Math.max(4, Math.round(builtR / 95)));
     const reach = Math.max(180, builtR);
     const landAt = (x: number,y: number) => cover.v[Math.round((y+half)/cover.c)*cover.n + Math.round((x+half)/cover.c)];
@@ -729,12 +754,24 @@ type CivicFrame = {
     }
     return fields;
   }
-  function roundCamp(c: any, poly: number[]): boolean {
+  interface CampContext {
+    o: { nb: number; walls: number[]; yards: number[]; yardKind: number[] };
+    R: () => number;
+    p: { fantasy?: string; regime?: string | null };
+    st: { site: { wet(x: number, y: number, r: number): boolean } };
+    b: { density?: number; campCoverage?: number };
+  }
+  function roundCamp(c: CampContext, poly: number[]): boolean {
     const { o, R, p, st, b } = c, site = st.site, regime = p.fantasy === "sylvan" ? "sylvan" : p.regime;
-    const inner = insetEdges(poly, Array(poly.length / 2).fill(3))?.inner;
-    if (!inner || Math.abs(area(inner)) < 150) return false;
+    // 按本地住宅用地分摊所需楼面，窄地块也能在路边安放一排小圆屋。
+    const coverage = regime === "sylvan" ? undefined : b.campCoverage;
+    if (coverage === 0) return true;
+    const target = coverage ? Math.abs(area(poly)) * coverage : Infinity;
+    const inner = coverage ? poly : insetEdges(poly, Array(poly.length / 2).fill(3))?.inner;
+    if (!inner || Math.abs(area(inner)) < (coverage ? 40 : 150)) return false;
+    let floor = 0;
     const [x0, y0, x1, y1] = bboxOf(inner), dens = Math.max(0.2, Math.min(1, b.density ?? 0.5));
-    const placed: any[] = [];
+    const placed: [number, number, number, boolean?][] = [];
     const free = (x: number, y: number, r: number) => {
       if (!pointInPoly(x, y, inner) || site.wet(x, y, r * 0.6)) return false;
       for (let k = 0; k < 8; k++) {
@@ -746,12 +783,14 @@ type CivicFrame = {
     };
     const sq = (x: number, y: number, r: number) => [x - r, y - r, x + r, y - r, x + r, y + r, x - r, y + r];
     const round = (x: number, y: number, r: number, kind: number, tone: number) => {
-      if (!free(x, y, r)) return false;
+      if (floor >= target || !free(x, y, r)) return false;
       // 圆舍的基座是正方形。圆心间距足够时，对角相邻的基座仍可能相交。
       for (const [px, py, pr, hut] of placed) {
         if (hut && Math.max(Math.abs(x - px), Math.abs(y - py)) < r + pr + 0.1) return false;
       }
-      if (!addIn(c, poly, sq(x, y, r), kind, 0, tone, 1)) return false;
+      // 以最终写入渲染缓冲的坐标验收，避免贴近斜边的角点舍入后越界。
+      if (!addIn(c, poly, sq(x, y, r).map(Math.fround), kind, 0, tone, 1)) return false;
+      if (tone !== 6) floor += Math.PI * r * r;
       placed.push([x, y, r, true]);
       o.nb++;
       return true;
@@ -782,11 +821,11 @@ type CivicFrame = {
     const before = o.nb;
     if (regime === "nomad") {
       // 一户一阿寅勒：主帐、一两顶小帐，帐门朝南，帐北是羊圈
-      const sp = 26 - dens * 8;
+      const sp = coverage ? clamp(Math.sqrt(65 / coverage), 12, 36) : 26 - dens * 8;
       let row = 0;
       for (let y = y0 + sp * 0.45; y < y1; y += sp * 0.82, row++) for (let x = x0 + (row % 2 ? sp * 0.5 : sp * 0.15); x < x1; x += sp) {
         if (R() < 0.12) continue;
-        const cx = x + (R() - 0.5) * sp * 0.4, cy = y + (R() - 0.5) * sp * 0.3, r = 2.7 + R() * 1.1, tone = Math.floor(R() * 6);
+        const cx = x + (R() - 0.5) * sp * 0.4, cy = y + (R() - 0.5) * sp * 0.3, r = (coverage ? 3.4 : 2.7) + R() * 1.1, tone = Math.floor(R() * 6);
         if (!round(cx, cy, r, ROOF.ger, tone)) continue;
         const n = R() < 0.55 ? 1 : R() < 0.5 ? 2 : 0;
         for (let k = 0; k < n; k++) round(cx + (k ? -1 : 1) * (r + 2.6 + R() * 1.5), cy + (R() - 0.3) * 2.5, 1.9 + R() * 0.8, ROOF.ger, Math.floor(R() * 6));
@@ -818,12 +857,15 @@ type CivicFrame = {
       for (let y = y0 + sp * 0.5; y < y1; y += sp * 0.86, row++) for (let x = x0 + (row % 2 ? sp * 0.5 : sp * 0.1); x < x1; x += sp) {
         if (R() < 0.1) continue;
         const cx = x + (R() - 0.5) * sp * 0.3, cy = y + (R() - 0.5) * sp * 0.3;
-        if (regime === "tribal" && R() < 0.38) {
+        if (regime === "tribal" && floor < target && R() < 0.38) {
           const L = 16 + R() * 12, W2 = 6 + R() * 1.6, a = R() * Math.PI, ux = Math.cos(a), uy = Math.sin(a);
           const q = [cx - ux * L / 2 + uy * W2 / 2, cy - uy * L / 2 - ux * W2 / 2, cx + ux * L / 2 + uy * W2 / 2, cy + uy * L / 2 - ux * W2 / 2, cx + ux * L / 2 - uy * W2 / 2, cy + uy * L / 2 + ux * W2 / 2, cx - ux * L / 2 - uy * W2 / 2, cy - uy * L / 2 + ux * W2 / 2];
           const qq = area(q) > 0 ? q : [q[6], q[7], q[4], q[5], q[2], q[3], q[0], q[1]];
-          if (free(cx, cy, L / 2) && addIn(c, poly, qq, ROOF.gable, 0, Math.floor(R() * 5), 1)) {
-            placed.push([cx, cy, L / 2]);
+          // 旋转长屋按对角线预留墙角，避免后放的圆屋基座压住端墙。
+          const reach = Math.hypot(L, W2) / 2;
+          if (free(cx, cy, reach) && addIn(c, poly, qq, ROOF.gable, 0, Math.floor(R() * 5), 1)) {
+            floor += L * W2;
+            placed.push([cx, cy, reach]);
             o.nb++;
           }
           continue;
@@ -837,9 +879,25 @@ type CivicFrame = {
           if (round(cx + Math.cos(a) * ring, cy + Math.sin(a) * ring, k === 0 ? 3 + R() * 0.8 : 2.1 + R() * 0.9, ROOF.hut, Math.floor(R() * 6))) got++;
         }
         if (got) {
-          if (R() < 0.7) round(cx + (R() - 0.5) * 2, cy + (R() - 0.5) * 2, 1.2 + R() * 0.3, ROOF.hut, 3);
+          if (R() < 0.7) round(cx + (R() - 0.5) * 2, cy + (R() - 0.5) * 2, 1.2 + R() * 0.3, ROOF.hut, 6);
           fenceRing(cx, cy, ring + 4.2, Math.PI / 2 + (R() - 0.5));
           placed.push([cx, cy, ring + 4.4]);
+        }
+      }
+    }
+    // 沿地块长边错排小户，避开已落成的主帐、长屋、院圈和牧栏。
+    if (coverage && floor < target) {
+      const box = obb(poly);
+      if (box) {
+        const cols = Math.max(1, Math.floor(2 * box.hu / 8)), rows = Math.max(1, Math.floor(2 * box.hv / 8));
+        for (let j = 0; j < rows && floor < target; j++) for (let i = 0; i < cols && floor < target; i++) {
+          const u = ((2 * i + 1) / cols - 1) * box.hu + (R() - .5) * 1.2;
+          const v = ((2 * j + 1) / rows - 1) * box.hv + (R() - .5) * 1.2;
+          const x = box.cx + box.ux * u - box.uy * v, y = box.cy + box.uy * u + box.ux * v;
+          const tone = Math.floor(R() * 6);
+          for (let radius = 3.8 + R() * .5; radius >= 2.2; radius *= .8) {
+            if (round(x, y, radius, regime === "nomad" ? ROOF.ger : ROOF.hut, tone)) break;
+          }
         }
       }
     }
@@ -847,7 +905,7 @@ type CivicFrame = {
     const [bx0, by0, bx1, by1] = bboxOf(poly), k = Math.round(Math.abs(area(poly)) / (regime === "nomad" ? 900 : regime === "sylvan" ? 380 : 420));
     for (let i = 0, tries = 0; i < k && tries < k * 4; tries++) {
       const x = bx0 + R() * (bx1 - bx0), y = by0 + R() * (by1 - by0);
-      if (!pointInPoly(x, y, inner) || placed.some((q: any) => Math.hypot(q[0] - x, q[1] - y) < q[2] + 3)) continue;
+      if (!pointInPoly(x, y, inner) || placed.some(q => Math.hypot(q[0] - x, q[1] - y) < q[2] + 3)) continue;
       tree(c, x, y, 2 + R() * 2);
       i++;
     }
@@ -865,8 +923,29 @@ type CivicFrame = {
     }
     if (rad < 12) return false;
     rad -= 2;
-    pushLot(o, poly, 5);
     const sq = (x: number, y: number, r: number) => [x - r, y - r, x + r, y - r, x + r, y + r, x - r, y + r];
+    const L = Math.min(34, rad * 0.95), width = Math.min(11, rad * 0.34);
+    const hallY = cy - rad * 0.32;
+    const main = nomad ? sq(cx, cy - rad * 0.08, Math.min(12, rad * 0.26))
+      : [cx - L / 2, hallY - width / 2, cx + L / 2, hallY - width / 2, cx + L / 2, hallY + width / 2, cx - L / 2, hallY + width / 2];
+    if (!fits(c, poly, main)) return false;
+    pushLot(o, poly, 5);
+    addPart(c, main, nomad ? ROOF.ger : ROOF.gable, 0, nomad ? 2 : 1, 2);
+    o.nb++;
+    // 按主帐、御道和已落地配帐的矩形边界计算余量，狭小庭院缩小配帐。
+    const occupied = [main, [cx - 3, cy, cx + 3, cy, cx + 3, cy + rad, cx - 3, cy + rad]];
+    const companion = (x: number, y: number, radius: number) => {
+      let r = radius;
+      for (const q of occupied) {
+        r = Math.min(r, Math.max(q[0] - x, x - q[2], q[1] - y, y - q[5]) - .45);
+      }
+      const tone = Math.floor(R() * 6);
+      if (r < 1.85) return;
+      const q = sq(x, y, r);
+      if (!addIn(c, poly, q, nomad ? ROOF.ger : ROOF.hut, 0, tone, 1)) return;
+      occupied.push(q);
+      o.nb++;
+    };
     const ring = (r: number, gap: number) => {
       const n = Math.max(16, Math.round(r * 1.1));
       for (let k = 0; k < n; k++) {
@@ -878,31 +957,21 @@ type CivicFrame = {
     const south = Math.PI / 2;
     if (!nomad) ring(rad, south);
     // 南门到大帐的御道与集会场
-    o.yards.push(cx - 3, cy, cx + 3, cy, cx + 3, cy + rad, cx - 3, cy + rad);
+    o.yards.push(...occupied[1]);
     o.yardKind.push(5);
     if (nomad) {
-      const big = Math.min(12, rad * 0.26);
-      addPart(c, sq(cx, cy - rad * 0.08, big), ROOF.ger, 0, 2, 2);
-      o.nb++;
       const n = Math.max(6, Math.min(16, Math.round(rad / 4.2)));
       for (let k = 0; k < n; k++) {
         const a = south + 0.55 + k / (n - 1) * (6.2832 - 1.1);
         const r = 2.6 + R() * 1.2, x = cx + Math.cos(a) * rad * 0.66, y = cy + Math.sin(a) * rad * 0.66;
-        if (pointInPoly(x, y, poly)) {
-          addPart(c, sq(x, y, r), ROOF.ger, 0, Math.floor(R() * 6), 1);
-          o.nb++;
-        }
+        companion(x, y, r);
       }
     } else {
-      const L = Math.min(34, rad * 0.95), W2 = Math.min(11, rad * 0.34);
-      addPart(c, [cx - L / 2, cy - rad * 0.32 - W2 / 2, cx + L / 2, cy - rad * 0.32 - W2 / 2, cx + L / 2, cy - rad * 0.32 + W2 / 2, cx - L / 2, cy - rad * 0.32 + W2 / 2], ROOF.gable, 0, 1, 2);
-      o.nb++;
       const n = Math.max(5, Math.min(12, Math.round(rad / 4.6)));
       for (let k = 0; k < n; k++) {
         const a = south + 0.7 + k / (n - 1) * (6.2832 - 1.4), x = cx + Math.cos(a) * rad * 0.72, y = cy + Math.sin(a) * rad * 0.72;
         if (Math.sin(a) < -0.55 && Math.abs(Math.cos(a)) < 0.7) continue;
-        addPart(c, sq(x, y, 2.4 + R() * 0.8), ROOF.hut, 0, Math.floor(R() * 6), 1);
-        o.nb++;
+        companion(x, y, 2.4 + R() * 0.8);
       }
       o.yards.push(cx - rad * 0.35, cy - rad * 0.05, cx + rad * 0.35, cy - rad * 0.05, cx + rad * 0.35, cy + rad * 0.4, cx - rad * 0.35, cy + rad * 0.4);
       o.yardKind.push(7);
@@ -913,7 +982,7 @@ type CivicFrame = {
     const { o, R } = c, wood = c.p.axes.material === "wood";
     pushLot(o, poly, /^(church|cathedral|monastery|hospital|academy|buddhist|temple|daoist|shrine)$/.test(role) ? 2 : 5);
     const W2 = F.W, D = F.D;
-    const bld = (q: any, roof2: number, axis: number, tone: number, h: number) => {
+    const bld = (q: number[], roof2: number, axis: number, tone: number, h: number) => {
       const qq = area(q) > 0 ? q : [q[6], q[7], q[4], q[5], q[2], q[3], q[0], q[1]];
       if (addIn(c, poly, qq, roof2, axis, tone, h)) return true;
       return false;

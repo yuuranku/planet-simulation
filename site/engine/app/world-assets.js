@@ -27,8 +27,11 @@
         const stored = file.type ? file : new Blob([file], { type: mime });
         const repo = G.WorldRepository;
         if (repo && await repo.detectNative()) {
+            await repo.assertWritable?.();
             const ok = await repo.nativePutBlob(hash, stored);
-            if (ok) return { hash, name: String(file.name || '地图.png').slice(0, 200), mime, byteLength: file.size };
+            if (!ok)
+                throw new Error('无法将原始地图写入本机存档目录，请检查磁盘空间或重启应用');
+            return { hash, name: String(file.name || '地图.png').slice(0, 200), mime, byteLength: file.size };
         }
         await transaction('readwrite', store => store.put(stored, hash));
         return { hash, name: String(file.name || '地图.png').slice(0, 200), mime, byteLength: file.size };
@@ -58,7 +61,10 @@
         if (await digest(file) !== hash)
             throw new Error('原始地图已损坏，请重新导入世界文件');
         if (nativeActive) {
-            repo.nativePutBlob(hash, file).catch(() => false);
+            Promise.resolve()
+                .then(() => repo.assertWritable?.())
+                .then(() => repo.nativePutBlob(hash, file))
+                .catch(() => false);
         }
         return file;
     }
@@ -66,7 +72,9 @@
         if (!hashPattern.test(hash || '')) return false;
         const repo = G.WorldRepository;
         if (repo && await repo.detectNative()) {
-            await repo.nativeDeleteBlob(hash).catch(() => false);
+            await repo.assertWritable?.();
+            const ok = await repo.nativeDeleteBlob(hash);
+            if (!ok) return false;
         }
         try {
             await transaction('readwrite', store => store.delete(hash));

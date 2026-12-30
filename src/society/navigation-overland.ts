@@ -6,27 +6,66 @@
     'use strict';
     // Relative ground resistance: ice, tundra, taiga, grassland, broadleaf forest,
     // temperate rainforest, scrub, cool/hot desert, savanna, seasonal/rain forest, alpine.
-    const GROUND = [3, 1.6, 1.8, 1, 1.6, 2, 1.35, 1.5, 1.65, 1.15, 1.8, 2.2, 1.8];
+    const GROUND = [3.6, 2.0, 1.8, 1, 1.6, 2, 1.35, 2.8, 3.4, 1.15, 1.8, 2.3, 2.1];
     const DX = [1, 1, 0, -1, -1, -1, 0, 1], DY = [0, 1, 1, 1, 0, -1, -1, -1];
+    type Ground = { W: number; H: number; elev: ArrayLike<number> };
+    type Waters = { lake: ArrayLike<number>; lakeView?: ArrayLike<number>; lakeSoft?: ArrayLike<number>; lakeRel?: ArrayLike<number> };
+    let fixed: { P: Ground; Hy: Waters; terrain: ReturnType<typeof makeSurface> } | undefined;
+    // 人文建路和历史推演在同一次同步调用内共享不可变地表。离开后立即释放，不跨世界、重摇或编辑。
+    function withTerrain<T>(P: Ground, Hy: Waters, run: () => T): T {
+        const previous = fixed;
+        fixed = { P, Hy, terrain: makeSurface(P, Hy, undefined, true) };
+        try { return run(); } finally { fixed = previous; }
+    }
+    function surface(P: Ground, Hy: Waters, landAllowed?: (index: number) => boolean) {
+        return !landAllowed && fixed?.P === P && fixed.Hy === Hy ? fixed.terrain : makeSurface(P, Hy, landAllowed);
+    }
     // Require agreement across the physical cell, interpolated elevation and
     // the detailed bank's clearance. The displayed shore lies in that envelope.
-    function surface(P: any, Hy: any, landAllowed?: any) {
+    function makeSurface(P: Ground, Hy: Waters, landAllowed?: (index: number) => boolean, reuse = false) {
         const { W, H, elev } = P, lake = Hy.lake, lv = Hy.lakeView || Hy.lakeSoft || lake, rel = Hy.lakeRel;
-        const wrap = (x: number) => ((x % W) + W) % W;
+        function wrap(x: number) {
+            // 保留加 W 后的浮点舍入，避免海岸临界采样因跳过归一化而改变通行判定。
+            if (x >= 0 && x < W) {
+                const shifted = x + W;
+                return shifted === 2 * W ? 0 : shifted - W;
+            }
+            return ((x % W) + W) % W;
+        }
         const index = (x: number, y: number) => Math.floor(y) * W + (x >= 0 && x < W ? Math.floor(x) : wrap(Math.floor(x)));
         const physical = (i: number) => lake[i] ? 2 : elev[i] > 0 ? (landAllowed && !landAllowed(i) ? 3 : 0) : 1;
         const uniform = new Uint8Array(W * H);
-        // 路径通常沿海，离湖很远。湖面插值及岸线扭曲的取样区全为同一干地值时，
-        // 湖岸判定恒为干地。把该事实存到已有的岸格标记，海岸细节照常逐点判定。
+        // shoreValue 在压缩高程绝对值大于 .85 时直接返回。±40 米压缩后绝对值 > .92。
+        // Catmull-Rom 两端负权重之和的绝对值至多 1/8。中间两行插值同号且绝对值
+        // ≥ .92×1.125−.125 = .91，外行绝对值 ≤ 1.25，纵向插值下界仍有 .8675。
+        const highBank = 40, strongTerrain = 4;
         // 7×7 覆盖四个双线性格点及其两轮 3×3 平滑，符号一致时扭曲幅度为零。
         function noLake(cx: number, cy: number) {
-            const field=rel || lv, empty=rel ? 300 : 0;
-            for(let dy=-3;dy<=3;dy++) {
-                const row=Math.max(0,Math.min(H-1,cy+dy))*W;
-                for(let dx=-3;dx<=3;dx++)if(field[row+wrap(cx+dx)]!==empty)return false;
+            const field = rel || lv;
+            for (let dy = -3; dy <= 3; dy++) {
+                const row = Math.max(0, Math.min(H - 1, cy + dy)) * W;
+                for (let dx = -3; dx <= 3; dx++) {
+                    const v = field[row + wrap(cx + dx)];
+                    if (rel ? !(v >= highBank) : v !== 0) return false;
+                }
             }
             return true;
         }
+        // 从格心偏移不足一格时，3×3 覆盖插值的中间两行两列，外围一圈提供三次插值斜率。
+        function strongNeighborhood(cx: number, cy: number, m: number) {
+            const sign = m === 0 ? 1 : -1;
+            for (let dy = -2; dy <= 2; dy++) {
+                const row = Math.max(0, Math.min(H - 1, cy + dy)) * W;
+                for (let dx = -2; dx <= 2; dx++) {
+                    const z = elev[row + wrap(cx + dx)];
+                    if (!Number.isFinite(z) || (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && sign * z < highBank))
+                        return false;
+                }
+            }
+            return true;
+        }
+        // 反向行军和重合道路常常再查相同落点。只将整数散列当作槽位，严格比较实际浮点坐标。
+        const recent = reuse ? new Float64Array(8192 * 3).fill(NaN) : null;
         function medium(x: number, y: number) {
             if (y < 0 || y >= H)
                 return -1;
@@ -44,20 +83,47 @@
                             break;
                         }
                 }
-                if (uniform[i] === 2 && noLake(cx,cy)) uniform[i] = 3;
+                if (uniform[i] === 2) {
+                    if (noLake(cx, cy)) uniform[i] = 3;
+                    if (m !== 2 && strongNeighborhood(cx, cy, m)) uniform[i] |= strongTerrain;
+                }
             }
             if (uniform[i] === 1)
                 return m;
+            if (!recent) return bank(x, y, i, m);
+            const k = 3 * ((Math.imul(x * 256, 73856093) ^ Math.imul(y * 256, 19349663)) >>> 19);
+            if (recent[k] === x && recent[k + 1] === y) return recent[k + 2];
+            const value = bank(x, y, i, m);
+            recent[k] = x;
+            recent[k + 1] = y;
+            recent[k + 2] = value;
+            return value;
+        }
+        function bank(x: number, y: number, i: number, m: number) {
             const sx = wrap(x - .5), sy = Math.max(0, Math.min(H - 1, y - .5));
             const xi = Math.floor(sx), yi = Math.floor(sy), xj = (xi + 1) % W, yj = Math.min(H - 1, yi + 1);
             const tx = sx - xi, ty = sy - yi, a = yi * W, b = yj * W;
-            const bil = (field: any) => (field[a + xi] * (1 - tx) + field[a + xj] * tx) * (1 - ty) + (field[b + xi] * (1 - tx) + field[b + xj] * tx) * ty;
-            const checkLake = uniform[i] === 2;
+            const bil = (field: ArrayLike<number>) => (field[a + xi] * (1 - tx) + field[a + xj] * tx) * (1 - ty) + (field[b + xi] * (1 - tx) + field[b + xj] * tx) * ty;
+            const checkLake = (uniform[i] & 3) === 2;
             const overviewLake = checkLake && (rel ? bil(rel) < 0 : bil(lv) > .5);
             if ((overviewLake ? 2 : bil(elev) > 0 ? 0 : 1) !== m) return -1;
             if (checkLake) {
                 const detailLake = rel ? G.Noise.coastClearance(rel, W, H, x, y) < 0 : G.Noise.surfaceRaw(lv, W, H, x, y) > .5;
                 if (detailLake || m === 2) return detailLake && m === 2 ? 2 : -1;
+            }
+            // 绑定地形的 coastClearance 与上面 bil(elev) 走相同的双线性采样。
+            if (G.Noise.terrainPolicyOf(elev)) return m;
+            // 经线外的实际落点、极区插值边界和自定义扭曲仍走完整采样。
+            // simplex3 每个角点贡献 ≤ 32√2·r·(.6−r²)⁴，
+            // 最大值 < .946。角点相距 ≥ √.75，至多一个 r < √.75/2，其余贡献 < .568。
+            // coastWarp2 各频率权重和为 1，故两个方向的位移上界系数为
+            // .7×1.6×(.946 + 3×.568) < 3，东西向还要除以当地经度比例。
+            if ((uniform[i] & strongTerrain) && y < H - 1 && x >= 0 && x < W && !G.Noise.coastWarpOf(elev)) {
+                const shift = 3 * (1 - Math.abs(bil(G.Noise.coastProx(elev, W, H))));
+                const lonScale = Math.max(.35, Math.cos((.5 - y / H) * Math.PI));
+                // 从格心偏移不足一格才仍在已验证的 3×3 内。留出舍入余量。
+                if (Math.abs(y - Math.floor(y) - .5) + shift < .99 &&
+                    Math.abs(x - Math.floor(x) - .5) + shift / lonScale < .99) return m;
             }
             return (G.Noise.coastClearance(elev, W, H, x, y) > 0 ? 0 : 1) === m ? m : -1;
         }
@@ -97,7 +163,8 @@
             const nx = length ? -.035 * dy / length : 0, ny = length ? .035 * dx / length : 0;
             for (let k = 0; k <= n; k++) {
                 const px = ax + dx * k / n, py = ay + dy * k / n;
-                if (medium(px, py) !== m)
+                // 两个端点已经采过。跨经线或末端舍入不一致时仍要检查实际落点，两侧净空始终照查。
+                if (k !== 0 && (k !== n || px !== bx || py !== by) && medium(px, py) !== m)
                     return false;
                 if (uniform[index(px, py)] >= 2 && (medium(px + nx, py + ny) !== m || medium(px - nx, py - ny) !== m))
                     return false;
@@ -121,7 +188,20 @@
             }
             return true;
         }
-        return { medium, segment, berth };
+        if (!reuse) return { medium, segment, berth };
+        // 同一陆地格心出发的八条有向边。跨经线、反方向和水路均不借用。
+        const edges = new Uint16Array(W * H);
+        function dryEdge(ax: number, ay: number, bx: number, by: number, m: number) {
+            const dx = bx - ax, dy = by - ay;
+            if (m !== 0 || Math.abs(dx) > 1 || Math.abs(dy) > 1 || !(dx || dy) ||
+                ax < 0 || ax >= W || bx < 0 || bx >= W || ay < 0 || ay >= H || by < 0 || by >= H ||
+                ax % 1 !== .5 || ay % 1 !== .5 || bx % 1 !== .5 || by % 1 !== .5)
+                return segment(ax, ay, bx, by, m);
+            const i = index(ax, ay), d = (dy + 1) * 3 + dx + 1, bit = 1 << (d > 4 ? d - 1 : d);
+            if (!(edges[i] & bit)) edges[i] |= segment(ax, ay, bx, by, m) ? bit | bit << 8 : bit;
+            return !!(edges[i] & (bit << 8));
+        }
+        return { medium, segment: dryEdge, berth };
     }
     function create(world: any) {
         const { P, Cl, Hy, cfg } = world;
@@ -132,7 +212,7 @@
         const point = (p: any) => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.y >= 0 && p.y < H ? { x: wrap(p.x), y: p.y, i: cell(Math.floor(p.x), Math.floor(p.y)) } : null;
         const hardDry = (i: number) => i >= 0 && i < N && Number.isFinite(elev[i]) && elev[i] > 0 && !lake[i];
         const center = (i: number) => ({ x: i % W + .5, y: Math.floor(i / W) + .5 });
-        let pass: any, edgeKnown: any, edgeDry: any;
+        let pass: Uint8Array, edgeKnown: Uint8Array, edgeDry: Uint8Array;
         function passability() { if (!pass) {
             pass = new Uint8Array(N);
             edgeKnown = new Uint8Array(N);
@@ -153,7 +233,7 @@
             const h = Math.sin((lat2 - lat1) / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dlon / 2) ** 2;
             return radius * 2 * Math.asin(Math.sqrt(Math.max(0, Math.min(1, h))));
         }
-        function dryLine(from: any, to: any) {
+        function dryLine(from: {x: number; y: number}, to: {x: number; y: number}) {
             const a = point(from), b = point(to);
             return !!a && !!b && dry(a.i) && dry(b.i) && terrain.segment(a.x, a.y, b.x, b.y, 0);
         }
@@ -173,7 +253,7 @@
         // Both-way clear test between the centres of two adjacent cells (k = DX/DY
         // direction). Pure in the immutable fields, so memoizing it per cell edge
         // returns exactly what the two dryLine calls would.
-        let pairKnown: any, pairDry: any;
+        let pairKnown: Uint8Array, pairDry: Uint8Array;
         const KOF = [5, 6, 7, 4, -1, 0, 3, 2, 1];
         function clearStep(i: number, dx: number, dy: number, j: number) {
             if (!pairKnown) {
@@ -192,7 +272,8 @@
             }
             return !!(pairDry[i] & bit);
         }
-        let dist: any, pred: any, seen: any, closed: any, epoch = 0, east: any, diagonal: any;
+        let dist: Float64Array, pred: Int32Array, seen: Uint32Array, closed: Uint32Array, epoch = 0;
+        let east: Float64Array, diagonal: Float64Array;
         const northSouth = radius * Math.PI / H;
         function workspace() {
             if (!dist) {
@@ -325,5 +406,5 @@
         }
         return { route, dryLine, clearStep };
     }
-    G.NavigationOverland = { create, surface };
+    G.NavigationOverland = { create, surface, withTerrain };
 })(typeof self !== 'undefined' ? self : globalThis);

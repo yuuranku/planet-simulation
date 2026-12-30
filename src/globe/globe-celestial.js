@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sha256Hex } from './sha256.js';
 import {celestialScales,motionAt,orbitPosition,simulationClock,displaySpinAngle,satelliteSpinAngle,satelliteSpinPeriod} from './globe-motion.js';
 import {solarLightingGLSL,ringLightingGLSL,ringShadowGLSL,solarAngularRadius} from './globe-lighting.js';
 import {createStarMaterial,createStarGlow,stellarRotationPerDisplayHour} from './globe-star.js';
@@ -72,7 +73,7 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
   const ringUniforms={atlasRingTexture:{value:null},atlasRingTextureReady:{value:0},atlasRingEnabled:{value:0},
     atlasRingCenter:{value:new THREE.Vector3()},atlasRingNormal:{value:new THREE.Vector3()},atlasRingInner:{value:config.mainRing.innerRadiusRatio},atlasRingOuter:{value:config.mainRing.outerRadiusRatio}};
   const nightUniform={value:state.dayNight?1:0},terrainUniform={value:1};
-  const relief=createGlobeRelief({payload,north:new THREE.Vector3(0,1,0).applyQuaternion(axis.quaternion),draw});
+  const relief=createGlobeRelief({payload,north:new THREE.Vector3(0,1,0).applyQuaternion(axis.quaternion),draw,maxTextureSize});
   planet.material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,solarUniforms,ringUniforms,relief.uniforms,surfaceUniforms,environment.cloudUniforms,{atlasDayNight:nightUniform,atlasTerrain:terrainUniform});
     // The authoritative world is a unit sphere at the origin with rotations
@@ -116,7 +117,7 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
   mainOrbit.renderOrder=-1;
   mainOrbit.name='main-world-orbit';group.add(mainOrbit);owned.add(mainOrbit);
   const environment=createGlobeEnvironment({scene,axis,spin,camera,mount,identity:payload.gridDigest,
-    naturalSurface:payload.naturalSurface,gridDigest:payload.gridDigest,solar:solarUniforms,ring:ringUniforms,dayNight:nightUniform,draw,anisotropy,maxTextureSize});
+    solar:solarUniforms,ring:ringUniforms,dayNight:nightUniform,draw,anisotropy,maxTextureSize});
   function displayName(definition){return names?.get('celestial:'+definition.id)||celestialDisplayName(definition.name,definition.id);}
   function label(definition){const node=document.createElement('span');node.textContent=displayName(definition);
     node.dataset.nameId='celestial:'+definition.id;node.dataset.celestialId=definition.id;labels.appendChild(node);return node;}
@@ -185,33 +186,55 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
     try{localStorage.setItem(savedKey,JSON.stringify({schema:'world-atlas-celestial-view-v2',...state,hours:clock.hours}));}
     catch{status.textContent='天体显示设置未能保存；世界生成记录仍保留原始天体参数。';}
   }
+  // 复用天体标签投影临时向量并缓存标签像素宽高，消除 30fps 自转期间的每帧强制布局回流与 GC 分配。
+  const labelRight = new THREE.Vector3(), labelSight = new THREE.Ray(), labelHit = new THREE.Vector3();
+  const labelCenter = new THREE.Vector3(), labelProj = new THREE.Vector3(), labelAnchor = new THREE.Vector3();
+  const labelDir = new THREE.Vector3(), labelScaleTmp = new THREE.Vector3(), ringQuatTmp = new THREE.Quaternion();
+  const labelSizeCache = new WeakMap();
+  let mountBounds = null;
+  function invalidateLabelCache() {
+    mountBounds = null;
+    for (const node of labels.children) labelSizeCache.delete(node);
+  }
   function updateLabels(){
     if(disposed)return;
-    const bounds=mount.getBoundingClientRect();
+    const bounds=mountBounds || (mountBounds=mount.getBoundingClientRect());
+    if(!(bounds.width>0&&bounds.height>0))return;
     camera.updateMatrixWorld();scene.updateMatrixWorld();
-    const right=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,0);
+    labelRight.setFromMatrixColumn(camera.matrixWorld,0);
     const visibleMesh=mesh=>{for(let node=mesh;node;node=node.parent)if(!node.visible)return false;return true;};
-    const occluding=[planet,star,...all.map(item=>item.mesh)].filter(visibleMesh).map(mesh=>({mesh,
-      sphere:new THREE.Sphere(mesh.getWorldPosition(new THREE.Vector3()),mesh.geometry.parameters.radius*mesh.getWorldScale(new THREE.Vector3()).x)}));
-    const sight=new THREE.Ray(),hit=new THREE.Vector3(),placements=[];sight.origin.copy(camera.position);
+    const occluding=[planet,star,...all.map(item=>item.mesh)].filter(visibleMesh).map(mesh=>{
+      const pos=mesh.getWorldPosition(new THREE.Vector3());
+      const rad=mesh.geometry.parameters.radius*mesh.getWorldScale(labelScaleTmp).x;
+      return {mesh,sphere:new THREE.Sphere(pos,rad)};
+    });
+    const placements=[];labelSight.origin.copy(camera.position);
     for(const {mesh,label:node} of [...all,{mesh:star,label:starLabel}]){
-      const center=mesh.getWorldPosition(new THREE.Vector3()),position=center.clone().project(camera);
-      const radius=mesh.geometry.parameters.radius*mesh.getWorldScale(new THREE.Vector3()).x;
-      const anchor=center.clone().addScaledVector(right,radius).project(camera);
+      mesh.getWorldPosition(labelCenter);
+      labelProj.copy(labelCenter).project(camera);
+      const radius=mesh.geometry.parameters.radius*mesh.getWorldScale(labelScaleTmp).x;
+      labelAnchor.copy(labelCenter).addScaledVector(labelRight,radius).project(camera);
       let ancestor=mesh,visible=true;while(ancestor){if(!ancestor.visible){visible=false;break;}ancestor=ancestor.parent;}
-      const pixelRadius=Math.abs(anchor.x-position.x)*bounds.width/2;
-      visible=visible&&pixelRadius>=1&&position.z>=-1&&position.z<=1&&Math.abs(position.x)<=1&&Math.abs(position.y)<=1;
-      const direction=center.clone().sub(camera.position),distance=direction.length();direction.normalize();
-      sight.direction.copy(direction);
-      if(visible&&occluding.some(item=>item.mesh!==mesh&&sight.intersectSphere(item.sphere,hit)
-          &&camera.position.distanceTo(hit)<distance-radius-1e-10))visible=false;
-      placements.push({node,visible,edgeX:(anchor.x+1)*bounds.width/2,
-        centerX:(position.x+1)*bounds.width/2,centerY:(1-position.y)*bounds.height/2,pixelRadius});
+      const pixelRadius=Math.abs(labelAnchor.x-labelProj.x)*bounds.width/2;
+      visible=visible&&pixelRadius>=1&&labelProj.z>=-1&&labelProj.z<=1&&Math.abs(labelProj.x)<=1&&Math.abs(labelProj.y)<=1;
+      labelDir.copy(labelCenter).sub(camera.position);const distance=labelDir.length();if(distance>0)labelDir.divideScalar(distance);
+      labelSight.direction.copy(labelDir);
+      if(visible&&occluding.some(item=>item.mesh!==mesh&&labelSight.intersectSphere(item.sphere,labelHit)
+          &&camera.position.distanceTo(labelHit)<distance-radius-1e-10))visible=false;
+      placements.push({node,visible,edgeX:(labelAnchor.x+1)*bounds.width/2,
+        centerX:(labelProj.x+1)*bounds.width/2,centerY:(1-labelProj.y)*bounds.height/2,pixelRadius});
     }
-    // Apply visibility together, then read every label size before writing any
-    // transforms. Newly visible labels participate in this one layout pass.
+    // 批量切换可见性，仅对未缓存或刚显示的标签读取一次 offsetWidth/offsetHeight，避免 30fps 每帧回流。
     for(const item of placements)if(item.node.hidden===item.visible)item.node.hidden=!item.visible;
-    const measured=placements.map(item=>({...item,width:item.visible?item.node.offsetWidth:0,height:item.visible?item.node.offsetHeight:0}));
+    const measured=placements.map(item=>{
+      if(!item.visible)return {...item,width:0,height:0};
+      let dims=labelSizeCache.get(item.node);
+      if(!dims||dims.width<=0||dims.height<=0){
+        dims={width:item.node.offsetWidth,height:item.node.offsetHeight};
+        if(dims.width>0&&dims.height>0)labelSizeCache.set(item.node,dims);
+      }
+      return {...item,width:dims.width,height:dims.height};
+    });
     const padding=4,gap=6,clamp=(value,maximum)=>Math.max(padding,Math.min(value,maximum-padding));
     for(const {node,visible,edgeX,centerX,centerY,pixelRadius,width,height} of measured){
       const left=edgeX+gap+width>bounds.width-padding;
@@ -224,8 +247,10 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
         y=clamp(above>=padding?above:below+height<=bounds.height-padding?below:
           centerY>bounds.height/2?centerY-gap-height:centerY+gap,bounds.height-height);
       }
-      node.hidden=!visible||width>bounds.width-2*padding||height>bounds.height-2*padding;
-      node.style.transform=`translate(${x}px,${y}px)`;
+      const nextHidden=!visible||width>bounds.width-2*padding||height>bounds.height-2*padding;
+      if(node.hidden!==nextHidden)node.hidden=nextHidden;
+      const nextTransform=`translate(${x}px,${y}px)`;
+      if(node.style.transform!==nextTransform)node.style.transform=nextTransform;
       node.dataset.anchorX=String(x);node.dataset.anchorY=String(y);
       node.dataset.centerX=String(centerX);node.dataset.centerY=String(centerY);
       node.dataset.edgeX=String(edgeX);node.dataset.radiusPx=String(pixelRadius);
@@ -257,32 +282,46 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
   function updateRings(){
     for(const [index,item] of ringBodies.entries()){
       item.body.getWorldPosition(item.mesh.material.uniforms.atlasBodyCenter.value);
-      const radius=item.body.getWorldScale(new THREE.Vector3()).x;
+      const radius=item.body.getWorldScale(labelScaleTmp).x;
       item.mesh.material.uniforms.atlasBodyRadius.value=radius;
       item.shadows.atlasRingInner.value=item.inner*radius;item.shadows.atlasRingOuter.value=item.outer*radius;
-      item.shadows.atlasRingNormal.value.set(0,0,1).applyQuaternion(item.mesh.getWorldQuaternion(new THREE.Quaternion()));
+      item.shadows.atlasRingNormal.value.set(0,0,1).applyQuaternion(item.mesh.getWorldQuaternion(ringQuatTmp));
       let visible=true;for(let node=item.mesh;node;node=node.parent)if(!node.visible)visible=false;
       orbitRingCenters.value[index].set(...item.mesh.material.uniforms.atlasBodyCenter.value.toArray(),visible?item.outer*radius:0);
       orbitRingNormals.value[index].set(...item.shadows.atlasRingNormal.value.toArray(),item.inner*radius);
     }
-    if(mainRing)ringUniforms.atlasRingNormal.value.set(0,0,1).applyQuaternion(mainRing.getWorldQuaternion(new THREE.Quaternion()));
+    if(mainRing)ringUniforms.atlasRingNormal.value.set(0,0,1).applyQuaternion(mainRing.getWorldQuaternion(ringQuatTmp));
   }
-  function frameCamera(direction=null){
-    const center=new THREE.Vector3();
+  function focusDistance(){
     const worldFraming=mainRing?.visible?config.mainRing.outerRadiusRatio:1;
     const moonFraming=Math.max(worldFraming,scale.moonEnvelope);
     let radius=state.focus==='moons'?moonFraming:worldFraming;
     if(state.focus==='system'&&!state.physical){
-      center.copy(star.position);
       radius=Math.max(scale.star.radius,scale.star.orbit+moonFraming,
         ...planets.map((item,index)=>scale.planets[index].orbit+item.mesh.scale.x*(item.rings?2:1)));
     }
     const safeAspect=Number.isFinite(camera.aspect)&&camera.aspect>0?camera.aspect:1;
     const halfFov=Math.max(1e-3,Math.atan(Math.tan(camera.fov*Math.PI/360)*Math.min(1,safeAspect)));
-    const distance=radius*(state.focus==='world'?1.07:1.12)/Math.sin(halfFov);
+    return radius*(state.focus==='world'?1.07:1.12)/Math.sin(halfFov);
+  }
+  function syncCameraClip(farLimit){
+    const dist=camera.position.length();
+    const targetFar=Math.max(100,farLimit||camera.far||100);
+    // 动态拉大远距相机 near 面，避免恒星系/真比例模式 far/near > 1e5 引发地表与云层 Z-fighting。
+    const nextNear=Math.max(0.01,Math.min(targetFar*0.002,Math.max(0.01,(dist-1.05)*0.2)));
+    if(Math.abs(camera.near-nextNear)>1e-4||Math.abs(camera.far-targetFar)>1e-2){
+      camera.near=nextNear;
+      camera.far=targetFar;
+      camera.updateProjectionMatrix();
+    }
+  }
+  function frameCamera(direction=null){
+    const center=new THREE.Vector3();
+    if(state.focus==='system'&&!state.physical)center.copy(star.position);
+    const distance=focusDistance();
     const orientation=direction?.clone()||new THREE.Vector3(0,state.focus==='world'?.5:.6,1);
     controls.target.copy(center);camera.position.copy(center).add(orientation.normalize().multiplyScalar(distance));
-    camera.far=Math.max(100,distance*8);camera.updateProjectionMatrix();controls.maxDistance=Math.max(5.5,distance*2);controls.update();draw();
+    syncCameraClip(distance*8);controls.maxDistance=Math.max(5.5,distance*2);controls.update();draw();
   }
   function apply(reframe=true){
     moonGroup.visible=config.satellites.length>0;systemGroup.visible=!state.physical;
@@ -343,7 +382,8 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
         ||asset.width<1||asset.height<1||asset.width>(asset===appearances.ring?4096:2048)||asset.height>1024||asset.width*asset.height>2097152
         ||!Number.isInteger(asset.bytes)||asset.bytes<1||asset.bytes>2*1024*1024||!/^[a-f0-9]{64}$/.test(asset.sha256))
       throw new Error('天体材质清单无效');
-    const response=await fetch(asset.url,{signal:taskSignal,cache:'no-cache'});
+    // 材质用清单摘要作缓存戳，回到球体时无需逐张重新校验 HTTP 缓存。解码前仍验证内容。
+    const response=await fetch(`celestial/${asset.filename}?v=${asset.sha256}`,{signal:taskSignal});
     if(!response.ok)throw new Error(`天体材质 HTTP ${response.status}`);
     const reader=response.body.getReader(),parts=[];let bytes=0;
     try{
@@ -353,8 +393,7 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
     let abort,accepted=false;
     const blob=new Blob(parts,{type:asset.format==='png'?'image/png':'image/jpeg'});
     if(bytes!==asset.bytes)throw new Error('天体材质字节数与清单不一致');
-    const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),
-      value=>value.toString(16).padStart(2,'0')).join('');
+    const actual=await sha256Hex(await blob.arrayBuffer());
     if(actual!==asset.sha256)throw new Error('天体材质校验失败');
     const header=new DataView(await blob.slice(0,24).arrayBuffer());
     if(asset.format==='png'?(header.byteLength<24||header.getUint32(0)!==0x89504e47||header.getUint32(4)!==0x0d0a1a0a
@@ -371,25 +410,32 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
       accepted=true;bitmaps.add(image);return image;
     }finally{taskSignal.removeEventListener('abort',abort);}
   }
-  const appearances=payload.celestialAssets,groups=new Map();
-  if(appearances?.schema!=='world-atlas-celestial-assets-v5')throw new Error('天体材质清单版本无效');
-  for(const item of all){
-    const assets=appearances[item.isMoon?'textures':'planetTextures'][item.definition.textureId];
-    const key=assets?Object.entries(assets).map(([kind,asset])=>kind+':'+asset.sha256).sort().join('|'):item.definition.textureId;
-    if(!groups.has(key))groups.set(key,{key,assets,items:[]});
-    groups.get(key).items.push(item);
+  // 恒星和伴星的材质独立加载。缺少清单时也能显示主世界、天体和轨道。
+  const queue=[];
+  let appearances=null,assetBytes=0,assetDecodedBytes=0,assetBudgetValid=false;
+  async function loadAssets(){
+    const response=await fetch('celestial/manifest.json',{signal:eventController.signal});
+    if(!response.ok)throw new Error(`天体材质清单 HTTP ${response.status}`);
+    appearances=await response.json();
+    if(disposed)return;
+    if(appearances?.schema!=='world-atlas-celestial-assets-v5')throw new Error('天体材质清单版本无效');
+    const groups=new Map();
+    for(const item of all){
+      const assets=appearances[item.isMoon?'textures':'planetTextures'][item.definition.textureId];
+      const key=assets?Object.entries(assets).map(([kind,asset])=>kind+':'+asset.sha256).sort().join('|'):item.definition.textureId;
+      if(!groups.has(key))groups.set(key,{key,assets,items:[]});
+      groups.get(key).items.push(item);
+    }
+    queue.push(...groups.values());
+    if(mainRing||planets.some(item=>item.rings))queue.push({key:'ring',assets:{color:appearances.ring}});
+    queue.push({key:'star',assets:{color:appearances.star}});
+    // 先核对整个队列的编码和 RGBA 解码预算，再启动两个并发下载。
+    for(const task of queue)for(const asset of Object.values(task.assets||{})){
+      assetBytes+=asset?.bytes||0;assetDecodedBytes+=(asset?.width||0)*(asset?.height||0)*4;
+    }
+    assetBudgetValid=assetBytes<=6*1024*1024&&assetDecodedBytes<=64*1024*1024;
+    await Promise.all([worker(),worker()]);
   }
-  const queue=[...groups.values()];
-  if(mainRing||planets.some(item=>item.rings))queue.push({key:'ring',assets:{color:appearances.ring}});
-  queue.push({key:'star',assets:{color:appearances.star}});
-  // These are encoded library and decoded RGBA payload budgets, not total
-  // browser/GPU memory. Reserve before starting either concurrent worker.
-  let assetBytes=0,assetDecodedBytes=0;
-  for(const task of queue)for(const asset of Object.values(task.assets||{})){
-    assetBytes+=asset?.bytes||0;assetDecodedBytes+=(asset?.width||0)*(asset?.height||0)*4;
-  }
-  // Eight companion planets plus eight distinct moons fit these fixed caps.
-  const assetBudgetValid=assetBytes<=6*1024*1024&&assetDecodedBytes<=64*1024*1024;
   async function worker(){
     while(queue.length&&!disposed){
       const task=queue.shift(),taskController=new AbortController();assetControllers.add(taskController);pendingAssets++;
@@ -433,30 +479,51 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
     for(const image of bitmaps)image.close();bitmaps.clear();
     for(const item of owned){item.geometry.dispose();item.material.dispose();}owned.clear();
     labels.remove();group.removeFromParent();axis.removeFromParent();
-    window.removeEventListener('pagehide',dispose);
   }
-  // Register before starting any optional network or decode work.
-  window.addEventListener('pagehide',dispose);
-  apply();ui('globe-play').textContent='暂停';ui('globe-play').setAttribute('aria-pressed','true');schedule();queueMicrotask(()=>{worker();worker();});
-  function prepareFrame(){environment.refresh();const focal=mount.clientHeight/(2*Math.tan(camera.fov*Math.PI/360));
+  apply();ui('globe-play').textContent='暂停';ui('globe-play').setAttribute('aria-pressed','true');schedule();
+  loadAssets().catch(error=>{
+    if(disposed)return;
+    failures++;
+    assetFailures.push({bodies:['manifest'],message:error?.message||String(error),aborted:false});
+    console.warn('天体材质清单载入失败',error);
+    status.textContent='天体材质清单未载入，已使用基础外观。';
+  });
+  function prepareFrame(){syncCameraClip(camera.far);environment.refresh();const focal=mount.clientHeight/(2*Math.tan(camera.fov*Math.PI/360));
     relief.refresh(focal/Math.sqrt(Math.max(.001,camera.position.lengthSq()-1)),terrainUniform.value>.5);}
-  return{spin,updateLabels,prepareFrame,frameCamera,dispose,restoreTextures(){
+  return{spin,updateLabels,prepareFrame,frameCamera,dispose,
+    setDayNightPreview(enabled){
+      const next=Boolean(enabled);
+      nightUniform.value=next?1:0;
+      const box=ui('globe-day-night');
+      if(box)box.checked=next;
+      environment.refresh();
+      draw();
+    },
+    restoreTextures(){
     environment.restoreTextures?.();
     relief.restoreTextures?.();
     for(const texture of textures.values())texture.needsUpdate=true;
   },refreshNames(){starLabel.textContent=displayName(config.star);
-    for(const item of all)item.label.textContent=displayName(item.definition);updateLabels();draw();},setTheme:key=>{terrainUniform.value=key==='terrain'?1:0;environment.setTheme(key);},
+    for(const item of all)item.label.textContent=displayName(item.definition);invalidateLabelCache();updateLabels();draw();},setTheme:key=>{terrainUniform.value=key==='terrain'?1:0;environment.setTheme(key);},
     occluders:()=>[star,...all.map(item=>item.mesh)].filter(mesh=>{
       for(let node=mesh;node;node=node.parent)if(!node.visible)return false;
       return true;
     }),
     viewportChanged(previousAspect){
+      invalidateLabelCache();
       if(!Number.isFinite(previousAspect)||previousAspect<=0||!Number.isFinite(camera.aspect)||camera.aspect<=0||!Number.isFinite(camera.position.length())){
         frameCamera();environment.resize();return;
       }
       const ratio=Math.min(1,previousAspect)/Math.min(1,camera.aspect);
-      camera.position.sub(controls.target).multiplyScalar(ratio).add(controls.target);
-      controls.maxDistance=Math.max(5.5,camera.position.distanceTo(controls.target)*2);controls.update();environment.resize();
+      const maxBound=Math.max(5.5,focusDistance()*2);
+      const offset=camera.position.clone().sub(controls.target);
+      const currentDist=offset.length();
+      const nextDist=Math.max(controls.minDistance,Math.min(maxBound,currentDist*ratio));
+      if(currentDist>1e-6)offset.multiplyScalar(nextDist/currentDist);
+      else offset.set(0,0,nextDist);
+      camera.position.copy(controls.target).add(offset);
+      controls.maxDistance=maxBound;
+      syncCameraClip(maxBound*4);controls.update();environment.resize();
     },
     setHostVisible(visible){
       hostVisible=Boolean(visible);
@@ -500,7 +567,7 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
       rotationModel:'saved-seeded-day-and-axis',periodHours:item.definition.rotationPeriodHours,
       direction:item.definition.rotationDirection,axialTiltDegrees:item.definition.axialTiltDegrees,
       initialPhaseRad:item.definition.spinPhaseRad,rotation:item.mesh.rotation.y,axisTilt:item.mesh.rotation.z})),
-    starTexture:{ready:Boolean(starMaterial.map),sha256:appearances.star.sha256,
+    starTexture:{ready:Boolean(starMaterial.map),sha256:appearances?.star?.sha256??null,
       colorSpace:starMaterial.map?.colorSpace||null,
       size:starMaterial.map?[starMaterial.map.image.width,starMaterial.map.image.height]:null,
       rotation:star.rotation.y,rotationRadiansPerDisplayHour:stellarRotationPerDisplayHour,

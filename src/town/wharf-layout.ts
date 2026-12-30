@@ -10,7 +10,6 @@ interface WharfLayoutGraph {
 }
 interface WharfLayoutSite {
     segDry(ax: number, ay: number, bx: number, by: number, buffer: number, step: number): boolean;
-    [key: string]: any;
 }
   function surveyFrontage(line: number[], normals: number[], reaches: number[], g: WharfLayoutGraph, site: WharfLayoutSite): { scores: number[]; bayDepth: number } {
     const last = reaches.length - 1;
@@ -37,7 +36,7 @@ interface WharfLayoutSite {
     }
     return { scores, bayDepth };
   }
-  function planPiers(form: string, scores: number[], reaches: number[], alongBank: (i: number) => boolean, aprons: boolean[], pop: number, rng2: () => number): { i: number; cargo: boolean }[] {
+  function planPiers(form: string, scores: number[], reaches: number[], alongBank: (i: number) => boolean, aprons: Uint8Array, pop: number, rng2: () => number): { i: number; cargo: boolean }[] {
     const stations: { i: number; rank: number }[] = [];
     for (let i = 2; i < scores.length - 2; i++) {
       if (!aprons[i - 1] || !aprons[i] || Math.min(reaches[i - 1], reaches[i], reaches[i + 1]) < (alongBank(i) ? 17 : 12)) continue;

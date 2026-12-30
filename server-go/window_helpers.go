@@ -63,14 +63,19 @@ func windowSingleInstanceID(version string) string {
 	return "cn.planet.world.planet-app-" + clean
 }
 
-// windowWebviewDataDir 返回与版本号无关的固定 WebView2 用户数据目录，
-// 避免 Windows 每次升级带版本号的 exe 时重建 %APPDATA%\<exe名> 而丢失模组库与本地设置。
-func windowWebviewDataDir() string {
+// 默认窗口保留原锁和固定 WebView2 数据目录。明确指定存档时按目录隔离，
+// 避免同版本的另一个窗口吞掉启动参数或共用模组库和本地设置。
+func windowIdentity(version, dataDirFlag string) (lockID, webviewDir string) {
+	suffix := ""
+	if dir, _ := explicitSaveDirectory(dataDirFlag); dir != "" {
+		suffix = "-" + directoryFingerprint(dir)
+	}
+	lockID = windowSingleInstanceID(version) + suffix
 	appDir, err := payloadAppDir()
 	if err != nil || appDir == "" {
-		return ""
+		return lockID, ""
 	}
-	return filepath.Join(appDir, "webview2")
+	return lockID, filepath.Join(appDir, "webview2"+suffix)
 }
 
 // renderWindowBootstrapHTML 渲染窗口引导跳转页或启动失败提示页，所有动态内容均做安全转义。

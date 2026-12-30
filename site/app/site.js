@@ -17,15 +17,15 @@
         edit: { name: '编辑', code: 'E', en: 'BUILD', tabs: [['steps', '步骤']] },
     };
     const topicGroups = [
-        ['A', '地理', [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['soil', '土壤分析'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖'], ['magic', '魔法之风']]],
-        ['B', '人文', [['pop', '人口分布'], ['species', '种族分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['poi', '兴趣点地图']]],
-        ['C', '季风与洋流', [['sprecip', '季节降水'], ['stemp', '季节气温'], ['smonsoon', '季风风场'], ['scurrent', '洋流与沿岸气温']]],
-        ['D', '板块', [['plates', '板块构造']]],
+        ['A', '地理', [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['soil', '土壤分析'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖'], ['resources', '资源分布'], ['magic', '魔法之风']]],
+        ['B', '人文', [['pop', '人口分布'], ['species', '物种分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['poi', '兴趣点地图'], ['trade', '贸易地图']]],
+        ['C', '季风与洋流', [['sprecip', '季节降水'], ['stemp', '季节气温'], ['smonsoon', '季风风场'], ['scurrent', '洋流与沿岸气温'], ['ocean', '海洋生态与航境']]],
+        ['D', '板块与地质', [['plates', '板块构造'], ['geology', '岩性'], ['hazard', '自然灾害风险']]],
     ];
     /* 编辑步骤在右侧细条里只露两个字，悬停再展开全名 */
     const stepShort = { outline: '海陆', terrain: '地势', water: '水系', magic: '魔法', country: '国家', province: '省市', roads: '道路', culture: '文明', language: '语言', religion: '宗教', check: '检查', history: '历史' };
     const editGroups = [
-        ['1', '自然环境', [['outline', '海陆轮廓'], ['terrain', '地势起伏'], ['water', '湖泊与水系'], ['magic', '魔法地貌']]],
+        ['1', '自然环境', [['outline', '海陆轮廓'], ['terrain', '地势起伏'], ['water', '地质、湖泊与水系'], ['magic', '魔法地貌']]],
         ['2', '文明、语言与宗教', [['culture', '文明'], ['language', '语言'], ['religion', '宗教']]],
         ['3', '行政与聚落', [['country', '国家'], ['province', '省份与城市'], ['roads', '陆路与水路']]],
         ['4', '世界推演', [['check', '检查世界'], ['history', '生成历史']]],
@@ -47,6 +47,7 @@
     let topic = 'terrain';
     let step = 'terrain';
     let season = 0;
+    let basinMode = 'basins';
     let nativeMode = 'map';
     let world = null;
     let records = [];
@@ -111,6 +112,12 @@
             return Promise.resolve();
         if (bootPromise)
             return bootPromise;
+        if (bootFailed) {
+            clearTimeout(toastTimer);
+            $('toast').classList.remove('visible');
+            $('toast').textContent = '';
+        }
+        bootFailed = false;
         bootPromise = new Promise((resolve, reject) => {
             bootResolve = resolve;
             bootReject = reject;
@@ -118,13 +125,20 @@
             const fail = message => { if (attempt === engineAttempt) failBoot(message); };
             bootTimer = setTimeout(() => fail('地图引擎未响应，请重试。'), window.__modMount ? 80000 : 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
+            const cacheBust = attempt > 1 ? '&_r=' + attempt : '';
             if (window.__modMount)
                 window.__modNavigate(window.__modMount, 'engine', engine, worldHash).catch(e => fail(e.message));
-            else engine.src = 'engine/index.html?v=1711perf1' + worldHash;
+            else engine.src = 'engine/index.html?v=180010' + cacheBust + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
     }
+    engine.addEventListener('load', () => {
+        if (!bootPromise || ready || window.__modMount) return;
+        const doc = engine.contentDocument;
+        if (doc?.URL !== 'about:blank' && !doc?.getElementById('homeCreate'))
+            failBoot('地图引擎页面加载失败，请重试。');
+    });
     $('openNativeMods').onclick = async () => {
         if (job || progress.active) return toast('请等本次推演完成。');
         try {
@@ -132,12 +146,25 @@
             if (!job && !progress.active && !sheet) await engine.contentWindow.NativeMods.open();
         } catch(e) { toast('模组中心暂不可用 · '+e.message); }
     };
+    function failPendingRequests(message) {
+        for (const [id, req] of requests) {
+            requests.delete(id);
+            req.reject(new Error(message));
+        }
+    }
     function failBoot(message) {
         if (ready || !bootPromise)
             return;
         clearTimeout(bootTimer);
+        bootFailed = true;
         bootReject(new Error(message));
         bootPromise = null;
+        failPendingRequests(message);
+        // 停止残缺页面继续运行，不让迟到的 ready 盖过错误或触发自动读档。
+        engine.src = 'about:blank';
+        render();
+        if (mode === 'overview')
+            toast(message);
     }
     function post(fields) { engine.contentWindow.postMessage({ channel, type: 'command', ...fields }, location.origin); }
     async function command(fields) {
@@ -193,9 +220,10 @@
             $('worldStats').textContent = deep.summary;
             return;
         }
-        const label = mode === 'edit' ? steps[step] : mode === 'history' ? '历史时间轴' : topics[topic];
-        $('topicStatus').textContent = mode === 'map' && seasonal() ? label + ' · ' + (topic === 'scurrent' ? '全年' : seasons[season]) : label || '';
-        $('sbCode').textContent = info.code + '·' + (mode === 'map' ? codeOf(topicGroups, topic) : mode === 'edit' ? codeOf(editGroups, step) : 'T');
+        const historyLayer = mode === 'history' && controls?.history?.layers?.find(l => l.on);
+        const label = mode === 'edit' ? steps[step] : mode === 'history' ? historyLayer?.label || '历史时间轴' : topic === 'basin' && basinMode === 'regime' ? '水文节律与地下水' : topics[topic];
+        $('topicStatus').textContent = mode === 'map' && controls?.distribution?.topic === topic ? label + ' · ' + controls.distribution.caption : mode === 'map' && seasonal() ? label + ' · ' + (topic === 'scurrent' ? '全年' : seasons[season]) : label || '';
+        $('sbCode').textContent = info.code + '·' + (mode === 'map' ? codeOf(topicGroups, topic) : mode === 'edit' ? codeOf(editGroups, step) : historyLayer?.number || 'T');
         $('worldStats').textContent = draft ? draft.name : world?.summary || '';
     }
     function syncWorldTheme(theme) {
@@ -216,6 +244,9 @@
         shell.dataset.mode = mode;
         shell.dataset.engine = state;
         shell.dataset.drawer = drawerOpen ? 'open' : 'closed';
+        // 抽屉和总览退场时仍会短暂覆盖画布，立即让出点击和键盘焦点。
+        $('drawer').inert = !drawerOpen || state !== 'live' || mode === 'edit';
+        $('home').inert = mode !== 'overview' || state !== 'cover';
         // 安卓横屏的抽屉覆盖在地图上，开合时保持画布尺寸与视角。
         syncMapWidth(!drawerOpen || (android && phoneMQ.matches), state);
         if (mode === 'overview' || state !== 'live')
@@ -238,8 +269,13 @@
         renderStrip();
         renderBoot(state);
         $('failure').hidden = state !== 'error';
-        if (failure)
+        if (failure) {
             $('failure').querySelector('p').textContent = failure.message;
+            $('returnEditor').hidden = !editorRecoveryButton();
+            const legacyOpen = Boolean(failure.fields?.action === 'open' &&
+                (records.find(r => r.key === failure.fields.key)?.legacy || /旧版或未知规则/.test(failure.message || '')));
+            $('retry').textContent = legacyOpen ? '按当前规则重新推演' : '重新推演';
+        }
     }
     /* ---------- 首页：观测窗 ---------- */
     let globe = null;
@@ -312,7 +348,7 @@
     function ensureGlobe() {
         if (globe || !window.AtlasPlanet)
             return globe;
-        globe = new AtlasPlanet.Globe($('planet'), { reduced, onDemand: android, onLayout: placeFacts });
+        globe = new AtlasPlanet.Globe($('planet'), { reduced, onDemand: android || reduced, onLayout: placeFacts });
         return globe;
     }
     const popText = v => v >= 1e8 ? [(v / 1e8).toFixed(2), '亿'] : v >= 1e4 ? [String(Math.round(v / 1e4)), '万'] : [fmt(v), ''];
@@ -365,11 +401,17 @@
         watchdog = 0;
         progress = { active: false };
         const note = '本机推演线程长时间没有响应，这一次推演没有完成。';
-        if (job)
+        if (ready) {
+            try { post({ action: 'abort-generation', silent: true, message: note }); }
+            catch (_) { }
+        }
+        if (job) {
             jobFailure(job, note, 'generation');
+            if (failure) failure.stalled = true;
+        }
         else {
             setWorkspace('map');
-            failure = { message: note, context: 'generation', fields: { action: 'open', key: world?.key }, destination: 'map' };
+            failure = { message: note, context: 'generation', stalled: true, fields: { action: 'open', key: world?.key }, destination: 'map' };
         }
         render();
     }
@@ -460,12 +502,12 @@
         $('savedCount').textContent = String(n);
         $('worldTally').textContent = '本机 ' + n + ' 颗星球';
     }
-    function worldActions(r) {
+    function worldActions(r, busy = false) {
         const acts = el('span', { class: 'acts' });
-        acts.append(actBtn('settings', r.key, 'i-gear', r.builtin ? '编辑地球生成设置' : '查看生成设置'), actBtn('export', r.key, 'i-export', r.builtin ? '导出地球存档' : '保存到文件'));
-        if (r.code) acts.append(actBtn('profile', r.key, 'i-layers', '备份此世界的模组组合'));
-        if (r.recovery) acts.append(actBtn('recover', r.key, 'i-route', '重试恢复城市布局'));
-        if (!r.builtin && !r.recovery) acts.append(actBtn('delete', r.key, 'i-trash', '删除世界', 'danger'));
+        acts.append(actBtn('settings', r.key, 'i-gear', r.builtin ? '编辑地球生成设置' : '查看生成设置', undefined, busy), actBtn('export', r.key, 'i-export', r.builtin ? '导出地球存档' : '保存到文件', undefined, busy));
+        if (r.code) acts.append(actBtn('profile', r.key, 'i-layers', '备份此世界的模组组合', undefined, busy));
+        if (r.recovery) acts.append(actBtn('recover', r.key, 'i-route', '重试恢复城市布局', undefined, busy));
+        if (!r.builtin && !r.recovery) acts.append(actBtn('delete', r.key, 'i-trash', '删除世界', 'danger', busy));
         return acts;
     }
     function renderCatalog() {
@@ -479,7 +521,7 @@
             return;
         }
         const rows = records;
-        const sig = JSON.stringify([rows.map(r => [r.key, r.name, r.updated, r.recovery, r.code, r.builtin, r.mods, r.seed, (r.thumb || '').length]), world?.key, busy]);
+        const sig = JSON.stringify([rows.map(r => [r.key, r.name, r.updated, r.recovery, r.code, r.builtin, r.legacy, r.mods, r.seed, (r.thumb || '').length]), world?.key, busy]);
         if (sig === box.dataset.sig)
             return;
         const arriving = box.dataset.sig === 'wait' || !box.dataset.sig;
@@ -495,11 +537,11 @@
             const sph = el('span', { class: 'sph', 'aria-hidden': 'true' });
             const cv = el('canvas');
             sph.append(cv);
-            const acts = worldActions(r);
+            const acts = worldActions(r, busy);
             const current = world ? world.key : latestRecord()?.key;
-            const card = el('div', { class: 'orb', style: '--i:' + i, role: 'listitem', 'aria-current': String(r.key === current), title: [r.name, r.mods?.join(' / '), r.recovery ? '布局待恢复' : '', r.seed != null ? '种子 ' + r.seed : '', date].filter(Boolean).join(' · ') }, sph, el('b', { text: r.name }), el('small', { text: r.seed != null ? String(r.seed) : '—' }), acts, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, 'aria-label': '打开「' + r.name + '」' }));
+            const card = el('div', { class: 'orb', style: '--i:' + i, role: 'listitem', 'aria-current': String(r.key === current), title: [r.name, r.legacy ? '旧规则' : '', r.mods?.join(' / '), r.recovery ? '布局待恢复' : '', r.seed != null ? '种子 ' + r.seed : '', date].filter(Boolean).join(' · ') }, sph, el('b', { text: r.name }), el('small', { text: r.legacy ? '旧规则' : r.seed != null ? String(r.seed) : '—' }), acts, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, 'aria-label': '打开「' + r.name + '」' }));
             if (window.AtlasPlanet)
-                AtlasPlanet.mini(cv, r.thumb || '', { size: 64, host: card, rot: 120 + i * 47, onDemand: android });
+                AtlasPlanet.mini(cv, r.thumb || '', { size: 64, host: card, rot: 120 + i * 47, onDemand: android || reduced });
             return card;
         }));
     }
@@ -511,9 +553,10 @@
         const pop = text.match(/([\d.,]+)\s*(亿|万)?\s*人/);
         return { countries: num(/(\d+)\s*国/), provinces: num(/(\d+)\s*省/), settlements: num(/(\d+)\s*聚落/), population: pop ? [pop[1], pop[2] || ''] : null };
     }
-    /* 没有打开中的世界时，首页显示最近一次保存的世界 */
+    /* 没有打开中的世界时，首页优先显示最近一次保存的当前规则世界，避免默认打开旧规则存档报错 */
     function latestRecord() {
-        return records.reduce((a, r) => !a || (r.updated || 0) > (a.updated || 0) ? r : a, null);
+        const pool = records.some(r => !r.legacy) ? records.filter(r => !r.legacy) : records;
+        return pool.reduce((a, r) => !a || (r.updated || 0) > (a.updated || 0) ? r : a, null);
     }
     function renderRecords(box, withThumb) {
         const busy = !!job || progress.active;
@@ -524,16 +567,16 @@
         }
         box.replaceChildren(...rows.map((r, i) => {
             const date = r.updated ? new Date(r.updated).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-            const meta = [r.seed != null ? 'SEED ' + r.seed : '', date, r.mods?.join(' / '), r.recovery ? '布局待恢复' : '', r.summary || ''].filter(Boolean).join(' · ');
+            const meta = [r.legacy ? '旧规则' : '', r.seed != null ? 'SEED ' + r.seed : '', date, r.mods?.join(' / '), r.recovery ? '布局待恢复' : '', r.summary || ''].filter(Boolean).join(' · ');
             const thumb = withThumb ? el('span', { class: 'thumb', 'aria-hidden': 'true' }) : null;
             if (thumb && r.thumb)
                 thumb.style.backgroundImage = `url("${r.thumb}")`;
-            const acts = worldActions(r);
+            const acts = worldActions(r, busy);
             return el('div', { class: 'wrow', role: 'listitem', 'aria-current': String(r.key === world?.key) }, el('span', { class: 'idx', text: pad(i + 1) }), thumb, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, title: '打开「' + r.name + '」' }, el('b', { text: r.name }), el('small', { text: meta })), acts);
         }));
     }
-    function actBtn(op, key, ic, title, cls) {
-        const b = el('button', { type: 'button', class: cls, title, 'aria-label': title, data: { op, key } });
+    function actBtn(op, key, ic, title, cls, disabled = false) {
+        const b = el('button', { type: 'button', class: cls, title, 'aria-label': title, disabled, data: { op, key } });
         b.append(icon(ic));
         return b;
     }
@@ -552,6 +595,10 @@
         const fresh = animate || key !== lastDrawerKey;
         /* 同一页里按按钮只换状态：不重播入场动画、不跳滚动、焦点留在刚按的那一格 */
         const scroll = body.scrollTop;
+        const previousPanel = body.querySelector('.d-distribution');
+        const itemScroll = previousPanel?.querySelector('.distribution-items')?.scrollTop || 0;
+        const activeHistory = '[data-hlayer][aria-pressed="true"]';
+        const previousLayer = tab === 'history' && body.querySelector(activeHistory)?.dataset.hlayer;
         const focused = !fresh && body.contains(document.activeElement) ? focusKey(document.activeElement) : null;
         body.classList.remove('enter');
         body.replaceChildren(...parts);
@@ -565,6 +612,19 @@
             if (focused)
                 body.querySelector(focused)?.focus({ preventScroll: true });
         }
+        const panel = body.querySelector('.d-distribution');
+        if (panel && drawerOpen) {
+            const list = panel.querySelector('.distribution-items');
+            if (!fresh && previousPanel?.dataset.layer === panel.dataset.layer) {
+                if (list) list.scrollTop = itemScroll;
+            } else panel.scrollIntoView({ block: 'nearest' });
+        }
+        if (tab === 'history' && drawerOpen) {
+            // 从地图直达靠后的历史专题时，短屏也能看到选中行。刷新工具状态不重置滚动位置。
+            const selected = body.querySelector(activeHistory);
+            if (selected && (fresh || selected.dataset.hlayer !== previousLayer))
+                selected.scrollIntoView({ block: 'nearest' });
+        }
         lastDrawerKey = key;
         if (tab === 'search')
             requestAnimationFrame(() => body.querySelector('input')?.focus({ preventScroll: true }));
@@ -574,7 +634,7 @@
             return '#' + CSS.escape(node.id);
         if (node.dataset?.seasonOverlay)
             return `[data-season-overlay="${CSS.escape(node.dataset.seasonOverlay)}"]`;
-        for (const k of ['topic', 'season', 'magic', 'step', 'tool', 'act', 'hlayer', 'htool', 'deep', 'result']) {
+        for (const k of ['topic', 'distribution', 'season', 'magic', 'step', 'tool', 'act', 'hlayer', 'htool', 'deep', 'result']) {
             if (node.dataset?.[k] !== undefined)
                 return `[data-${k}="${CSS.escape(node.dataset[k])}"]`;
         }
@@ -627,7 +687,7 @@
             return b;
         });
         const layers = [['flows','流线'], ['ley','灵脉'], ['labels','标注']];
-        if (m.sites) layers.push(['marks','异境']);
+        if (m.sites) layers.push(['marks','地貌']);
         const visits = [['node','节点'], ['city','城市'], ['natural','胜景'], ['wonder','奇观']];
         return sec('A·10', '魔法之风', el('div', {class:'magic-panel'},
             buttons(option('mode:total','魔力强度',m.mode === 'total'), option('mode:dominant','主导风系',m.mode === 'dominant')),
@@ -637,40 +697,265 @@
             buttons(option('monsoon','季风',m.monsoon),option('currents','冷暖洋流',m.currents)),
             m.monsoon || m.currents ? el('p',{class:'d-note',text:[m.monsoon?'箭头表示当季盛行风':'', m.currents?'红色为暖流，蓝色为寒流':''].filter(Boolean).join(' · ')}) : null,
             el('p',{class:'d-note',text:m.source + ' · ' + m.count.node + ' 处节点 · ' + m.leys + ' 条灵脉'}),
+            m.landforms.length ? el('p', {class:'d-note', text:'本世界有 ' + m.landforms.length + ' 种魔法地貌。展开左下角图例，可按种类逐处定位。'}) : null,
             el('b',{text:'循迹探访'}),
             buttons(...visits.filter(([k]) => m.count[k]).map(([k,n]) => option('visit:' + k, n + ' ' + m.count[k], false))),
             el('p',{class:'d-note',text: m.focus || '点选一类地点，再点一次前往下一处。'})));
     }
-    function deepCities(d) {
-        return sec('D', d.label + '聚落', el('div', { class: 'd-list' },
-            ...d.cities.map((c, i) => rowBtn(pad(i + 1), c.name, false, { deep: 'city:' + c.id }, el('small', { text: c.species + ' · ' + fmt(c.pop) + ' 人' })))),
-            el('p', { class: 'd-note', text: d.empty || '总人口 ' + fmt(d.population) + ' 人' }));
+    function mapLayers() {
+        const spaces = controls?.spaces;
+        if (!spaces) return [];
+        const segment = (key, items, value) => el('div', { class: 'd-seg', style: 'grid-template-columns:repeat(' + items.length + ',minmax(0,1fr))' }, ...items.map(([id, name]) =>
+            el('button', { type: 'button', 'aria-pressed': String(id === value), data: { deep: key + ':' + id } }, name)));
+        return [sec('M', '地图层', segment('space', spaces.choices, spaces.current),
+            spaces.views.length ? segment('view', spaces.views, spaces.mode) : null)];
     }
-    function deepTopics(d) {
-        return topicGroups.slice(0,2).map(([g, title, list]) => {
-            const rows = list.flatMap(([k, label], i) => ['terrain', 'species', 'country', 'province'].includes(k)
-                ? [rowBtn(g + (i + 1), label, d.topic === k, { topic: k })] : []);
-            const notes = g === 'B' ? d.residents.map(s =>
-                el('p', { class: 'd-note', text: s.name + '　' + fmt(s.pop) + ' 人 · ' + (s.pop * 100 / d.population).toFixed(1) + '%' })) : [];
-            return sec(g, title, el('div', { class: 'd-list' }, ...rows), ...notes);
+    function tradePanel(p) {
+        const root = el('div', { class: 'd-distribution d-trade', data: { layer: 'trade' }, role: 'group', 'aria-label': '贸易筛选' });
+        const group = (kind, rows) => el('div', { class: 'd-seg distribution-layers' }, ...rows.map(([value, text]) =>
+            el('button', { type: 'button', text, data: { distribution: kind + ':' + value }, 'aria-pressed': String(p[kind] === value) })));
+        const select = (key, title, options, value) => {
+            const menu = el('select', { id: 'trade-' + key, 'aria-label': title, data: { trade: key } },
+                ...options.map(([id, text]) => el('option', { value: id, text })));
+            menu.value = value;
+            menu.addEventListener('change', () => issue({ action: 'press', target: 'distribution', key: key + ':' + menu.value }));
+            return menu;
+        };
+        const country = (id, text) => el('button', {
+            type: 'button', text, title: text, data: { distribution: 'country:' + id }
         });
+        root.append(
+            group('group', [['all', '全部'], ['food', '粮食'], ['goods', '货物'], ['minerals', '矿产']]),
+            group('mode', [['any', '全部路线'], ['road', '道路'], ['river', '河运'], ['sea', '海运']])
+        );
+        root.append(select('good', '贸易货物', [['', '全部货物'], ...p.items.map(i => [i.id, i.label])], p.good));
+
+        const { focus, countries, leaders } = p;
+        const menu = select('country', '贸易国家', [['all', '全部国家'], ...countries.map(c => [c.id, c.name])], focus?.id ?? 'all');
+        menu.disabled = !countries.length;
+        root.append(el('div', { class: 'trade-scope' }, menu, focus ? country('all', '返回全球') : null));
+        if (!countries.length) {
+            root.append(el('p', { class: 'd-note', text: '没有符合条件的跨国贸易。请换一种货物或运输方式。' }));
+            return root;
+        }
+
+        const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 2 });
+        const amount = (tag, value) => {
+            const n = p.price ? value / p.price : value * 100 / p.received;
+            return el(tag, {
+                text: (n > 0 && n < .01 ? '<0.01' : compact.format(n)) + (p.price ? '' : '%'),
+                title: (n > 0 && n < .01 ? n.toPrecision(3) : fmt(n)) + (p.price ? ' ' + p.unit : '% · 占全球成交')
+            });
+        };
+        const stat = (label, n) => el('div', {}, el('span', { text: label }), amount('b', n));
+        const net = focus ? focus.exports - focus.imports : 0;
+        const overview = (label, value) => el('div', {}, el('span', { text: label }), el('b', { text: value }));
+        const volume = p.received + p.loss;
+        const summary = focus ? focus.name : '全球 · ' + countries.length + ' 个贸易国';
+        root.append(
+            el('div', { class: 'trade-scale', role: 'group', 'aria-label': focus ? '伙伴与所选国的净贸易方向' : '贸易净额图例' },
+                el('span', { class: 'trade-buyer' }, focus ? '净买家' : '净进口'),
+                el('span', { class: focus ? 'trade-focus' : 'trade-none' }, focus ? '所选国' : '无成交'),
+                el('span', { class: 'trade-seller' }, focus ? '净卖家' : '净出口')),
+            el('p', { class: 'd-note', text: focus
+                ? '地图显示伙伴的买卖方向，下表按所选国统计。'
+                : '颜色越深，净额越大。点击国家查看伙伴。' }),
+            el('section', { class: 'trade-stats', 'aria-live': 'polite' },
+                el('div', { class: 'trade-heading' }, el('b', { text: summary }), el('span', { text: p.unit })),
+                el('div', { class: 'trade-values' },
+                    focus ? stat('出口', focus.exports) : overview('净出口国', countries.filter(c => c.exports > c.imports).length + ' 国'),
+                    focus ? stat('进口', focus.imports) : overview('净进口国', countries.filter(c => c.exports < c.imports).length + ' 国'),
+                    focus ? stat(net > 0 ? '净出口' : net < 0 ? '净进口' : '净额', Math.abs(net)) : overview('运损率', fmt(volume ? 100 * p.loss / volume : 0) + '%')))
+        );
+        const headers = focus ? ['贸易伙伴 · ' + leaders.length, '向其出口', '从其进口'] : ['主要贸易国', '出口', '进口'];
+        const table = el('table', { 'aria-label': focus ? focus.name + '的贸易伙伴' : '主要贸易国' },
+            el('thead', {}, el('tr', {}, ...headers.map(text => el('th', { scope: 'col', text })))),
+            el('tbody', {}, ...leaders.map(c => el('tr', {},
+                el('td', {}, country(c.id, c.name)), amount('td', c.exports), amount('td', c.imports)))));
+        root.append(el('div', { class: 'trade-ranking' }, table));
+        return root;
     }
-    function deepHistory(d) {
-        const rows = d.groups.map((g, i) => rowBtn('H' + (i + 1), g.name, d.filter === g.key, { deep: 'event:' + g.key }, el('small', { text: fmt(g.count) + ' 条' })));
-        return [
-            sec('H', d.label + '纪事', el('div', { class: 'd-list' }, ...rows),
-                el('p', { class: 'd-note', text: '选择事件类别，在底部时间轴定位。再点一次可查看全部。' })),
-            ...deepTopics(d),
-            deepCities(d),
-            sec('M', '空间', rowBtn('01', '切换到地表历史', false, { deep: 'surface' })),
-        ];
+    function productionPanel(panel, items, ids, ranking) {
+        const product = items.find(item => item.id === ids[0]);
+        const menu = el('select', { id:'production-product', 'aria-label':'排行产物' },
+            el('option', { value:'', text:'全部产物 · 总产值占比' }),
+            ...items.map(i => el('option', { value:i.id, text:i.label + ' · ' + i.unit + '/年' })));
+        menu.value = product?.id ?? '';
+        menu.addEventListener('change', () => issue({ action:'press', target:'distribution', key:'product:' + menu.value }));
+        panel.append(menu);
+        const data = ranking.data;
+        if (!data?.rows.length) {
+            const text = data === undefined ? '正在汇总各国产量…' : data === null ? '暂无国家统计数据' : '本年度没有国家生产该产物。';
+            panel.append(el('p', { class:'d-note', role:'status', text }));
+            return panel;
+        }
+        const compact = new Intl.NumberFormat('zh-CN', { notation:'compact', maximumFractionDigits:2 });
+        const amount = n => n > 0 && n < .01 ? '<0.01' : compact.format(n);
+        const percent = n => !n ? '0%' : n < .0001 ? '<0.01%' : (n * 100).toFixed(2) + '%';
+        const { year, rows, total } = data;
+        const stocked = rows.some(r => r.reserve !== undefined);
+        const full = n => n.toLocaleString('zh-CN', { maximumSignificantDigits: 10 }) + ' ' + product.unit;
+        const volume = n => full(n) + '/年';
+        const stockHint = stocked ? '年初储量以' + product.unit + '计，年度数据以' + product.unit + '/年计。' + (product.stockNote || '') : '';
+        const capacityHint = '年产能按本地人口、环境和当年技术，单独将这一产物的非采矿来源充分开发估算。各品类的产能不可相加。';
+        const title = product ? '合计 ' + amount(total) + ' ' + product.unit + '/年' : '各国年产值占比';
+        const details = ({ regeneration, capacity, mined, quantity }) => {
+            const parts = [];
+            const line = (label, n) => parts.push(el('span', { text:label + ' ' + amount(n), title:volume(n) }));
+            if (regeneration !== undefined) line('年恢复', regeneration);
+            if (mined !== undefined) {
+                line('采矿', mined);
+                line('其他', Math.max(0, quantity-mined));
+            }
+            if (stocked && capacity !== undefined) line(mined === undefined ? '年产能' : '其他产能', capacity);
+            return parts.length ? el('tr', { class:'production-sources' },
+                el('td', { colspan:4, title:capacityHint }, ...parts)) : null;
+        };
+        const table = el('table', { 'aria-label':(product?.label ?? '总产值') + '国家排行', class:product ? 'with-reserves' : '' },
+            el('thead', {}, el('tr', {}, el('th', { scope:'col', text:'排名 · 国家' }),
+                stocked ? el('th', { scope:'col', text:'年初储量', title:stockHint })
+                    : product ? el('th', { scope:'col', text:'年产能', title:capacityHint }) : null,
+                product ? el('th', { scope:'col', text:'年产量' }) : null,
+                el('th', { scope:'col', text:product ? '产量占比' : '占比' }))),
+            el('tbody', {}, ...rows.flatMap(({ name, country, share, quantity, reserve, initialReserve, capacity }, i) => [
+                el('tr', {},
+                    el('td', {}, el('button', { type:'button', title:'定位 ' + name, data:{ distribution:'producer:' + country } },
+                        el('span', { text:product && !quantity ? '—' : i+1 }), el('b', { text:name }))),
+                    stocked ? el('td', { text:amount(reserve), title:'年初 ' + full(reserve) + ' · 上限 ' + full(initialReserve) })
+                        : product ? el('td', { text:amount(capacity), title:volume(capacity) }) : null,
+                    product ? el('td', { text:amount(quantity), title:volume(quantity) }) : null,
+                    el('td', { text:percent(share), style:'--share:' + (share ? 100 * share / rows[0].share : 0) + '%' })
+                ),
+                details(rows[i])
+            ])));
+        panel.append(el('div', { class:'production-heading', 'aria-live':'polite' },
+            el('b', { text:title }), el('span', { text:year + ' 年 · ' + rows.length + ' 国' })));
+        if (stocked) {
+            const remaining = rows.reduce((sum, row) => sum + row.reserve, 0);
+            const upper = rows.reduce((sum, row) => sum + row.initialReserve, 0);
+            panel.append(el('div', { class:'production-heading' },
+                el('b', { text:'年初 ' + amount(remaining) + ' ' + product.unit, title:full(remaining) }),
+                el('span', { text:'上限 ' + amount(upper) + ' ' + product.unit, title:full(upper) })));
+        }
+        panel.append(
+            el('div', { class:'production-list' }, table),
+            el('p', { class:'d-note', text:(stocked ? stockHint : rows[0].capacity !== undefined ? capacityHint : '') +
+                (rows[0].mined === undefined ? '' : '耕作、取水、晒盐等来源只计年产。') +
+                '只计本国产出。点击国名定位。' })
+        );
+        return panel;
+    }
+    function distributionPanel({ topic: key, layer, items, ids, match, caption, ramp, metric, max, products, ranking, balanceTrade = 'after' }) {
+        const selected = new Set(ids);
+        const toggle = (id, label, active, disabled = false) => el('button', {
+            type: 'button', 'aria-pressed': String(active), disabled, data: { distribution: id }
+        }, label);
+        const panel = el('div', { class: 'd-distribution', data: { layer }, role: 'group', 'aria-label': topics[key] + '筛选' });
+        if (key === 'species')
+            panel.append(el('div', { class: 'd-seg' },
+                toggle('layer:biodiversity', '全部物种', layer === 'biodiversity'),
+                toggle('layer:civilizations', '文明种族', layer === 'civilizations')));
+        else
+            panel.append(el('div', { class: 'd-seg distribution-layers resource-layers' },
+                toggle('layer:resources', '产地分布', layer === 'resources' && !ranking),
+                toggle('layer:needs', '需求大项', layer === 'needs'),
+                toggle('layer:goods', '单项供需', layer === 'goods'),
+                toggle('layer:production', '产值排行', !!ranking)));
+        if (!items.length) {
+            const text = layer === 'civilizations' ? '当前世界尚无形成文明的种族'
+                : key === 'resources' ? '当前世界没有启用的资源' : '当前世界没有启用的物种';
+            panel.append(el('p', { class: 'd-note', text }));
+            return panel;
+        }
+        if (ranking) return productionPanel(panel, items, ids, ranking);
+        const balance = layer === 'needs' || layer === 'goods';
+        if (balance) {
+            const choice = items.find(item => selected.has(item.id));
+            const overview = toggle('all', '总览', !choice);
+            const impact = balanceTrade === 'impact';
+            const metricLabel = impact ? '满足率变化' : '满足率';
+            const legend = impact
+                ? [['下降','#b85842'],['无变化','#e7e4d8'],['改善','#19837d'],['无需求','#ebe7dc']]
+                : [['短缺','#bc5841'],['偏紧','#d8ad5f'],['平衡','#9ab5a3'],['有余','#318482'],['无需求','#ebe7dc']];
+            const note = impact
+                ? '图上数字为满足率变化的百分点。增减 30 个百分点达到最深色。'
+                : balanceTrade === 'before'
+                  ? '保留国内调剂，暂不计跨境进口和出口。悬停查看年度供需和缺口。'
+                  : '跨境进口按实际到货计算，已扣除出口。悬停查看年度供需和缺口。';
+            panel.append(
+                el('div', { class: 'd-seg distribution-layers', role: 'group', 'aria-label': '贸易前后对比' },
+                    toggle('trade:before', '贸易前', balanceTrade === 'before'),
+                    toggle('trade:after', '贸易后', balanceTrade === 'after'),
+                    toggle('trade:impact', '贸易影响', impact)),
+                el('div', { class: 'balance-caption' }, overview,
+                    el('span', { text: (choice ? choice.label + ' · ' : '各需求大项综合') + metricLabel })),
+                el('div', { class: 'balance-legend', role:'group', 'aria-label':metricLabel + '图例',
+                    style: impact ? 'grid-template-columns:repeat(4,minmax(0,1fr))' : undefined },
+                    ...legend.map(([text, color]) => el('span', { text, style: 'border-color:' + color }))),
+                el('p', { class:'d-note', 'aria-live':'polite', text: choice?.description || '单选查看分布，再点一次返回总览。' }),
+                el('p', { class:'d-note', 'aria-live':'polite', text: note })
+            );
+        } else {
+            const intersect = selected.size >= 2 && match === 'all';
+            const title = selected.size ? caption : layer === 'civilizations' ? '已形成文明，含未建国种族' : caption;
+            const hint = key==='resources' ? (selected.size===1 ? items.find(item=>selected.has(item.id))?.description : '100% 对应每千人基准年产。悬停查看估算年产和单位，可多选比较。') : products?.length ? '关联产出　' + products.join('、') : !selected.size ? '点选一项筛选，可多选' : selected.size === 1 ? '继续选择可比较分布' : intersect ? '仅显示所有选项共存的地区' : '显示任一选项出现的地区';
+            if (ramp?.length) panel.append(el('div', { class: 'distribution-scale' },
+                el('div', { class:'distribution-ramp', style:'background:linear-gradient(90deg,' + ramp.join(',') + ')' }),
+                el('div', { class:'distribution-ticks' },el('span', { text:'低 0' }),el('b',{ text:metric }),el('span',{text:max+' 高'}))));
+            panel.append(
+                el('div', { class: 'distribution-caption' }, el('span', { text: title }),
+                    el('span', { class: 'code', text: (selected.size || items.length) + ' / ' + items.length })),
+                el('div', { class: 'd-seg distribution-matches' },
+                    toggle('all', '全部', !selected.size),
+                    toggle('any', '并集', !!selected.size && !intersect, selected.size < 2),
+                    toggle('intersection', '只看交集', intersect, selected.size < 2)),
+                el('p', { class: 'd-note', 'aria-live': 'polite', text: hint }));
+        }
+        panel.append(el('div', { class: 'distribution-items' }, ...items.map(({ id, label, color, description, icon }) => {
+            const swatch = icon ? el('img', { alt:'', width:18, height:18, src:'data:image/svg+xml,' + encodeURIComponent(icon) }) : el('i', { 'aria-hidden': 'true' });
+            if (!icon) swatch.style.backgroundColor = Array.isArray(color) ? 'rgb(' + color.join(',') + ')' : color;
+            return el('button', { type: 'button', title: description ? label + ' · ' + description : label,
+                'aria-pressed': String(selected.has(id)), data: { distribution: 'item:' + id } },
+                swatch, el('span', { text: label }));
+        })));
+        return panel;
+    }
+    function deepSights(d) {
+        const active = d.wonders.find(n => n.selected);
+        const details = active ? el('div', { class: 'd-distribution' },
+            el('strong', { text: active.name + ' · ' + active.category }),
+            el('p', { class: 'd-note', text: active.detail }),
+            rowBtn('↗', '进入实景', false, { deep: 'visit:' + active.index }),
+            active.town ? rowBtn('↗', active.town, false, { deep: 'host:' + active.city }) : null) : null;
+        const items = d.wonders.map((n, i) => rowBtn(String(i + 1).padStart(2, '0'), n.name, n.selected,
+            { deep: 'sight:' + n.index }, el('small', { text: n.category })));
+        return el('div', { class: 'd-list' }, details, ...items);
     }
     function drawTopics() {
-        if (controls?.deep) return [...deepTopics(controls.deep), deepCities(controls.deep)];
-        const out = topicGroups.map(([g, title, list]) => sec(g, title, el('div', { class: 'd-list' }, ...list.filter(([k]) => k !== 'magic' || controls?.magic).map(([k, label], i) => rowBtn(g + (i + 1), label, k === topic, { topic: k }, rollTail(k))))));
+        const d = controls?.deep, current = d ? d.topic : topic;
+        const panel = d ? null : controls?.distribution;
+        const out = topicGroups.map(([g, title, list]) => {
+            const entries = d && g === 'A' ? [...list, ['wonders', '奇观与魔法地形']] : list;
+            const rows = entries.filter(([k]) => d ? d.topics.includes(k) : k !== 'magic' || controls?.magic).flatMap(([k, label], i) => {
+                const row = rowBtn(g + (i + 1), label, k === current, { topic: k }, d ? null : rollTail(k));
+                if (k === 'wonders' && d && k === current)
+                    return [row, d.wonders.length ? deepSights(d) : el('p', { class: 'd-note', text: '本层没有符合条件的奇观。' })];
+                return k === topic && panel?.topic === k ? [row, k==='trade' ? tradePanel(panel) : distributionPanel(panel)] : [row];
+            });
+            return rows.length ? sec(g, title, el('div', { class: 'd-list' }, ...rows)) : null;
+        }).filter(Boolean);
+        if (d) {
+            if (d.empty) out.push(el('p', { class: 'd-note', text: d.empty }));
+            for (const s of d.residents) out.push(el('p', { class: 'd-note', text: s.name + '　' + fmt(s.pop) + ' 人 · ' + (s.pop * 100 / d.population).toFixed(1) + '%' }));
+            return [...mapLayers(), ...out];
+        }
         const roll = drawRoll();
         if (roll)
             out.push(roll);
+        if (topic === 'basin')
+            out.splice(1, 0, sec('A6', '水文图层', el('div', { class: 'd-seg' },
+                ...[['basins', '流域分区'], ['regime', '水文节律与地下水']].map(([key, name]) =>
+                    el('button', { type: 'button', 'aria-pressed': String(key === basinMode), data: { basinMode: key } }, name)))));
         if (topic === 'compo')
             out.splice(1, 0, drawCompo());
         if (topic === 'magic' && controls?.magic)
@@ -682,7 +967,7 @@
             const currents = topic === 'scurrent';
             out.splice(currents ? 3 : 4, 0, sec('C·L', currents ? '洋流线束' : '风场与水文叠图', el('div', { class: 'd-seg' }, ...controls.seasonOverlays.map(({ key, label, on }) => el('button', { type: 'button', 'aria-pressed': String(on), data: { seasonOverlay: key } }, label)))));
         }
-        return out;
+        return [...mapLayers(), ...out];
     }
     function drawTools() {
         const on = controls?.tools || {};
@@ -695,13 +980,24 @@
         ];
     }
     function drawHistory() {
-        if (controls?.deep) return deepHistory(controls.deep);
         const h = controls?.history;
         if (!h || !h.layers?.length)
             return [el('p', { class: 'd-empty', text: '历史正在推演，完成后可在这里切换历史专题与时间轴工具。' })];
         return [
-            sec('H1', '历史专题', el('div', { class: 'd-list' }, ...h.layers.map((l, i) => rowBtn('H' + (i + 1), l.label, l.on, { hlayer: l.key })))),
-            sec('H2', '时间轴工具', el('div', { class: 'd-tiles' }, ...historyTools.map(([id, label, ic]) => { const b = el('button', { type: 'button', class: 'd-tile', 'aria-pressed': String(!!h.tools?.[id]), data: { htool: id } }, label); b.prepend(glyph(ic)); return b; }))),
+            ...mapLayers(),
+            sec('H1', '历史专题', el('div', { class: 'd-list' }, ...h.layers.map(l => {
+                const row = rowBtn('H' + l.number, l.label, l.on, { hlayer: l.key });
+                row.title = l.title;
+                return row;
+            }))),
+            sec('H2', '时间轴工具', el('div', { class: 'd-tiles' }, ...historyTools.filter(([id]) => Object.hasOwn(h.tools, id)).map(([id, label, ic]) => {
+                const b = el('button', { type: 'button', class: 'd-tile', data: { htool: id } }, label);
+                // 人物只打开列表，其余按钮切换图层或面板。
+                if (id !== 'tlPeople')
+                    b.setAttribute('aria-pressed', String(!!h.tools[id]));
+                b.prepend(glyph(ic));
+                return b;
+            }))),
             el('p', { class: 'd-note', style: 'padding:0 12px', text: '播放与拖动年份在画布底部的时间轴上进行。' }),
         ];
     }
@@ -734,12 +1030,31 @@
         box.replaceChildren(...kids);
         requestAnimationFrame(() => box.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }));
     }
+    function studioPromptVisible() {
+        const modal = engine.contentDocument?.getElementById('stModal');
+        return modal && !modal.hidden && !modal.querySelector('[data-start="cancel"]');
+    }
+    // 弹窗在 iframe 内，外侧工作区和步骤栏不会被浏览器的模态焦点保护覆盖。
+    function guardStudioNavigation(event) {
+        if (!event.target.closest('#stepStrip, #spine, #rails') || !studioPromptVisible()) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.type === 'click') toast('请先完成或取消当前编辑。');
+    }
+    document.addEventListener('pointerdown', guardStudioNavigation, true);
+    document.addEventListener('click', guardStudioNavigation, true);
+    // 鼠标点当前步骤、忙碌中的按钮或连续跳步，都不要把画布快捷键的焦点留在外壳。
+    $('stepStrip').addEventListener('mousedown', event => {
+        if (event.button === 0 && event.target.closest('[data-step]')) event.preventDefault();
+    });
     $('stepStrip').addEventListener('click', event => {
         const b = event.target.closest('[data-step]');
-        if (!b || b.dataset.step === step && nativeMode === 'edit')
-            return;
-        driveMode('edit', b.dataset.step);
+        if (b) selectStep(b.dataset.step);
     });
+    function selectStep(next) {
+        if (mode !== 'edit' || nativeMode !== 'edit' || gateBusy) return;
+        driveMode('edit', next);
+    }
     /* 黑白两套界面；隐藏界面只留地图 */
     function applyTheme(next) {
         theme = next;
@@ -777,7 +1092,7 @@
     $('uiShow').addEventListener('click', () => setUiHidden(false));
     applyTheme(theme);
     function drawSearch() {
-        const input = el('input', { type: 'search', id: 'searchInput', placeholder: controls?.deep ? controls.deep.label + '城市、国家或省份' : '地名、种族、文明、语言或宗教', autocomplete: 'off', 'aria-label': '搜索地名' });
+        const input = el('input', { type: 'search', id: 'searchInput', placeholder: controls?.deep ? controls.deep.label + '城市、国家、省份或奇观' : '地名、矿带、种族、文明、语言或宗教', autocomplete: 'off', 'aria-label': '搜索地名' });
         input.value = searchQuery;
         const box = el('label', { class: 'd-search' }, icon('i-search'), input);
         const results = el('div', { class: 'd-results', id: 'searchResults' });
@@ -786,7 +1101,7 @@
     }
     function fillResults(box) {
         if (!searchQuery) {
-            box.replaceChildren(el('p', { class: 'd-empty', text: '输入地名或人文名称，选择结果即可定位。快捷键 Ctrl+K。' }));
+            box.replaceChildren(el('p', { class: 'd-empty', text: '输入地名、矿带或人文名称，选择结果即可定位。快捷键 Ctrl+K。' }));
             return;
         }
         if (!world || job || progress.active) {
@@ -811,7 +1126,7 @@
         return [sec('A1', '已保存的世界', list), actions];
     }
     /* ---------- 加载：逐步记录真实的推演阶段与用时 ---------- */
-    const boot = { shown: false, last: '', t0: 0, stepT: 0, n: 0, timer: 0 };
+    const boot = { shown: false, last: '', t0: 0, stepT: 0, n: 0, timer: 0, high: 0 };
     function renderBoot(state) {
         const show = state === 'busy';
         if (show && !boot.shown)
@@ -821,12 +1136,17 @@
         if (!show)
             return;
         const stage = progress.active && progress.stage ? progress.stage : ready ? '正在打开世界' : '正在载入地图引擎';
-        const percent = progress.active ? Math.max(0, Math.min(100, progress.percent | 0)) : 0;
+        const rawPercent = progress.active ? Math.max(0, Math.min(100, progress.percent | 0)) : -1;
+        if (rawPercent >= 0) boot.high = Math.max(boot.high, rawPercent);
+        const finishing = !progress.active && boot.high >= 90;
+        const percent = rawPercent >= 0 ? rawPercent : finishing ? Math.min(99, boot.high) : 0;
         $('bootStage').textContent = stage;
-        $('bootPercent').textContent = String(percent);
-        $('bootFill').style.width = percent + '%';
-        $('bootFill').parentElement.classList.toggle('wait', !progress.active);
-        const target = job?.action === 'open' ? records.find(r => r.key === job.fields.key) : job ? null : world;
+        $('bootPercent').textContent = rawPercent >= 0 || finishing ? String(percent) : '…';
+        $('bootFill').style.width = (rawPercent >= 0 || finishing ? percent : 0) + '%';
+        $('bootFill').parentElement.classList.toggle('wait', !progress.active && !finishing);
+        // 向导、文件导入和刷新链接都会从引擎发起，未必有外壳的存档记录。
+        const running = progress.active ? engine.contentWindow?.Home?.activeJob : null;
+        const target = running || ((job?.action === 'open' || job?.action === 'resimulate') ? records.find(r => r.key === job.fields.key) : job ? null : world);
         $('bootWorld').textContent = target?.name || '新世界';
         $('bootSeed').textContent = target?.seed != null ? 'SEED ' + target.seed : 'SEED —';
         if (stage !== boot.last) {
@@ -859,6 +1179,7 @@
         boot.shown = true;
         boot.last = '';
         boot.n = 0;
+        boot.high = 0;
         boot.t0 = boot.stepT = performance.now();
         const node = $('boot');
         node.classList.remove('off');
@@ -941,9 +1262,9 @@
             requestAnimationFrame(() => post({ action: 'editor-layout' }));
     }
     async function driveMode(target = mode, requestedStep) {
-        const id = ++navigation;
         if (!world && !draft || job || progress.active)
             return;
+        const id = ++navigation;
         const fields = target === 'overview' ? { action: 'suspend' }
             : target === 'map' ? { action: 'mode', mode: 'map', topicKey: controls?.deep ? undefined : topic, season }
                 : target === 'edit' ? { action: 'mode', mode: 'edit', step: requestedStep }
@@ -963,7 +1284,21 @@
                 navigating = false;
         }
     }
+    function editorRecoveryButton() {
+        if (failure?.context !== 'generation') return null;
+        return engine.contentDocument?.querySelector('#progress:not([hidden]) #generationErrorActions:not([hidden]) #resumeCreation');
+    }
     function navigate(next) {
+        if (next === 'edit' && failure) {
+            const resume = editorRecoveryButton();
+            if (!resume) return toast('请先返回总览或重试推演。');
+            // 引擎保留原草稿及恢复回调。回到同一编辑会话，不重新从当前地图创建底稿。
+            failure = null;
+            job = null;
+            resume.click();
+            render();
+            return;
+        }
         // 推演失败后回到总览：把这次没跑完的推演放下（引擎那边也收起失败卡），首页恢复可用
         if (next === 'overview' && failure) {
             failure = null;
@@ -983,6 +1318,10 @@
         if (gateBusy)
             return;
         if (job && !failure) {
+            if (next === 'edit') {
+                toast('正在加载地图，请等加载完成后再进入编辑。');
+                return;
+            }
             job.destination = next;
             if (next === 'overview') {
                 setWorkspace(next);
@@ -992,9 +1331,21 @@
                 setWorkspace('map');
             return;
         }
-        // 引擎自己开始的推演（例如首页的「进入地图」）：没有 job，进度已经在跑，直接切去看进度
-        if (progress.active && mode === 'overview' && (next === 'map' || next === 'history')) {
-            setWorkspace(next);
+        // 引擎自己开始的推演（例如首页的「进入地图」）：没有 job，进度已经在跑，直接切去看进度；加载期间不直接跳进编辑
+        if (progress.active) {
+            if (next === 'edit') {
+                toast('正在加载地图，请等加载完成后再进入编辑。');
+                return;
+            }
+            if (next === 'overview') {
+                setWorkspace('overview');
+                refreshHomeInfo();
+                return;
+            }
+            if (mode === 'overview' && (next === 'map' || next === 'history')) {
+                setWorkspace(next);
+                return;
+            }
             return;
         }
         if (next === mode) {
@@ -1029,7 +1380,7 @@
             await gateClose(next);
             const hadActiveEditor = nativeMode === 'edit';
             if (next === 'overview') {
-                if ((nativeMode !== 'map' || controls?.tools?.globe) && !await driveMode('overview'))
+                if ((navigating || nativeMode !== 'map' || controls?.tools?.globe) && !await driveMode('overview'))
                     return;
                 draft = null;
                 setWorkspace(next);
@@ -1137,8 +1488,8 @@
     }
     /* ---------- 首页：库与草稿以整页方式展开 ---------- */
     function openSheet(target, key) {
-        if (job || progress.active) {
-            toast('请等本次推演完成。');
+        if (gateBusy || job || progress.active) {
+            toast('请等当前操作完成。');
             return;
         }
         ensureEngine().then(() => {
@@ -1179,8 +1530,11 @@
         const msg = event.data;
         if (event.origin !== location.origin || event.source !== engine.contentWindow || msg?.channel !== channel)
             return;
+        if (bootFailed && !bootPromise) return;
         if (msg.importCommand && msg.importCommand !== job?.importCommand) return;
         if (msg.type === 'ready') {
+            if (ready && requests.size)
+                failPendingRequests('地图引擎已重新载入，请重试刚才的操作。');
             ready = true;
             bootFailed = false;
             clearTimeout(bootTimer);
@@ -1201,14 +1555,37 @@
         else if (msg.type === 'worlds') {
             const before = new Set(records.map(r => r.key));
             records = msg.worlds;
-            /* 正在看的世界的存档被删掉了：首页不再挂着它 */
+            /* 正在看的世界的存档被删掉了：退出空白地图画布、清理残留 hash 并回到总览 */
             if (world && !job && !progress.active && before.has(world.key) && !records.some(r => r.key === world.key)) {
                 dropped.add(world.key);
                 world = null;
+                if (location.hash) try { history.replaceState(null, '', location.pathname + location.search); } catch {}
+                if (mode === 'map' || mode === 'history') setWorkspace('overview');
             }
             render();
             if (mode !== 'overview' && tabs[mode] === 'archive')
                 renderDrawer();
+        }
+        else if (msg.type === 'world-deleted') {
+            const wasViewing = !!(msg.key && world?.key === msg.key);
+            if (msg.key) {
+                dropped.add(msg.key);
+                if (wasViewing)
+                    world = null;
+            }
+            if (wasViewing) {
+                if (location.hash) try { history.replaceState(null, '', location.pathname + location.search); } catch {}
+                if (mode === 'map' || mode === 'history') setWorkspace('overview');
+            }
+            render();
+            if (mode !== 'overview' && tabs[mode] === 'archive')
+                renderDrawer();
+        }
+        else if (msg.type === 'world-cleared') {
+            world = null;
+            if (!failure && !job && (mode === 'map' || mode === 'history' || mode === 'edit' && !draft))
+                setWorkspace('overview');
+            render();
         }
         else if (msg.type === 'homeinfo') {
             homeInfo = msg.info;
@@ -1218,11 +1595,12 @@
             const nextOverlays = msg.controls.seasonOverlays, previousOverlays = controls?.seasonOverlays;
             const seasonOverlaysChanged = nextOverlays?.length !== previousOverlays?.length || nextOverlays?.some(({ key, on }, i) => key !== previousOverlays?.[i]?.key || on !== previousOverlays?.[i]?.on);
             const magicChanged = JSON.stringify(controls?.magic) !== JSON.stringify(msg.controls.magic);
-            const deepChanged = JSON.stringify(controls?.deep) !== JSON.stringify(msg.controls.deep);
+            const deepChanged = JSON.stringify(controls?.deep) !== JSON.stringify(msg.controls.deep) || JSON.stringify(controls?.spaces) !== JSON.stringify(msg.controls.spaces);
+            const distributionChanged = JSON.stringify(controls?.distribution) !== JSON.stringify(msg.controls.distribution);
             controls = msg.controls;
-            if (deepChanged) renderStatus();
+            if (deepChanged || distributionChanged || mode === 'history') renderStatus();
             if (deepChanged && $('searchInput')) {
-                $('searchInput').placeholder = controls.deep ? controls.deep.label + '城市、国家或省份' : '城市、国家、省份或地貌';
+                $('searchInput').placeholder = controls.deep ? controls.deep.label + '城市、国家、省份或奇观' : '城市、国家、地貌或矿带';
                 querySearch();
             }
             if (!controls.magic && topic === 'magic') topic = 'terrain';
@@ -1236,7 +1614,7 @@
             renderStrip();
             const rollKey = JSON.stringify(controls.rolls || null), rollsChanged = rollKey !== lastRolls;
             lastRolls = rollKey;
-            if (mode !== 'overview' && (['tools', 'history', 'steps'].includes(tabs[mode]) || mode === 'map' && tabs.map === 'topics' && (deepChanged || magicChanged || rollsChanged || (seasonal() || topic === 'koppen') && seasonOverlaysChanged)))
+            if (mode !== 'overview' && (['tools', 'history', 'steps'].includes(tabs[mode]) || mode === 'map' && tabs.map === 'topics' && (deepChanged || distributionChanged || magicChanged || rollsChanged || (seasonal() || topic === 'koppen') && seasonOverlaysChanged)))
                 renderDrawer();
         }
         else if (msg.type === 'evidence') {
@@ -1250,7 +1628,8 @@
             evidenceHidden = !!msg.hidden;
             evidenceCount = msg.count || 0;
             const eye = $('tagEye');
-            eye.hidden = !evidenceHidden && !evidenceCount;
+            pull.hidden = !!msg.terrain;
+            eye.hidden = !!msg.terrain || (!evidenceHidden && !evidenceCount);
             eye.setAttribute('aria-pressed', String(evidenceHidden));
             eye.querySelector('use').setAttribute('href', evidenceHidden ? '#i-eye-off' : '#i-eye');
             eye.querySelector('span').textContent = evidenceHidden ? '显示标签' : '隐藏标签';
@@ -1318,6 +1697,18 @@
                     if (n !== mode)
                         navigate(n);
                 }
+            }
+        }
+        else if (msg.type === 'map-view') {
+            if (!topics[msg.topicKey] || !msg.hash?.startsWith('#w=')) return;
+            if (msg.hash !== location.hash) history.replaceState(null, '', msg.hash);
+            const changed = topic !== msg.topicKey || season !== msg.season || basinMode !== msg.basinMode;
+            topic = msg.topicKey;
+            season = msg.season;
+            basinMode = msg.basinMode;
+            if (changed && mode === 'map') {
+                renderStatus();
+                if (tabs.map === 'topics') renderDrawer();
             }
         }
         else if (msg.type === 'mode') {
@@ -1423,11 +1814,18 @@
             return;
         }
         const op = event.target.closest('button[data-op]');
-        if (op) {
+        if (op && !op.disabled) {
             if (op.dataset.op === 'settings')
                 openSheet('settings', op.dataset.key);
-            else
+            else if (op.dataset.op === 'delete') {
+                op.disabled = true;
+                command({ action: 'record', op: 'delete', key: op.dataset.key })
+                    .catch(error => toast(error.message))
+                    .finally(() => { if (op.isConnected) op.disabled = false; });
+            }
+            else {
                 issue({ action: 'record', op: op.dataset.op, key: op.dataset.key });
+            }
             return;
         }
         const home = event.target.closest('[data-home]');
@@ -1485,8 +1883,14 @@
             if (topic === 'magic' && !narrow())
                 $('drawerBody').querySelector('.magic-panel')?.scrollIntoView({block:'nearest'});
             driveMode();
-            if (narrow())
+            if (narrow() && topic !== 'species' && topic !== 'resources')
                 setDrawer(false);
+        }
+        else if (d.distribution)
+            issue({ action: 'press', target: 'distribution', key: d.distribution });
+        else if (d.basinMode) {
+            issue({ action: 'press', target: 'basin-mode', key: d.basinMode });
+            if (narrow()) setDrawer(false);
         }
         else if (d.season) {
             season = Number(d.season);
@@ -1508,7 +1912,7 @@
             issue({ action: 'compo', hum: compoState.hum, humA: compoState.humA });
         }
         else if (d.step)
-            driveMode('edit', d.step);
+            selectStep(d.step);
         else if (d.tool) {
             if (!world || job) {
                 toast('地图就绪后可使用工具。');
@@ -1531,8 +1935,10 @@
             issue({ action: 'press', target: 'deep', key: d.deep });
             if (narrow()) setDrawer(false);
         }
-        else if (d.hlayer)
+        else if (d.hlayer) {
             issue({ action: 'press', target: 'hlayer', key: d.hlayer });
+            if (narrow()) setDrawer(false);
+        }
         else if (d.htool)
             issue({ action: 'press', target: 'htool', key: d.htool });
         else if (d.result) {
@@ -1592,6 +1998,10 @@
                 setUiHidden(false);
                 return true;
             }
+            if (studioPromptVisible()) {
+                engine.contentWindow?.__androidBack?.();
+                return true;
+            }
             if (isWizard()) {
                 navigate('overview');
                 return true;
@@ -1619,20 +2029,39 @@
         };
     }
     document.addEventListener('keydown', event => {
-        if (event.isComposing)
+        if (event.isComposing || event.keyCode === 229)
             return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-            if (document.querySelector('dialog[open]')) return;
+            if (event.repeat || sheet || document.querySelector('dialog[open]')) return;
             event.preventDefault();
             shortcuts('search');
             return;
         }
         if (event.key === 'Escape') {
+            if (event.repeat || document.querySelector('dialog[open]')) return;
+            if (isWizard()) {
+                event.preventDefault();
+                post({ action: 'cancel' });
+                return;
+            }
+            const aeEsc = document.activeElement;
+            if (aeEsc && aeEsc.id === 'searchInput') {
+                if (aeEsc.value) {
+                    aeEsc.value = '';
+                    aeEsc.dispatchEvent(new Event('input', { bubbles: true }));
+                } else {
+                    aeEsc.blur();
+                }
+                event.preventDefault();
+                return;
+            }
             shortcuts('escape');
             return;
         }
         const ae = document.activeElement;
         if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable))
+            return;
+        if (event.repeat || sheet || document.querySelector('dialog[open]'))
             return;
         if (ready && world && !job && mode === 'map') {
             const k = event.key.toLowerCase();
@@ -1655,10 +2084,17 @@
             return;
         const prevFailure = failure;
         const { fields, context, destination } = failure;
+        const legacyOpen = Boolean(fields?.action === 'open' && fields?.key &&
+            (records.find(r => r.key === fields.key)?.legacy || /旧版或未知规则/.test(prevFailure.message || '')));
         failure = null;
         if (context === 'generation') {
+            if (prevFailure.stalled && fields && fields.action && fields.action !== 'retry') {
+                job = null;
+                command({ action: 'abort-generation', silent: true }).catch(() => { }).finally(() => begin(fields, destination));
+                return;
+            }
             render();
-            command({ action: 'retry' }).catch(error => {
+            command({ action: 'retry', fallback: fields }).catch(error => {
                 if (job) {
                     jobFailure(job, error.message, context);
                 } else {
@@ -1666,6 +2102,10 @@
                     render();
                 }
             });
+        }
+        else if (legacyOpen) {
+            job = null;
+            begin({ action: 'resimulate', key: fields.key }, destination);
         }
         else {
             job = null;
@@ -1676,14 +2116,25 @@
     let storageInfo = null;
     let storageInspect = null;
     let storageBusy = false;
+    let storageStale = false;
     const leaveStorage = () => {
         storageBusy = true;
-        if (typeof window.__modVanilla === 'function') void window.__modVanilla();
+        updateStorageControls();
+        if (typeof window.__modVanilla === 'function') {
+            Promise.resolve(window.__modVanilla()).catch(err => {
+                storageBusy = false;
+                updateStorageControls();
+                setStorageStatus('重新加载失败：' + (err instanceof Error ? err.message : String(err)), 'err');
+            });
+        }
         else location.replace(new URL('./',document.baseURI).href);
     };
     window.addEventListener('storage', event => {
         if (event.key === 'planet-storage-generation') {
-            storageBusy = true;
+            storageStale = true;
+            updateStorageControls();
+            if ($('storageDlg')?.open)
+                setStorageStatus('其他窗口已更换存档目录。当前页面已停止写入，请先关闭此窗口并备份当前世界，再重新打开游戏。', 'err');
             toast('其他窗口已更换存档目录。当前页面已停止写入，请先备份打开的世界，再返回原版。');
         }
     });
@@ -1787,30 +2238,31 @@
         const cleanupChk = $('stCleanupOld');
         const nativeOk = Boolean(storageInfo);
         const locked = Boolean(storageInfo?.locked);
+        const writeLocked = storageBusy || storageStale || locked;
         if (applyBtn) {
             applyBtn.hidden = !nativeOk || locked;
             const inspectOk = Boolean(storageInspect && storageInspect.valid && !storageInspect.sameAsCurrent);
             const conflictMigrate = Boolean(storageInspect?.hasExistingData && modeVal === 'migrate');
-            applyBtn.disabled = storageBusy || !nativeOk || locked || !inspectOk || conflictMigrate;
+            applyBtn.disabled = writeLocked || !nativeOk || !inspectOk || conflictMigrate;
         }
         if (pickBtn)
-            pickBtn.disabled = storageBusy || locked;
+            pickBtn.disabled = writeLocked;
         if (openBtn)
             openBtn.disabled = storageBusy || !nativeOk;
         if (resetBtn) {
             resetBtn.hidden = !nativeOk || locked || !storageInfo.isCustom;
-            resetBtn.disabled = storageBusy;
+            resetBtn.disabled = storageBusy || storageStale;
         }
         if (cancelBtn)
             cancelBtn.disabled = storageBusy;
         if (closeBtn)
             closeBtn.disabled = storageBusy;
         if (input)
-            input.disabled = storageBusy || locked;
+            input.disabled = writeLocked;
         if (cleanupChk)
-            cleanupChk.disabled = storageBusy || locked;
+            cleanupChk.disabled = writeLocked;
         for (const r of document.querySelectorAll('input[name="stMode"]'))
-            r.disabled = storageBusy || locked;
+            r.disabled = writeLocked;
     }
     function renderStorageInspect() {
         const box = $('stInspectBox');
@@ -1943,7 +2395,10 @@
             return;
         storageInspect = null;
         storageModeTouched = false;
-        setStorageStatus('');
+        if (storageStale)
+            setStorageStatus('其他窗口已更换存档目录。当前页面已停止写入，请先关闭此窗口并备份当前世界，再重新打开游戏。', 'err');
+        else
+            setStorageStatus('');
         $('stTargetInput').value = '';
         $('stCleanupOld').checked = false;
         setStorageMode('migrate');
@@ -1972,7 +2427,7 @@
         }
     });
     $('stPickBtn')?.addEventListener('click', async () => {
-        if (storageBusy || !storageInfo || storageInfo.locked)
+        if (storageBusy || storageStale || !storageInfo || storageInfo.locked)
             return;
         const btn = $('stPickBtn');
         const oldLabel = btn.textContent;
@@ -2020,7 +2475,7 @@
         });
     }
     $('stResetBtn')?.addEventListener('click', () => {
-        if (storageBusy || !storageInfo?.defaultDir)
+        if (storageBusy || storageStale || !storageInfo?.defaultDir)
             return;
         $('stTargetInput').value = storageInfo.defaultDir;
         storageModeTouched = false;
@@ -2028,7 +2483,7 @@
         void runStorageInspect(storageInfo.defaultDir);
     });
     $('stApplyBtn')?.addEventListener('click', async () => {
-        if (storageBusy || !storageInfo || storageInfo.locked)
+        if (storageBusy || storageStale || !storageInfo || storageInfo.locked)
             return;
         if (job || progress.active) {
             setStorageStatus('请先等当前世界推演完成后再更换存档位置。', 'err');
@@ -2108,7 +2563,8 @@
     setTimeout(() => { shell.dataset.intro = 'done'; }, reduced || android ? 0 : 1000);
     /* 首页安静地连上本机存档，不触发推演 */
     void refreshStorageInfo();
-    setTimeout(() => ensureEngine().catch(() => { bootFailed = true; render(); }), motion.preload);
+    if (motion.preload) setTimeout(ensureEngine, motion.preload);
+    else ensureEngine();
     render();
 })();
 

@@ -59,3 +59,22 @@ test('地球底图标志只接受布尔值', () => {
         assert.throws(() => C.validateState({...state, earthReference}), /地球底图标记/);
     }
 });
+
+test('代码模组地球的快照属于副本目录，不占用个人地球的固定槽', () => {
+    const main = fs.readFileSync(require.resolve('../site/engine/app/main.js'), 'utf8');
+    const code = main.slice(main.indexOf('const POLITY_CACHE_MAIN'), main.indexOf('async function generate('));
+    const signature = vm.runInNewContext(code + '\nearthSignatureFor', { G, VER: 'engine' });
+    const earth = { ...state, earthReference: true, res: 2176 };
+    const cfg = { geoV: 2 };
+    const local = signature(earth, cfg, 'survey');
+    assert.ok(local.startsWith('earth-personal|gv=2&gs=4:'));
+    assert.ok(local.endsWith('|polity=12:survey'));
+    assert.equal(signature(state, cfg, 'survey'), undefined);
+    assert.equal(signature(earth, cfg), undefined);
+    const copy = { ...earth, codeMount: binding };
+    const key = signature(copy, cfg, 'survey');
+    assert.equal(key.split('|')[0], [C.encode(copy), 'engine', 1].join('\0'));
+    assert.notEqual(key, signature({ ...copy, codeMount: { ...binding, codeKey: '4'.repeat(64) } }, cfg, 'survey'));
+    assert.notEqual(key, signature(copy, cfg, 'other'));
+    assert.notEqual(key, signature(copy, { geoV: 1 }, 'survey'));
+});

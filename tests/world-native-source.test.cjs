@@ -384,6 +384,10 @@ test("真实 Go 服务跨端口实测：首次搬运+逐项校验 -> 存世界/�
     assert.ok(pageA.WorldStore.list().some(w=>w.key===peer.key));
     await pageA.WorldStore.save(pageA.WorldStore.list().filter(w=>w.key!==peer.key));
     await assert.rejects(other.WorldStore.save(other.WorldStore.list().map(w=>w.key===peer.key?{...w,name:'旧页改名'}:w)),/其他窗口/);
+    // 已收到广播的旧地图再保存，差异计算会误以为是主动新建，必须同时核验它原先打开的版本。
+    await assert.rejects(pageA.WorldStore.save([peer,...pageA.WorldStore.list()], {source:peer}),/被替换或删除/);
+    await assert.rejects(pageA.WorldStore.save(pageA.WorldStore.list(), {source:{...newWorld,name:'改名前'}}),/其他窗口已更改/);
+    assert.equal(pageA.WorldStore.list().some(w=>w.key===peer.key),false);
     await pageA.WorldRepository.mirrorRecords(pageA.WorldStore.list(), "save");
 
     const bigArr = new Float32Array(20000);
@@ -630,4 +634,21 @@ test("首次迁移在盘点资源期间切换目录，不能将旧列表写入�
     await assert.rejects(page.WorldStore.init(), /位置已改变/);
     assert.equal(currentDir, "B");
     assert.deepEqual(writes, []);
+});
+
+test("推演线程在目录核对前后绑定均能收到已确认的桌面 V2 布局", async () => {
+    const repo = loadPageRuntime({
+        indexedDB: createFakeIndexedDB({}),
+        fetchImpl: async url => url.endsWith("/ping")
+            ? new Response("ok", { headers: { "X-Planet-Storage-Layout": "v2" } })
+            : Response.json({ currentDir: "world-dir" })
+    }).WorldRepository;
+    const sent = [];
+    const worker = { postMessage: message => sent.push(message) };
+    repo.bindSnapshotWorker(worker);
+    await repo.captureDirectory();
+    repo.bindSnapshotWorker(worker);
+    assert.deepEqual(sent.map(message => [message.type, message.directory, message.layoutV2]), [
+        ["snapshotDirectory", "world-dir", true], ["snapshotDirectory", "world-dir", true]
+    ]);
 });

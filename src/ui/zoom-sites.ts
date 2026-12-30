@@ -60,25 +60,25 @@
             return city(direct.item.treeCity);
         if(direct)return direct;
         if(kind==='fort') {
-            const f=map.d.forts.find((o: any)=>o.id===id);
+            const f=(map.d?.forts || []).find((o: { id: unknown })=>o.id===id);
             const state=f && G.FortLifecycle.at(f,Infinity);
             return state?.status==='settlement' ? city(state.settlementIndex) : null;
         }
-        if(kind==='wonder')return city(map.d.wonders.find((w: any)=>w.id===id)?.city);
+        if(kind==='wonder')return city((map.d?.wonders || []).find((w: { id: unknown })=>w.id===id)?.city);
         if(kind==='heritage') {
-            const o=map.d.heritage.find((o: any)=>o.id===id);
+            const o=(map.d?.heritage || []).find((item: { id: unknown })=>item.id===id);
             if(!o)return null;
             return city(o.city>=0 ? o.city : o.mergedCity);
         }
         if(kind!=='work')return null;
-        const work=map.d.works.find((w: any)=>w.id===id);
-        const leg=work?.segs[segIndex];
+        const work=(map.d?.works || []).find((w: { id: unknown })=>w.id===id);
+        const leg=Array.isArray(work?.segs) ? work.segs[segIndex] : null;
         if(!leg)return null;
         if(work.geom==='micro')return city(work.city);
         if(work.proto!=='work-railway')return null;
         // 铁路沿命中的那一段找站。跨日期线时按点击位置所在的世界副本比较距离。
         let best=null, distance=Infinity;
-        for(const idx of leg.cities) {
+        for(const idx of (Array.isArray(leg.cities) ? leg.cities : [])) {
             const station=city(idx);
             if(!station)continue;
             if(!grid)return station;

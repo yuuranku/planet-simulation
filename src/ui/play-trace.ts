@@ -8,7 +8,7 @@ interface Window {
     'use strict';
     const capacity = 30000;
     const build = 'P3';
-    const round = (value: any) => Math.round(value * 10) / 10;
+    const round = (value: number) => Math.round(value * 10) / 10;
     let active: any = null;
     let host: any = window;
     try {
@@ -260,6 +260,8 @@ interface Window {
             if (active) detach();
             host.removeEventListener('keydown', shortcut, true);
         });
-        window.addEventListener('pageshow', () => host.addEventListener('keydown', shortcut, true));
+        window.addEventListener('pageshow', (e: PageTransitionEvent) => {
+            if (e.persisted) host.addEventListener('keydown', shortcut, true);
+        });
     }
 })();

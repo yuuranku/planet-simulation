@@ -22,7 +22,9 @@ CI 使用同一套命令，并将完整测试输出作为构建产物上传。
 - 干净检出后生成产物都不在仓库里，即使只改 TS，也必须在全量测试前执行 `npm run build:all` 和 `npm run build:wasm`（需 `rustup target add wasm32-unknown-unknown`）。跳过 `build:wasm` 会导致 WASM 内核对照类测试因缺少 `site/engine/app/terrain-analysis.wasm` 成批失败。
 - `tests/` 下另有 3 个非 `.test.cjs` 结尾的脚本（`climate-desert.cjs`、`military-fixture-terrain.cjs`、`wall-from.cjs`），属于测试辅助夹具/诊断脚本，不作为独立用例接入 `node --test "tests/*.test.cjs"`。
 
-## 1.8.0 历史地图事件标牌复验（2026-12-30，资源批次 180009）
+## 1.8.0 历史地图事件标牌复验（2026-12-30，资源批次 180010）
+
+本批次将首页更新记录、README 和发布说明统一为「星球推演 1.8.0 · 地理基础与mod制作」。检查构建后的 `engine/app/home.js` 和引擎页面中的引用戳，再核对以下事件。
 
 执行 `node --test tests/geo-timeline.test.cjs tests/timeline-era.test.cjs tests/assembled-smoke.test.cjs`，18 项全部通过。H11 的回归用例检查长记录的全文、数字与单位、窄屏换行和靠近画布边缘时的位置。
 

@@ -248,7 +248,7 @@
         atlasLoad = Promise.all(Object.entries(FILES).map(async ([key, name]) => {
             if (IMG[key]) return undefined;
             const image = new Image();
-            image.src = 'app/compo-' + name + (key === 'A' || key === 'D' ? '.png' : '.webp') + '?build=180009';
+            image.src = 'app/compo-' + name + (key === 'A' || key === 'D' ? '.png' : '.webp') + '?build=180010';
             try {
                 await image.decode();
                 IMG[key] = image;

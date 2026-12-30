@@ -1066,7 +1066,7 @@
             belts: belts.map(b => ({ ...b, name: d.geo?.belts?.find((row: MineralBelt) => row.id === b.id)?.name ?? b.name })),
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=180009');
+        const worker = new Worker('app/export-worker.js?build=180010');
         const workerTask = new Promise<Blob>((resolve, reject) => {
             worker.onmessage = ({ data }: MessageEvent) => {
                 if (data.type === 'progress')

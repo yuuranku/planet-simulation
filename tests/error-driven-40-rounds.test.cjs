@@ -481,12 +481,12 @@ test("E39 [战区六] 真实 Go V2 服务端 + 原生 photos 归属与删世界�
     }
 });
 
-test("E40 [战区六] 全仓 180009 缓存戳、类型安全棘轮、verify-package 源守门与 Go 单测终检全绿", () => {
+test("E40 [战区六] 全仓 180010 缓存戳、类型安全棘轮、verify-package 源守门与 Go 单测终检全绿", () => {
     const out1 = execFileSync(process.execPath, ["scripts/check-type-safety.cjs"], { cwd: root, encoding: "utf8" });
     assert.match(out1, /ok: 类型棘轮/);
     const out2 = execFileSync(process.execPath, ["scripts/verify-package.cjs"], { cwd: root, encoding: "utf8" });
     assert.match(out2, /verify-package: PASS/);
-    assert.match(out2, /180009/);
+    assert.match(out2, /180010/);
     const out3 = execFileSync("go", ["test", "./server-go"], { cwd: root, encoding: "utf8" });
     assert.match(out3, /ok\s+planet-simulation\/server-go/);
 });

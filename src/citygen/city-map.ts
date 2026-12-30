@@ -97,7 +97,7 @@ interface CityMapCreateOptions {
             if (workerCrashCount >= 3) workerCrashCount = 0;
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=180009', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=180010', document.baseURI));
                     worker.onmessage = event => {
                         if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;

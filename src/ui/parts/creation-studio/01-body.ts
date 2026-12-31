@@ -141,7 +141,7 @@
         return new Promise((resolve, reject) => {
             let worker: Worker;
             try {
-                worker = new Worker('app/creation-save-worker.js?build=180010');
+                worker = new Worker('app/creation-save-worker.js?build=180011');
             } catch (err: unknown) {
                 console.warn('草稿压缩线程创建失败，回退主线程压缩', err);
                 gzipDraftMainThread(snapshot).then(resolve, reject);

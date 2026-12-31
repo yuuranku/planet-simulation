@@ -29,7 +29,7 @@ function setup(t) {
             id,
             name: id,
             version: '1.0.0',
-            gameVersions: ['1.8.0'],
+            gameVersions: ['1.8.0.1'],
             add: ['js/main.js'],
             entries: [{ context: 'world', path: 'js/main.js' }],
             ...extra

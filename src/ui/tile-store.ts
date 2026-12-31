@@ -2,7 +2,7 @@
 (function (G: Window) {
     'use strict';
     const byteLength = 256 * 256 * 4;
-    const TILE_REV = '180010';
+    const TILE_REV = '180011';
     const RASTER_REV = 'snow3';
     const maxTiles = G.AtlasViewport.android ? 128 : 384;
     type TileStoreHandle = { db: IDBDatabase; keys: Set<IDBValidKey>; closed: boolean };

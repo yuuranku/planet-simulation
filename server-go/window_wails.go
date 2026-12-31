@@ -104,6 +104,9 @@ func runWindow() int {
 		title = fmt.Sprintf("星球推演 %s", AppVersion)
 	}
 
+	uninstallFocusGuard := installWindowFocusGuard()
+	defer uninstallFocusGuard()
+
 	err := wails.Run(&options.App{
 		Title:  title,
 		Width:  1280,

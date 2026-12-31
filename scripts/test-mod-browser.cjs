@@ -158,7 +158,7 @@ const chrome =
                         id: 'sample.month',
                         name: 'Month',
                         version: '1.0.0',
-                        gameVersions: ['1.8.0'],
+                        gameVersions: ['1.8.0.1'],
                         replace: [rule]
                     })),
                     ['override/' + date]: strToU8(second)
@@ -171,7 +171,7 @@ const chrome =
                             id: 'sample',
                             version: '1.0.0',
                             name: 'Demo',
-                            gameVersions: ['1.8.0'],
+                            gameVersions: ['1.8.0.1'],
                             add: ['run.js', 'data.txt'],
                             entries,
                             replace: [{ target: css, baseSha256: catalog.files[css].sha256 }, rule]

@@ -166,7 +166,7 @@ interface Window {
         if (!window.CULTURE_LIBRARIES && G.Home)
             await G.Home.loadBuiltin();
         if (!window.CITY_LIBRARIES)
-            await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'city/city-libraries.js?build=180010'; sc.onload = res; sc.onerror = () => rej(new Error('城市词库脚本加载失败')); document.head.appendChild(sc); });
+            await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'city/city-libraries.js?build=180011'; sc.onload = res; sc.onerror = () => rej(new Error('城市词库脚本加载失败')); document.head.appendChild(sc); });
     }
     const targetOrigin = () => location.origin === 'null' ? '*' : location.origin;
     function showFrame(payload: { recipe: { name: string; location: { column: number; row: number } } }, subtitle: string) {

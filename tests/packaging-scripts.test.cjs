@@ -137,6 +137,9 @@ test("首页首条更新说明与发布版本一致", () => {
 });
 
 test("payload-info: versionBuild 与 versionCode 派生正确", () => {
+    assert.equal(versionBuild("1.8.0.1"), "1801");
+    assert.equal(versionCode("1.8.0.1"), 1080001);
+    assert.ok(versionCode("1.8.0.1") > versionCode("1.8.0"));
     assert.equal(versionBuild("1.8.0"), "180");
     assert.equal(versionCode("1.8.0"), 1080000);
     assert.ok(versionCode("1.8.0") > versionCode("1.7.4.0"));

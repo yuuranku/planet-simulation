@@ -65,7 +65,7 @@ interface BuiltinEarthScope {
   async function archive() {
     const saved = await G.WorldStore.earthArchive();
     if (saved instanceof Blob) return saved;
-    const response = await fetch('data/earth/earth.planet.zip?build=180010');
+    const response = await fetch('data/earth/earth.planet.zip?build=180011');
     if (!response.ok) throw new Error('地球档案读取失败');
     return response.blob();
   }

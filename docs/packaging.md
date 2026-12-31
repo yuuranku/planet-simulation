@@ -46,7 +46,7 @@
 
 ## 4. 版本单一来源
 
-- 唯一版本源：`src/ui/config.ts` 的 `APP_VERSION`（当前 `1.8.0`）。其余位置一律由发布脚本注入或由 `scripts/verify-package.cjs` 强校验同步（`package.json` 与 `package-lock.json` 的项目版本、`site/index.html` 与 `site/engine/index.html` 标题、`windows/server.py` 的 `APP_VERSION`/`BUILD`、`android/build.gradle` 的 `versionName`/`versionCode`、`android/AndroidManifest.xml` 的 `android:label`）；Go 服务端由发布工作流 `-ldflags` 注入 (`main.AppVersion`/`main.Build`)；Android `versionCode` 由 `scripts/payload-info.cjs` 派生。
+- 唯一版本源：`src/ui/config.ts` 的 `APP_VERSION`（当前 `1.8.0.1`）。其余位置一律由发布脚本注入或由 `scripts/verify-package.cjs` 强校验同步（`package.json` 与 `package-lock.json` 的项目版本、`site/index.html` 与 `site/engine/index.html` 标题、`windows/server.py` 的 `APP_VERSION`/`BUILD`、`android/build.gradle` 的 `versionName`/`versionCode`、`android/AndroidManifest.xml` 的 `android:label`）；Go 服务端由发布工作流 `-ldflags` 注入 (`main.AppVersion`/`main.Build`)；Android `versionCode` 由 `scripts/payload-info.cjs` 派生。
 - 1.7 系列按 `1.7.10 → 1.7.20 → 1.7.30 → 1.7.4.0` 递增。该系列的四段版本用第三段表示更新批次，末段表示批次内修订。桌面启动器用第三段的十倍与三段版比较，保留末段用于批次内排序。Android 的四段版使用 `1070000 + 批次 × 1000 + 修订`，因此 `1.7.4.0` 为 `1074000`，高于 `1.7.30` 的 `1073000`。其他版本沿用 `major × 1000000 + minor × 10000 + patch × 100 + build`，缺失的末段按零计算。
 - 缓存戳（脚本 `?build=`/`?v=`）是派生项不是版本：任何会改变行为的脚本改动，必须同步抬高该文件在全部加载清单（页面、worker importScripts、子 worker）中的戳；worker 依赖的戳与主线程入口戳同批核对（先例：#9 的 city-input/society 漏抬戳导致同端口升级继续用旧逻辑）。校验脚本应覆盖“内容变了但戳没变”的检查面。
 - 构建号 `build` 是版本数字拼接（去掉点，如 `1.7.0.5` → `1705`）加可选的迭代后缀，仅用于缓存命名，规则由打包脚本生成，禁止各处手写不一致。

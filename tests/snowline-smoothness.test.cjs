@@ -275,7 +275,7 @@ test('旧存档缺失 Cl.snowLine 时安全回退不崩溃，且 TileStore 瓦�
     assert.equal(bufSeason.length, 32 * 16 * 4);
 
     const tileStoreSrc = fs.readFileSync(path.join(__dirname, '../src/ui/tile-store.ts'), 'utf8');
-    assert.match(tileStoreSrc, /TILE_REV\s*=\s*'180010'/, '保持 TILE_REV 与批次戳一致');
+    assert.match(tileStoreSrc, /TILE_REV\s*=\s*'180011'/, '保持 TILE_REV 与批次戳一致');
     assert.match(tileStoreSrc, /RASTER_REV\s*=\s*'snow3'/, '包含新渲染版本盐以自动淘汰旧缓存瓦片');
 });
 

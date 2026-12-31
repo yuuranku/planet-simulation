@@ -12,7 +12,21 @@
 
 ## 当前版本
 
-**星球推演 1.8.0 · 地理基础与mod制作**　[查看自 1.7.11 以来的完整更新](docs/release-1.8.0.md)
+**星球推演 1.8.0.1 · 修复 Windows 桌面窗口版文件选择闪退**　[查看 1.8.0.1 更新说明](docs/release-1.8.0.1.md)
+
+- **Windows 桌面窗口版修复**　修复桌面窗口版（`planet-app`）在导入存档、上传世界地图、导入模组或打开其他系统文件选择框后，选中文件或取消关闭对话框时触发 WebView2 焦点异常导致直接闪退的问题。
+- **与 1.8.0 完全互通**　存档格式、推演规则与地理/人文内容保持不变，原有本机存档目录与数据包可直接沿用。
+
+**[已发布的桌面版与 Android APK](https://github.com/yuuranku/planet-simulation/releases/latest)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [打包与渠道规范](docs/packaging.md) · [地球数据来源](site/engine/data/earth/SOURCES.md)
+
+- **Windows / macOS / Linux 桌面版**　优先下载对应平台的**单文件自解压版**（`planet-server-<版本>-<系统>-<架构>[.exe]`），双击即用，升级只需替换这一个文件；也提供包含 `site/` 目录的**免安装完整包 ZIP**（`planet-simulation-<版本>-<系统>-<架构>.zip`）与**独立桌面窗口版**（`planet-app-<版本>-<系统>-<架构>[.exe]`）。默认端口是 `18971`。
+- **Android 8.0 及以上**　下载 `planet-simulation-<版本>-android.apk` 后直接覆盖安装。包名和签名与上一版相同，卸载旧版会清除本地数据。
+
+**升级前请保留原程序，分别备份重要世界、资料库与模组组合。** 如需保留旧规则下的城镇、边界与历史，请用创建该世界的版本查看。重新推演可能产生不同结果。
+
+## 1.8.0 · 地理基础与mod制作
+
+[查看自 1.7.11 以来的完整更新](docs/release-1.8.0.md)
 
 在 A6 找一条季节河，看看枯水时附近还能从哪里取水。切到 A10 比较河谷两岸的物产，再沿 B12 的商路走进港城。打开 3D，可以从码头一路看到城内的街巷和院落。
 
@@ -20,13 +34,6 @@
 - **地理与历史**　回看灾害和工程减灾，沿时间轴追踪跨国贸易。物种、物产、制度与军事补给共同影响聚落和国家兴衰。
 - **地图与城市**　地表、地下、海底可进入三维实景。新增自然胜景、奇观与魔法地貌，聚落顺着河岸、洞壁和礁群生长。
 - **模组和存档**　首页可管理模组播放集。桌面端可选择存档目录，导出工作室可打包完整世界。符合条件的世界重新打开时可复用推演结果。
-
-**[已发布的桌面版与 Android APK](https://github.com/yuuranku/planet-simulation/releases/latest)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [打包与渠道规范](docs/packaging.md) · [地球数据来源](site/engine/data/earth/SOURCES.md)
-
-- **Windows / macOS / Linux 桌面版**　优先下载对应平台的**单文件自解压版**（`planet-server-<版本>-<系统>-<架构>[.exe]`），双击即用，升级只需替换这一个文件；也提供包含 `site/` 目录的**免安装完整包 ZIP**（`planet-simulation-<版本>-<系统>-<架构>.zip`）。默认端口是 `18971`。
-- **Android 8.0 及以上**　下载 `planet-simulation-<版本>-android.apk` 后直接覆盖安装。包名和签名与上一版相同，卸载旧版会清除本地数据。
-
-**升级前请保留原程序，分别备份重要世界、资料库与模组组合。** 如需保留旧规则下的城镇、边界与历史，请用创建该世界的版本查看。重新推演可能产生不同结果。
 
 ## 1.7.11 · 地图缩放瓦片加载与海岸等高线清晰度优化
 

@@ -2,34 +2,34 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <script src="entry-init.js?v=180010"></script>
+  <script src="entry-init.js?v=180011"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-  <title>星球推演 1.8.0</title>
-  <link rel="stylesheet" href="style.css?build=180010">
-  <link rel="stylesheet" href="app/timeline.css?build=180010">
-  <link rel="stylesheet" href="app/power-rank.css?build=180010">
-  <link rel="stylesheet" href="app/military-map.css?build=180010">
-  <link rel="stylesheet" href="app/person.css?build=180010">
-  <link rel="stylesheet" href="app/mobile.css?build=180010">
-  <link rel="stylesheet" href="app/theme.css?build=180010">
-  <link rel="stylesheet" href="app/sheet.css?build=180010">
-  <link rel="stylesheet" href="app/depth.css?build=180010">
-  <link rel="stylesheet" href="app/left-dock.css?build=180010">
-  <link rel="stylesheet" href="app/creation-studio.css?build=180010">
-  <link rel="stylesheet" href="app/export-studio.css?build=180010">
-  <link rel="stylesheet" href="town/town.css?build=180010">
-  <script src="../app/viewport.js?v=180010"></script>
-  <script src="app/mobile.js?build=180010"></script>
-  <script src="app/sheet.js?build=180010"></script>
-  <link rel="stylesheet" href="../app/engine-theme.css?v=180010">
-  <link rel="stylesheet" href="app/poi.css?build=180010">
-  <link rel="stylesheet" href="app/map-detail.css?build=180010">
-  <link rel="stylesheet" href="app/android.css?build=180010">
+  <title>星球推演 1.8.0.1</title>
+  <link rel="stylesheet" href="style.css?build=180011">
+  <link rel="stylesheet" href="app/timeline.css?build=180011">
+  <link rel="stylesheet" href="app/power-rank.css?build=180011">
+  <link rel="stylesheet" href="app/military-map.css?build=180011">
+  <link rel="stylesheet" href="app/person.css?build=180011">
+  <link rel="stylesheet" href="app/mobile.css?build=180011">
+  <link rel="stylesheet" href="app/theme.css?build=180011">
+  <link rel="stylesheet" href="app/sheet.css?build=180011">
+  <link rel="stylesheet" href="app/depth.css?build=180011">
+  <link rel="stylesheet" href="app/left-dock.css?build=180011">
+  <link rel="stylesheet" href="app/creation-studio.css?build=180011">
+  <link rel="stylesheet" href="app/export-studio.css?build=180011">
+  <link rel="stylesheet" href="town/town.css?build=180011">
+  <script src="../app/viewport.js?v=180011"></script>
+  <script src="app/mobile.js?build=180011"></script>
+  <script src="app/sheet.js?build=180011"></script>
+  <link rel="stylesheet" href="../app/engine-theme.css?v=180011">
+  <link rel="stylesheet" href="app/poi.css?build=180011">
+  <link rel="stylesheet" href="app/map-detail.css?build=180011">
+  <link rel="stylesheet" href="app/android.css?build=180011">
 </head>
 <body>
   <!-- 顶栏：标志 · 标题 · 远山线描 · 罗盘 -->
   <header class="appbar" id="appbar">
-    <div class="appbar-brand"><span class="appbar-logo" data-ui-icon="logo"></span><b>星球推演<i>·</i>1.8.0</b><em></em><span class="appbar-sub">构建世界 · 推演演化 · 绘制文明</span></div>
+    <div class="appbar-brand"><span class="appbar-logo" data-ui-icon="logo"></span><b>星球推演<i>·</i>1.8.0.1</b><em></em><span class="appbar-sub">构建世界 · 推演演化 · 绘制文明</span></div>
     <span class="appbar-art" data-ui-icon="mountains" aria-hidden="true"></span>
     <span class="appbar-compass" data-ui-icon="compass" aria-hidden="true"></span>
   </header>
@@ -234,7 +234,7 @@
       <div class="home-sep"></div></div>
       <h2 class="home-title">已保存的世界<span class="home-flourish" data-ui-icon="flourish" aria-hidden="true"></span></h2><div class="home-sub"><span>打开地图，继续探索。双击世界名称可改名。 <button class="link" id="homeDrafts" hidden>继续编辑草稿</button></span><span><button class="link" id="homeImport">导入世界文件</button> · <span id="homeCount"></span></span></div>
       <div class="wgrid" id="homeSaved"></div>
-      <footer class="home-foot"><span>世界生成器 1.8.0 <a href="#" id="homeNotes" class="home-notes">更新说明</a></span><span>你的世界保存在本机浏览器中，可导出为文件。世界文件包含设定、原图、人物与标记，打开时重新推演；支持的旧版 ZIP 存档可以在本版重新推演。</span></footer>
+      <footer class="home-foot"><span>世界生成器 1.8.0.1 <a href="#" id="homeNotes" class="home-notes">更新说明</a></span><span>你的世界保存在本机浏览器中，可导出为文件。世界文件包含设定、原图、人物与标记，打开时重新推演；支持的旧版 ZIP 存档可以在本版重新推演。</span></footer>
     </div>
   </section>
 
@@ -275,178 +275,178 @@
   <div class="card city-card" id="cityCard" hidden></div>
   <div class="toast" id="toast" hidden></div>
 
-  <script src="app/ui-icons.js?build=180010"></script>
-  <script src="core/admin.js?build=180010"></script>
-  <script src="core/noise-core.js?build=180010"></script>
-  <script src="core/noise.js?build=180010"></script>
-<script src="core/world-tree.js?build=180010"></script>
-  <script src="core/libraries.js?build=180010"></script>
-  <script src="city/city-libraries.js?build=180010"></script>
-  <script src="core/culture-ext.js?build=180010"></script>
-  <script src="core/naming.js?build=180010"></script>
-  <script src="core/institutions.js?build=180010"></script>
-  <script src="core/human-rules.js?build=180010"></script>
-  <script src="core/geology.js?build=180010"></script>
-  <script src="core/resource-rules.js?build=180010"></script>
-  <script src="core/resource-balance.js?build=180010"></script>
-  <script src="core/trade-atlas.js?build=180010"></script>
-  <script src="core/distribution-atlas.js?build=180010"></script>
-  <script src="core/history/date.js?build=180010"></script>
-  <script src="core/military.js?build=180010"></script>
-  <script src="core/terrain-coast.js?build=180010"></script>
-  <script src="core/terrain-import.js?build=180010"></script>
-  <script src="core/hydro.js?build=180010"></script>
-  <script src="core/soil.js?build=180010"></script>
-  <script src="app/world-assets.js?build=180010"></script>
-  <script src="app/world-package.js?build=180010"></script>
-  <script src="app/assets/png-decoder-libs.js?build=180010"></script>
-  <script src="app/png-decoder.js?build=180010"></script>
-  <script src="app/map-import.js?build=180010"></script>
-  <link rel="stylesheet" href="app/magic-settings.css?build=180010">
-<script src="app/magic-settings.js?build=180010"></script>
-<link rel="stylesheet" href="app/mod-manager.css?build=180010">
-<script src="core/mod-manifest.js?build=180010"></script>
-<script src="../app/mod-navigation.js?v=180010"></script>
-<script src="core/mod-archive.js?build=180010"></script>
-<script src="core/mod-overlay.js?build=180010"></script>
-<script src="app/config.js?build=180010"></script>
-  <script src="app/military-settings.js?build=180010"></script>
-  <script src="app/trait-editor.js?build=180010"></script>
-  <script src="app/wizard.js?build=180010"></script>
-  <script src="data/naturals.js?build=180010"></script>
-  <script src="data/works.js?build=180010"></script>
-  <script src="data/wonders.js?build=180010"></script>
-  <script src="app/icons.js?build=180010"></script>
-  <script src="app/poi-render.js?build=180010"></script>
-  <script src="app/poi-ui.js?build=180010"></script>
-  <script src="app/fort-lifecycle.js?build=180010"></script>
-  <script src="app/tile-store.js?build=180010"></script>
-  <link rel="stylesheet" href="app/terrain-view.css?build=180010">
-  <script src="town/building-traditions.js?build=180010"></script>
-  <script src="app/scene-mods.js?build=180010"></script>
-  <script src="town/landmark-plan.js?build=180010"></script>
-  <script src="town/landmark-sections.js?build=180010"></script>
-  <script src="town/landmark-terrain.js?build=180010"></script>
-  <script src="app/landmark-parts.js?build=180010"></script>
-  <script src="app/landmark-relief.js?build=180010"></script>
-  <script src="app/landmark-halls.js?build=180010"></script>
-  <script src="app/landmark-docks.js?build=180010"></script>
-  <script src="app/landmark-arcana.js?build=180010"></script>
-  <script src="app/landmark-ruins.js?build=180010"></script>
-  <script src="app/landmark-depths.js?build=180010"></script>
-  <script src="app/landmark-underways.js?build=180010"></script>
-  <script src="app/landmark-reefs.js?build=180010"></script>
-  <script src="app/landmark-derelicts.js?build=180010"></script>
-  <script src="app/landmark-sea-courts.js?build=180010"></script>
-  <script src="app/landmark-buildings.js?build=180010"></script>
-  <script src="app/landmark-districts.js?build=180010"></script>
-  <script src="app/landmark-kits.js?build=180010"></script>
-  <script src="app/terrain-architecture.js?build=180010"></script>
-  <script src="app/ancient-art.js?build=180010"></script>
-  <script src="app/terrain-works.js?build=180010"></script>
-  <script src="app/terrain-settlements.js?build=180010"></script>
-  <script src="app/terrain-roads.js?build=180010"></script>
-  <script src="app/terrain-paper.js?build=180010"></script>
-  <script src="app/terrain-surface.js?build=180010"></script>
-  <script src="app/city-scene.js?build=180010"></script>
-  <script src="app/city-roads.js?build=180010"></script>
-  <script src="app/city-fields.js?build=180010"></script>
-  <script src="app/city-water.js?build=180010"></script>
-  <script src="app/harbor-ships.js?build=180010"></script>
-  <script src="app/city-harbor.js?build=180010"></script>
-  <script src="app/city-courtyards.js?build=180010"></script>
-  <script src="app/city-regional.js?build=180010"></script>
-  <script src="app/city-gardens.js?build=180010"></script>
-  <script src="app/city-shadows.js?build=180010"></script>
-  <script src="app/city-domes.js?build=180010"></script>
-  <script src="app/city-masonry.js?build=180010"></script>
-  <script src="app/city-wonder-structures.js?build=180010"></script>
-  <script src="app/city-wonders.js?build=180010"></script>
-  <script src="app/city-terraces.js?build=180010"></script>
-  <script src="app/city-walkways.js?build=180010"></script>
-  <script src="app/city-districts.js?build=180010"></script>
-  <script src="app/city-works.js?build=180010"></script>
-  <script src="app/city-ruins.js?build=180010"></script>
-  <script src="app/city-naturals.js?build=180010"></script>
-  <script src="app/city-pastures.js?build=180010"></script>
-  <script src="app/city-buildings.js?build=180010"></script>
-  <script src="app/city-scenery.js?build=180010"></script>
-  <script src="app/terrain-view.js?build=180010"></script>
-  <script src="app/map.js?build=180010"></script>
-<link rel="stylesheet" href="app/deep-map.css?build=180010">
-<script src="app/deep-relief.js?build=180010"></script>
-<script src="app/deep-map.js?build=180010"></script>
-  <script src="app/compo-map.js?build=180010"></script>
-  <script src="app/home.js?build=180010"></script>
-  <script src="app/religion-lib.js?build=180010"></script>
-  <script src="app/species-lib.js?build=180010"></script>
-  <script src="app/resource-symbols.js?build=180010"></script>
-  <script src="app/trade-view.js?build=180010"></script>
-  <script src="app/resource-lib.js?build=180010"></script>
-  <script src="app/library-desk.js?build=180010"></script>
-  <script src="town/institution-art.js?build=180010"></script>
-  <script src="town/prefab-kit.js?build=180010"></script>
-  <script src="town/civic-prefabs.js?build=180010"></script>
-  <script src="town/wonder-compounds.js?build=180010"></script>
-  <script src="town/wonder-grounds.js?build=180010"></script>
-  <script src="town/work-grounds.js?build=180010"></script>
-  <script src="town/natural-grounds.js?build=180010"></script>
-  <script src="town/region-works.js?build=180010"></script>
-  <script src="town/hollow-city.js?build=180010"></script>
-  <script src="town/town-view.js?build=180010"></script>
-  <script src="app/city.js?build=180010"></script>
-  <script src="core/history/query.js?build=180010"></script>
-  <script src="core/history/dejure.js?build=180010"></script>
-  <script src="core/navigation-overland.js?build=180010"></script>
-  <script src="core/navigation.js?build=180010"></script>
-  <script src="core/life-paths.js?build=180010"></script>
-  <script src="core/life-story.js?build=180010"></script>
-  <script src="core/life.js?build=180010"></script>
-  <script src="core/life-text.js?build=180010"></script>
-  <script src="app/person.js?build=180010"></script>
-  <script src="app/military-panel.js?build=180010"></script>
-  <script src="app/military-map.js?build=180010"></script>
-  <script src="app/ruler-life.js?build=180010"></script>
-  <script src="app/power-rank.js?build=180010"></script>
-  <script src="app/religion-card.js?build=180010"></script>
-  <script src="app/pontiff-life.js?build=180010"></script>
-  <script src="app/history-alliances.js?build=180010"></script>
-  <script src="app/timeline.js?build=180010"></script>
-  <script src="app/builtin-earth.js?build=180010"></script>
-  <script src="app/world-store.js?build=180010"></script>
-  <script src="app/world-repository.js?build=180010"></script>
-  <script src="core/render.js?build=180010"></script>
-  <script src="core/coast-noise.js?build=180010"></script>
-<script src="core/coast-field.js?build=180010"></script>
-<script src="core/creation.js?build=180010"></script>
-  <script src="core/borders.js?build=180010"></script>
-  <script src="core/creation-human.js?build=180010"></script>
-  <script src="core/edges.js?build=180010"></script>
-  <script src="app/creation-human-preview.js?build=180010"></script>
-  <script src="app/terrain-analysis.js?build=180010"></script>
-  <script src="core/ancient-placement.js?build=180010"></script>
-    <script src="app/magic-editor.js?build=180010"></script>
-    <link rel="stylesheet" href="app/magic-editor.css?build=180010">
-    <script src="app/play-trace.js?build=180010"></script>
-    <script src="app/creation-studio.js?build=180010"></script>
-  <link rel="stylesheet" href="evidence/evidence-fonts.css?build=180010">
-  <link rel="stylesheet" href="evidence/evidence.css?build=180010">
-  <script src="evidence/evidence.js?build=180010"></script>
-  <script src="app/inscribe.js?build=180010"></script>
-  <script src="app/magic-map.js?build=180010"></script>
-  <script src="app/zoom-sites.js?build=180010"></script>
-  <script src="app/detail-labels.js?build=180010"></script>
-  <script src="app/detail-info.js?build=180010"></script>
-  <script src="app/detail-inspector.js?build=180010"></script>
-  <script src="app/map-detail.js?build=180010"></script>
-  <script src="app/mod-library.js?build=180010"></script>
-  <script src="app/mod-launch.js?build=180010"></script>
-  <script src="app/mod-manager.js?build=180010"></script>
-  <script src="app/main.js?build=180010"></script>
-  <script src="app/map-image-export.js?build=180010"></script>
-  <script src="app/map-layer-export.js?build=180010"></script>
-  <script src="app/export-studio.js?build=180010"></script>
-  <script src="app/left-dock.js?build=180010"></script>
-<script src="../app/engine-bridge.js?v=180010"></script>
+  <script src="app/ui-icons.js?build=180011"></script>
+  <script src="core/admin.js?build=180011"></script>
+  <script src="core/noise-core.js?build=180011"></script>
+  <script src="core/noise.js?build=180011"></script>
+<script src="core/world-tree.js?build=180011"></script>
+  <script src="core/libraries.js?build=180011"></script>
+  <script src="city/city-libraries.js?build=180011"></script>
+  <script src="core/culture-ext.js?build=180011"></script>
+  <script src="core/naming.js?build=180011"></script>
+  <script src="core/institutions.js?build=180011"></script>
+  <script src="core/human-rules.js?build=180011"></script>
+  <script src="core/geology.js?build=180011"></script>
+  <script src="core/resource-rules.js?build=180011"></script>
+  <script src="core/resource-balance.js?build=180011"></script>
+  <script src="core/trade-atlas.js?build=180011"></script>
+  <script src="core/distribution-atlas.js?build=180011"></script>
+  <script src="core/history/date.js?build=180011"></script>
+  <script src="core/military.js?build=180011"></script>
+  <script src="core/terrain-coast.js?build=180011"></script>
+  <script src="core/terrain-import.js?build=180011"></script>
+  <script src="core/hydro.js?build=180011"></script>
+  <script src="core/soil.js?build=180011"></script>
+  <script src="app/world-assets.js?build=180011"></script>
+  <script src="app/world-package.js?build=180011"></script>
+  <script src="app/assets/png-decoder-libs.js?build=180011"></script>
+  <script src="app/png-decoder.js?build=180011"></script>
+  <script src="app/map-import.js?build=180011"></script>
+  <link rel="stylesheet" href="app/magic-settings.css?build=180011">
+<script src="app/magic-settings.js?build=180011"></script>
+<link rel="stylesheet" href="app/mod-manager.css?build=180011">
+<script src="core/mod-manifest.js?build=180011"></script>
+<script src="../app/mod-navigation.js?v=180011"></script>
+<script src="core/mod-archive.js?build=180011"></script>
+<script src="core/mod-overlay.js?build=180011"></script>
+<script src="app/config.js?build=180011"></script>
+  <script src="app/military-settings.js?build=180011"></script>
+  <script src="app/trait-editor.js?build=180011"></script>
+  <script src="app/wizard.js?build=180011"></script>
+  <script src="data/naturals.js?build=180011"></script>
+  <script src="data/works.js?build=180011"></script>
+  <script src="data/wonders.js?build=180011"></script>
+  <script src="app/icons.js?build=180011"></script>
+  <script src="app/poi-render.js?build=180011"></script>
+  <script src="app/poi-ui.js?build=180011"></script>
+  <script src="app/fort-lifecycle.js?build=180011"></script>
+  <script src="app/tile-store.js?build=180011"></script>
+  <link rel="stylesheet" href="app/terrain-view.css?build=180011">
+  <script src="town/building-traditions.js?build=180011"></script>
+  <script src="app/scene-mods.js?build=180011"></script>
+  <script src="town/landmark-plan.js?build=180011"></script>
+  <script src="town/landmark-sections.js?build=180011"></script>
+  <script src="town/landmark-terrain.js?build=180011"></script>
+  <script src="app/landmark-parts.js?build=180011"></script>
+  <script src="app/landmark-relief.js?build=180011"></script>
+  <script src="app/landmark-halls.js?build=180011"></script>
+  <script src="app/landmark-docks.js?build=180011"></script>
+  <script src="app/landmark-arcana.js?build=180011"></script>
+  <script src="app/landmark-ruins.js?build=180011"></script>
+  <script src="app/landmark-depths.js?build=180011"></script>
+  <script src="app/landmark-underways.js?build=180011"></script>
+  <script src="app/landmark-reefs.js?build=180011"></script>
+  <script src="app/landmark-derelicts.js?build=180011"></script>
+  <script src="app/landmark-sea-courts.js?build=180011"></script>
+  <script src="app/landmark-buildings.js?build=180011"></script>
+  <script src="app/landmark-districts.js?build=180011"></script>
+  <script src="app/landmark-kits.js?build=180011"></script>
+  <script src="app/terrain-architecture.js?build=180011"></script>
+  <script src="app/ancient-art.js?build=180011"></script>
+  <script src="app/terrain-works.js?build=180011"></script>
+  <script src="app/terrain-settlements.js?build=180011"></script>
+  <script src="app/terrain-roads.js?build=180011"></script>
+  <script src="app/terrain-paper.js?build=180011"></script>
+  <script src="app/terrain-surface.js?build=180011"></script>
+  <script src="app/city-scene.js?build=180011"></script>
+  <script src="app/city-roads.js?build=180011"></script>
+  <script src="app/city-fields.js?build=180011"></script>
+  <script src="app/city-water.js?build=180011"></script>
+  <script src="app/harbor-ships.js?build=180011"></script>
+  <script src="app/city-harbor.js?build=180011"></script>
+  <script src="app/city-courtyards.js?build=180011"></script>
+  <script src="app/city-regional.js?build=180011"></script>
+  <script src="app/city-gardens.js?build=180011"></script>
+  <script src="app/city-shadows.js?build=180011"></script>
+  <script src="app/city-domes.js?build=180011"></script>
+  <script src="app/city-masonry.js?build=180011"></script>
+  <script src="app/city-wonder-structures.js?build=180011"></script>
+  <script src="app/city-wonders.js?build=180011"></script>
+  <script src="app/city-terraces.js?build=180011"></script>
+  <script src="app/city-walkways.js?build=180011"></script>
+  <script src="app/city-districts.js?build=180011"></script>
+  <script src="app/city-works.js?build=180011"></script>
+  <script src="app/city-ruins.js?build=180011"></script>
+  <script src="app/city-naturals.js?build=180011"></script>
+  <script src="app/city-pastures.js?build=180011"></script>
+  <script src="app/city-buildings.js?build=180011"></script>
+  <script src="app/city-scenery.js?build=180011"></script>
+  <script src="app/terrain-view.js?build=180011"></script>
+  <script src="app/map.js?build=180011"></script>
+<link rel="stylesheet" href="app/deep-map.css?build=180011">
+<script src="app/deep-relief.js?build=180011"></script>
+<script src="app/deep-map.js?build=180011"></script>
+  <script src="app/compo-map.js?build=180011"></script>
+  <script src="app/home.js?build=180011"></script>
+  <script src="app/religion-lib.js?build=180011"></script>
+  <script src="app/species-lib.js?build=180011"></script>
+  <script src="app/resource-symbols.js?build=180011"></script>
+  <script src="app/trade-view.js?build=180011"></script>
+  <script src="app/resource-lib.js?build=180011"></script>
+  <script src="app/library-desk.js?build=180011"></script>
+  <script src="town/institution-art.js?build=180011"></script>
+  <script src="town/prefab-kit.js?build=180011"></script>
+  <script src="town/civic-prefabs.js?build=180011"></script>
+  <script src="town/wonder-compounds.js?build=180011"></script>
+  <script src="town/wonder-grounds.js?build=180011"></script>
+  <script src="town/work-grounds.js?build=180011"></script>
+  <script src="town/natural-grounds.js?build=180011"></script>
+  <script src="town/region-works.js?build=180011"></script>
+  <script src="town/hollow-city.js?build=180011"></script>
+  <script src="town/town-view.js?build=180011"></script>
+  <script src="app/city.js?build=180011"></script>
+  <script src="core/history/query.js?build=180011"></script>
+  <script src="core/history/dejure.js?build=180011"></script>
+  <script src="core/navigation-overland.js?build=180011"></script>
+  <script src="core/navigation.js?build=180011"></script>
+  <script src="core/life-paths.js?build=180011"></script>
+  <script src="core/life-story.js?build=180011"></script>
+  <script src="core/life.js?build=180011"></script>
+  <script src="core/life-text.js?build=180011"></script>
+  <script src="app/person.js?build=180011"></script>
+  <script src="app/military-panel.js?build=180011"></script>
+  <script src="app/military-map.js?build=180011"></script>
+  <script src="app/ruler-life.js?build=180011"></script>
+  <script src="app/power-rank.js?build=180011"></script>
+  <script src="app/religion-card.js?build=180011"></script>
+  <script src="app/pontiff-life.js?build=180011"></script>
+  <script src="app/history-alliances.js?build=180011"></script>
+  <script src="app/timeline.js?build=180011"></script>
+  <script src="app/builtin-earth.js?build=180011"></script>
+  <script src="app/world-store.js?build=180011"></script>
+  <script src="app/world-repository.js?build=180011"></script>
+  <script src="core/render.js?build=180011"></script>
+  <script src="core/coast-noise.js?build=180011"></script>
+<script src="core/coast-field.js?build=180011"></script>
+<script src="core/creation.js?build=180011"></script>
+  <script src="core/borders.js?build=180011"></script>
+  <script src="core/creation-human.js?build=180011"></script>
+  <script src="core/edges.js?build=180011"></script>
+  <script src="app/creation-human-preview.js?build=180011"></script>
+  <script src="app/terrain-analysis.js?build=180011"></script>
+  <script src="core/ancient-placement.js?build=180011"></script>
+    <script src="app/magic-editor.js?build=180011"></script>
+    <link rel="stylesheet" href="app/magic-editor.css?build=180011">
+    <script src="app/play-trace.js?build=180011"></script>
+    <script src="app/creation-studio.js?build=180011"></script>
+  <link rel="stylesheet" href="evidence/evidence-fonts.css?build=180011">
+  <link rel="stylesheet" href="evidence/evidence.css?build=180011">
+  <script src="evidence/evidence.js?build=180011"></script>
+  <script src="app/inscribe.js?build=180011"></script>
+  <script src="app/magic-map.js?build=180011"></script>
+  <script src="app/zoom-sites.js?build=180011"></script>
+  <script src="app/detail-labels.js?build=180011"></script>
+  <script src="app/detail-info.js?build=180011"></script>
+  <script src="app/detail-inspector.js?build=180011"></script>
+  <script src="app/map-detail.js?build=180011"></script>
+  <script src="app/mod-library.js?build=180011"></script>
+  <script src="app/mod-launch.js?build=180011"></script>
+  <script src="app/mod-manager.js?build=180011"></script>
+  <script src="app/main.js?build=180011"></script>
+  <script src="app/map-image-export.js?build=180011"></script>
+  <script src="app/map-layer-export.js?build=180011"></script>
+  <script src="app/export-studio.js?build=180011"></script>
+  <script src="app/left-dock.js?build=180011"></script>
+<script src="../app/engine-bridge.js?v=180011"></script>
 </body>
 </html>

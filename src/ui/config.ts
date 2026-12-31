@@ -227,7 +227,7 @@
         };
     }
     const VERSION = '1.4.11'; // 区域生计、市场路网与海运。
-    const APP_VERSION = '1.8.0';
+    const APP_VERSION = '1.8.0.1';
     const verOf = (f: { engineVersion?: unknown } | null | undefined) => f && f.engineVersion ? String(f.engineVersion) : '';
     const verCmp = (a: unknown, b: unknown) => { const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0); const len = Math.max(pa.length, pb.length, 3); for (let k = 0; k < len; k++) {
         const d = (pa[k] || 0) - (pb[k] || 0);

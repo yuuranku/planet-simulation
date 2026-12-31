@@ -9,7 +9,7 @@
 //   战区六 (R26–R30)：极端星球矩阵、资源市场与水文守恒
 //   战区七 (R31–R35)：深层历史、政体、人物与创世工坊
 //   战区八 (R36–R40)：模组 1.7.4.0 兼容、SW 隔离、3D 地球仪魔法专题与 UI
-//   战区九 (R41–R45)：Go/Python 服务端、目录哈希与 180010 强缓存戳
+//   战区九 (R41–R45)：Go/Python 服务端、目录哈希与 180011 强缓存戳
 //   战区十 (R46–R50)：全仓构建闭环、类型棘轮、包守门与行尾保护
 
 const assert = require('node:assert/strict');
@@ -626,8 +626,8 @@ test('R16 [战区四] MarketWorkers.withPool 并发重入令牌隔离不泄漏�
     });
     vm.runInContext(readSite('engine/core/market-workers.js'), sb, { filename: 'market-workers.js' });
     const [r1, r2] = await Promise.all([
-        sb.MarketWorkers.withPool('180010', 512, () => 'first'),
-        sb.MarketWorkers.withPool('180010', 512, () => 'second')
+        sb.MarketWorkers.withPool('180011', 512, () => 'first'),
+        sb.MarketWorkers.withPool('180011', 512, () => 'second')
     ]);
     assert.equal(r1, 'first');
     assert.equal(r2, 'second');
@@ -641,7 +641,7 @@ test('R17 [战区四] MarketWorkers 子 Worker 遇到非法表或未就绪 run �
     const posted = [];
     const sb = makeBaseSandbox({
         name: 'regional-markets',
-        location: { search: '?build=180010' },
+        location: { search: '?build=180011' },
         importScripts() {},
         ResourceBalance: {
             localSolver() {
@@ -1077,7 +1077,7 @@ test('R35 [战区七] Creation 跨经线笔刷编辑与快照恢复后高程完�
 // 战区八（R36–R40）：模组 1.8.0 兼容、SW 隔离、3D 地球仪魔法专题与 UI
 // ============================================================================
 
-test('R36 [战区八] 全部 9 个 docs/examples 示例模组通过 ModManifest.validate 且兼容 1.8.0', () => {
+test('R36 [战区八] 全部 9 个 docs/examples 示例模组通过 ModManifest.validate 且兼容 1.8.0.1', () => {
     const sb = makeBaseSandbox({ Config, HumanRules });
     vm.runInContext(readSite('engine/core/mod-manifest.js'), sb, { filename: 'mod-manifest.js' });
     const examplesDir = path.join(ROOT, 'docs/examples');
@@ -1086,11 +1086,11 @@ test('R36 [战区八] 全部 9 个 docs/examples 示例模组通过 ModManifest.
     for (const d of dirs) {
         const raw = JSON.parse(fs.readFileSync(path.join(examplesDir, d, 'mod.json'), 'utf8'));
         const item = sb.ModManifest.validate(raw);
-        assert.ok(item.gameVersions.includes('1.8.0'), `示例模组 ${d} 必须声明兼容 1.8.0`);
+        assert.ok(item.gameVersions.includes('1.8.0.1'), `示例模组 ${d} 必须声明兼容 1.8.0.1`);
     }
 });
 
-test('R37 [战区八] ModManifest.resolve 严格拦截 1.7.30 旧模组并放行 1.8.0 模组', () => {
+test('R37 [战区八] ModManifest.resolve 严格拦截 1.7.30 旧模组并放行 1.8.0.1 模组', () => {
     const sb = makeBaseSandbox({ Config, HumanRules });
     vm.runInContext(readSite('engine/core/mod-manifest.js'), sb, { filename: 'mod-manifest.js' });
     const oldMod = sb.ModManifest.validate({
@@ -1106,11 +1106,11 @@ test('R37 [战区八] ModManifest.resolve 严格拦截 1.7.30 旧模组并放行
         id: 'test.new',
         name: '新版模组',
         version: '1.0.0',
-        gameVersions: ['1.8.0'],
+        gameVersions: ['1.8.0.1'],
         rules: { 'preset.day': '20' }
     });
-    assert.throws(() => sb.ModManifest.resolve([oldMod], '1.8.0'), /1\.8\.0|版本|兼容/);
-    const ok = sb.ModManifest.resolve([newMod], '1.8.0');
+    assert.throws(() => sb.ModManifest.resolve([oldMod], '1.8.0.1'), /1\.8\.0\.1|版本|兼容/);
+    const ok = sb.ModManifest.resolve([newMod], '1.8.0.1');
     assert.equal(ok.length, 1);
 });
 
@@ -1242,7 +1242,7 @@ test('R40 [战区八] 前端 UI 回归：模组帮助「地理基座」独立成
 });
 
 // ============================================================================
-// 战区九（R41–R45）：Go/Python 服务端、目录哈希与 180010 强缓存戳
+// 战区九（R41–R45）：Go/Python 服务端、目录哈希与 180011 强缓存戳
 // ============================================================================
 
 test('R41 [战区九] windows/server.py 排除可变清单与 SW 不下发 immutable', () => {
@@ -1256,8 +1256,8 @@ test('R41 [战区九] windows/server.py 排除可变清单与 SW 不下发 immut
 test('R42 [战区九] server-go 单测全通过且版本号/派生构建号与单一来源对齐', () => {
     const { readVersion, versionBuild } = require('../scripts/payload-info.cjs');
     const ver = readVersion(ROOT);
-    assert.equal(ver, '1.8.0');
-    assert.equal(versionBuild(ver), '180');
+    assert.equal(ver, '1.8.0.1');
+    assert.equal(versionBuild(ver), '1801');
     const out = execFileSync('go', ['test', './server-go'], { cwd: ROOT, encoding: 'utf8' });
     assert.match(out, /ok\s+planet-simulation\/server-go/);
 });
@@ -1280,14 +1280,14 @@ test('R43 [战区九] site/mod-catalog.json 完整性与真实 SHA-256 抽检一
     }
 });
 
-test('R44 [战区九] 全端版本 1.8.0 与 Android 默认横屏约束一致', () => {
-    assert.equal(Config.APP_VERSION, '1.8.0');
-    assert.match(readSite('index.html'), /<title>星球推演 1\.8\.0<\/title>/);
-    assert.match(readSite('engine/index.html'), /<title>星球推演 1\.8\.0<\/title>/);
+test('R44 [战区九] 全端版本 1.8.0.1 与 Android 默认横屏约束一致', () => {
+    assert.equal(Config.APP_VERSION, '1.8.0.1');
+    assert.match(readSite('index.html'), /<title>星球推演 1\.8\.0\.1<\/title>/);
+    assert.match(readSite('engine/index.html'), /<title>星球推演 1\.8\.0\.1<\/title>/);
     assert.match(readRepo('android/AndroidManifest.xml'), /android:screenOrientation="sensorLandscape"/);
 });
 
-test('R45 [战区九] 全仓核心入口与 Worker 强缓存戳已统一抬升至 180010，无残留 174011', () => {
+test('R45 [战区九] 全仓核心入口与 Worker 强缓存戳已统一抬升至 180011，无残留 174011', () => {
     for (const rel of [
         'index.html',
         'engine/index.html',
@@ -1298,7 +1298,7 @@ test('R45 [战区九] 全仓核心入口与 Worker 强缓存戳已统一抬升�
         'engine/globe/globe.html'
     ]) {
         const txt = readSite(rel);
-        assert.ok(txt.includes('180010'), `${rel} 应包含新缓存戳 180010`);
+        assert.ok(txt.includes('180011'), `${rel} 应包含新缓存戳 180011`);
         assert.ok(!txt.includes('174011'), `${rel} 不应残留旧缓存戳 174011`);
     }
 });

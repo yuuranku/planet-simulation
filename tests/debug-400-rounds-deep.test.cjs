@@ -195,7 +195,7 @@ test("K-11: TerrainAnalysis normalizes non-binary fineLakes bytes so WASM matche
     class FakeHTMLScriptElement {
         constructor(src) { this.src = src; }
     }
-    const scriptEl = new FakeHTMLScriptElement("http://127.0.0.1/engine/app/terrain-analysis.js?build=180010");
+    const scriptEl = new FakeHTMLScriptElement("http://127.0.0.1/engine/app/terrain-analysis.js?build=180011");
     const sb = loadScript("site/engine/app/terrain-analysis.js", {
         HTMLScriptElement: FakeHTMLScriptElement,
         document: { currentScript: scriptEl },
